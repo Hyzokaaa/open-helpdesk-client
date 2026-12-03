@@ -7,7 +7,8 @@ import { isTeamRole } from "@modules/workspace/domain/team-role";
 import NotificationBell from "@modules/notification/components/NotificationBell";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { useLeaveGuard } from "@modules/app/hooks/useUnsavedChanges";
-import NavIcon, { NavIconName } from "./nav-icons";
+import { ACCOUNT_PAGES } from "@modules/user/domain/account-pages";
+import NavIcon from "./nav-icons";
 
 interface Props {
   onMenuToggle?: () => void;
@@ -38,7 +39,7 @@ export default function Navbar({ onMenuToggle, drawerOpen = false }: Props) {
 
   return (
     <header className="w-full border-b border-border-card bg-surface px-6 md:px-8">
-      <div className="flex items-center justify-between h-14 max-w-[1200px] mx-auto">
+      <div className="flex items-center justify-between h-14">
         {/* Mobile hamburger */}
         <button
           type="button"
@@ -72,12 +73,8 @@ export default function Navbar({ onMenuToggle, drawerOpen = false }: Props) {
             {menuOpen && (
               <div className="absolute right-0 top-full mt-1 w-52 bg-surface border border-border-card rounded-lg shadow-lg z-50 py-1">
                 <p className="px-4 py-1.5 text-exs uppercase tracking-[.06em] font-body-semibold text-muted">{t("nav.userSettings")}</p>
-                {([
-                  { label: t("settings.account"), path: "/dashboard/settings/account", icon: "account" },
-                  { label: t("settings.security"), path: "/dashboard/settings/security", icon: "security" },
-                  { label: t("settings.preferences"), path: "/dashboard/settings/preferences", icon: "preferences" },
-                  { label: t("notifications.preferences"), path: "/dashboard/settings/notifications", icon: "notifications" },
-                ] as { label: string; path: string; icon: NavIconName }[]).map((item) => (
+                {/* The person's own pages of My account, from the same list as its menu */}
+                {ACCOUNT_PAGES.filter((page) => page.group === "me").map((page) => ({ label: t(page.menuLabel ?? page.title), path: page.id, icon: page.icon })).map((item) => (
                   <button
                     key={item.path}
                     onClick={() => { setMenuOpen(false); confirmLeave(() => navigate(item.path)); }}

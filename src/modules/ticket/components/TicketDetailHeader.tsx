@@ -1,9 +1,10 @@
 import Button from "@modules/app/modules/ui/components/Button/Button";
-import Input from "@modules/app/modules/ui/components/Input/Input";
 import ActionMenu, { ActionMenuItem } from "@modules/app/modules/ui/components/ActionMenu/ActionMenu";
 import { SheetCloseButton } from "@modules/app/modules/ui/components/Sheet/Sheet";
 import type { TicketDetail } from "../services/ticket.service";
 import type { Draft } from "../hooks/useTicketEdit";
+import type { CustomerNotices } from "@modules/shared/domain/customer-notices";
+import TicketCustomerEmails from "./TicketCustomerEmails";
 
 interface TicketDetailHeaderProps {
   ticket: TicketDetail;
@@ -36,6 +37,16 @@ interface TicketDetailHeaderProps {
   onRelease: () => void;
   onDelete: () => void;
   onClose?: () => void;
+  /** In the panel: the ticket's own page, opened in place, or in a new tab with Ctrl/Cmd or the middle button. */
+  fullPageHref?: string;
+  onFullPage?: () => void;
+  /** For the Customer emails control; without it (no workspace in the URL) the control is left out */
+  workspaceSlug?: string;
+  /** The control is for the team (whoever may edit tickets), never for the ticket's customers */
+  showCustomerNotices: boolean;
+  /** May change them here: on a closed ticket that takes the permission for closed tickets */
+  canEditCustomerNotices: boolean;
+  onCustomerNoticesChanged: (notices: CustomerNotices) => void;
   t: (key: any) => string;
 }
 
@@ -45,7 +56,8 @@ export default function TicketDetailHeader({
   saving, embedded,
   canChangeStatusAction, canAssignAction, canPickup, canDiscard, canTransfer, canRelease, canDelete, canReopen, onReopen,
   enterEdit, cancelEdit, requestSave,
-  onChangeStatus, onAssign, onPickup, onDiscard, onTransfer, onRelease, onDelete, onClose,
+  onChangeStatus, onAssign, onPickup, onDiscard, onTransfer, onRelease, onDelete, onClose, fullPageHref, onFullPage,
+  workspaceSlug, showCustomerNotices, canEditCustomerNotices, onCustomerNoticesChanged,
   t,
 }: TicketDetailHeaderProps) {
   // Mirrors the ticket list action menu: operations with side effects beyond the record
@@ -68,14 +80,21 @@ export default function TicketDetailHeader({
     >
       <div className="min-w-0 flex-1">
         {isEditing && draft && canEditName ? (
-          <Input
-            value={draft.name}
-            onChange={(v) => setDraft((d) => d ? { ...d, name: v } : d)}
-            autoFocus
-          />
+          // The reference stays as it was, and the name is edited in place at the same size, so nothing jumps
+          <div className="flex items-baseline gap-1 text-xl sm:text-2xl font-body-bold">
+            <span className="text-subtle font-body-medium shrink-0">{ticket.ticketNumber}</span>
+            <input
+              value={draft.name}
+              onChange={(e) => setDraft((d) => d ? { ...d, name: e.target.value } : d)}
+              aria-label={t("ticketDetail.name")}
+              autoFocus
+              className="flex-1 min-w-0 bg-transparent text-heading border-0 border-b-2 border-dashed border-primary/40 focus:border-solid focus:border-primary outline-none px-0.5 py-0"
+            />
+          </div>
         ) : (
-          <h2 className="text-lg font-body-bold text-heading truncate">
-            <span className="text-muted font-body-medium">{ticket.ticketNumber}</span> {ticket.name}
+          <>
+          <h2 className="text-xl sm:text-2xl font-body-bold text-heading break-words sm:truncate">
+            <span className="text-subtle font-body-medium mr-1">{ticket.ticketNumber}</span> {ticket.name}
             {!!ticket.reopenCount && (
               <span
                 title={t("reopen.badgeTitle").replace("{count}", String(ticket.reopenCount))}
@@ -85,6 +104,20 @@ export default function TicketDetailHeader({
               </span>
             )}
           </h2>
+          {/* Below the title, not in it: the title is cut to one line and took the badge with it.
+              Only the team sees it; the ticket's customers never do, whatever is off */}
+          {workspaceSlug && showCustomerNotices && (
+            <div className="mt-1.5">
+              <TicketCustomerEmails
+                workspaceSlug={workspaceSlug}
+                ticketId={ticket.id}
+                notices={ticket.customerNotices}
+                canEdit={canEditCustomerNotices}
+                onChanged={onCustomerNoticesChanged}
+              />
+            </div>
+          )}
+          </>
         )}
       </div>
 
@@ -109,11 +142,29 @@ export default function TicketDetailHeader({
           </button>
         )}
 
-        {!isEditing && <ActionMenu items={menuItems} />}
+        {!isEditing && <ActionMenu label={t("common.moreActions")} items={menuItems} />}
 
-        {embedded && onClose && (
-          <div className="ml-2">
-            <SheetCloseButton onClick={onClose} />
+        {embedded && (fullPageHref || onClose) && (
+          <div className="ml-2 flex items-center gap-1">
+            {fullPageHref && onFullPage && (
+              <a
+                href={fullPageHref}
+                onClick={(e) => {
+                  // A plain click stays in this tab; Ctrl/Cmd, Shift or the middle button do what a link does
+                  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  onFullPage();
+                }}
+                aria-label={t("ticketOpenMode.maximize")}
+                title={t("ticketOpenMode.maximize")}
+                className="shrink-0 text-subtle hover:text-secondary-text w-8 h-8 flex items-center justify-center rounded-full bg-surface hover:bg-surface-hover transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" />
+                </svg>
+              </a>
+            )}
+            {onClose && <SheetCloseButton label={t("common.close")} onClick={onClose} />}
           </div>
         )}
       </div>

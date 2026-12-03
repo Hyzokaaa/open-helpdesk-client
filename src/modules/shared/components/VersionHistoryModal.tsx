@@ -22,10 +22,10 @@ export default function VersionHistoryModal({ title, items, onClose }: Props) {
   const formatDate = useFormatDate();
 
   return (
-    <Sheet size="md" hideClose onClose={onClose}>
+    <Sheet closeLabel={t("common.close")} size="md" hideClose onClose={onClose}>
       <div className="sticky top-0 z-10 -mx-6 -mt-4 px-6 pt-4 pb-3 mb-4 bg-surface flex items-center gap-3">
         <h3 className="text-base font-body-bold text-heading min-w-0 flex-1 truncate">{title}</h3>
-        <SheetCloseButton onClick={onClose} />
+        <SheetCloseButton label={t("common.close")} onClick={onClose} />
       </div>
 
       {items === null ? (

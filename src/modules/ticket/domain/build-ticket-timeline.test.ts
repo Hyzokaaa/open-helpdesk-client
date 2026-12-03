@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTicketTimeline, type TimelineActivity } from "./build-ticket-timeline";
+import { buildTicketTimeline, ruleEffectsOf, type TimelineActivity } from "./build-ticket-timeline";
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 9, 12, 9, 0) + minutes * 60_000).toISOString();
 const act = (id: string, action: string, userId: string | null, minutes: number, extra: Partial<TimelineActivity> = {}): TimelineActivity =>
@@ -34,6 +34,23 @@ describe("buildTicketTimeline", () => {
     });
     expect(opening).toMatchObject({ kind: "opening", authorId: "carla", via: "email" });
     expect(opening.kind === "opening" && opening.files.map((f) => f.id)).toEqual(["f1"]);
+  });
+
+  it("tells which email rules shaped the ticket, in the order they ran", () => {
+    const [opening] = buildTicketTimeline({
+      ticket,
+      comments: [],
+      files: [],
+      activity: [act("a1", "ticket-created", "carla", 0, { source: "email", metadata: { rules: [{ id: "r1", name: "Automated senders" }, { id: "r2", name: "Contoso" }] } })],
+    });
+    expect(opening).toMatchObject({ kind: "opening", rules: ["Automated senders", "Contoso"] });
+  });
+
+  it("tells what the rules did besides setting fields, ignoring what is not shaped as expected", () => {
+    expect(ruleEffectsOf({ ruleEffects: { participants: ["a", "b"], notified: ["c"], emailsStopped: { id: "r1", name: "Robots" }, unassignedWork: { statusId: "s", statusName: "In progress" } } }))
+      .toEqual({ participants: 2, notified: 1, emailsStoppedBy: "Robots", unassignedStatus: "In progress" });
+    expect(ruleEffectsOf({ rules: [] })).toEqual({ participants: 0, notified: 0, emailsStoppedBy: null, unassignedStatus: null });
+    expect(ruleEffectsOf({ ruleEffects: { participants: "x", emailsStopped: { name: 3 } } })).toEqual({ participants: 0, notified: 0, emailsStoppedBy: null, unassignedStatus: null });
   });
 
   it("interleaves comments and changes by time, leaving out what the comments already tell", () => {

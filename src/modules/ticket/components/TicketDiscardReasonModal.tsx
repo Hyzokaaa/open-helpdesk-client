@@ -11,7 +11,7 @@ const REASONS = ["duplicate", "spam", "no-response", "wont-fix"] as const;
 
 export default function TicketDiscardReasonModal({ onSelectReason, onCancel, t, tEnum }: Props) {
   return (
-    <Sheet size="sm" onClose={onCancel}>
+    <Sheet closeLabel={t("common.close")} size="sm" onClose={onCancel}>
       <h3 className="text-base font-body-bold text-heading mb-1">{t("ticketDetail.discardReasonTitle")}</h3>
       <p className="text-sm text-muted mb-4">{t("ticketDetail.discardReasonMessage")}</p>
       <div className="flex flex-col gap-2">

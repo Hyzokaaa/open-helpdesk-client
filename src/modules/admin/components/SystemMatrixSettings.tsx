@@ -5,7 +5,7 @@ import Button from "@modules/app/modules/ui/components/Button/Button";
 import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/ConfirmModal";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import MatrixBotForm from "@modules/workspace/components/MatrixBotForm";
-import { MatrixBotDto, connectSystemMatrixBot, disconnectSystemMatrixBot, getSystemMatrixBot } from "@modules/workspace/services/matrix.service";
+import { MatrixBotDto, connectSystemMatrixBot, disconnectSystemMatrixBot, getSystemMatrixBot, resolveSystemMatrixServer } from "@modules/workspace/services/matrix.service";
 
 /** The installation's Matrix bot: the one workspaces without their own write their notices with. */
 export default function SystemMatrixSettings() {
@@ -33,7 +33,7 @@ export default function SystemMatrixSettings() {
   };
 
   return (
-    <div className="space-y-3">
+    <div data-setting="system-matrix-bot" className="space-y-3">
       <p className="text-xs text-muted">{t("matrix.installationDescription")}</p>
 
       {bot ? (
@@ -55,6 +55,7 @@ export default function SystemMatrixSettings() {
         <MatrixBotForm
           key={bot?.userId ?? "new"}
           connect={connectSystemMatrixBot}
+          resolveServer={resolveSystemMatrixServer}
           current={bot && { ...bot, label: t("matrix.installationBot") }}
           onConnected={(connected) => { setBot(connected); setEditing(false); }}
           onCancel={bot ? () => setEditing(false) : undefined}

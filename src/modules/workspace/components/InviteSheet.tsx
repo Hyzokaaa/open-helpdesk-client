@@ -170,7 +170,7 @@ export default function InviteSheet({ workspaceSlug, onClose, onSent, fixedRole 
   };
 
   return (
-    <Sheet onClose={onClose}>
+    <Sheet closeLabel={t("common.close")} onClose={onClose}>
       <div className="w-full">
         <h2 className="text-lg font-body-bold text-heading mb-3">{t("invitations.invite")}</h2>
 
@@ -182,7 +182,7 @@ export default function InviteSheet({ workspaceSlug, onClose, onSent, fixedRole 
               <button
                 type="button"
                 className="underline font-body-semibold hover:opacity-80 cursor-pointer"
-                onClick={() => { onClose(); navigate(`/dashboard/workspaces/${workspaceSlug}/settings/email-sender`); }}
+                onClick={() => { onClose(); navigate(`/dashboard/workspaces/${workspaceSlug}/settings/email?sheet=default-sender`); }}
               >{t("invitations.configureEmail")}</button>
             </p>
           </div>

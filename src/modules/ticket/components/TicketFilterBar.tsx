@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { TicketFilters } from "../services/ticket.service";
-import { PRIORITIES, STATUSES } from "../domain/ticket-enums";
-import { FILTER_MINE, FILTER_NONE, TicketListSelection, shownStatuses } from "../domain/ticket-list-selection";
+import { PRIORITIES } from "../domain/ticket-enums";
+import { FILTER_MINE, FILTER_NONE, TicketListSelection, shownStatusIds } from "../domain/ticket-list-selection";
+import type { TicketStatusDto } from "@modules/ticket-status/services/ticket-status.service";
+import { ticketStatusLabel } from "@modules/ticket-status/domain/ticket-statuses";
 import type { SelectionListField } from "../hooks/useTicketFilters";
 import { Tag } from "@modules/tag/services/tag.service";
 import { Department } from "@modules/department/services/department.service";
@@ -14,12 +16,14 @@ interface TicketFilterBarProps {
   filters: TicketFilters;
   setFilters: React.Dispatch<React.SetStateAction<TicketFilters>>;
   selection: TicketListSelection;
-  toggleStatus: (status: string) => void;
+  toggleStatus: (statusId: string) => void;
   toggleAllStatuses: () => void;
   toggleIn: (field: SelectionListField, value: string) => void;
-  clearField: (field: SelectionListField | "statuses" | "reopened") => void;
+  clearField: (field: SelectionListField | "statusIds" | "reopened") => void;
   toggleReopened: () => void;
   isReporter: boolean;
+  /** The workspace statuses to filter by (see filterableStatuses). */
+  statusOptions: TicketStatusDto[];
   tags: Tag[];
   departments: Department[];
   organizations: Organization[];
@@ -38,6 +42,7 @@ export default function TicketFilterBar({
   clearField,
   toggleReopened,
   isReporter,
+  statusOptions,
   tags,
   departments,
   organizations,
@@ -45,7 +50,7 @@ export default function TicketFilterBar({
   activeFilterCount,
   isBoard,
 }: TicketFilterBarProps) {
-  const { t, tEnum } = useTranslation();
+  const { t, tEnum, lang } = useTranslation();
   const [searchInput, setSearchInput] = useState(filters.search ?? "");
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [popoverOpen, setPopoverOpen] = useState(false);
@@ -75,7 +80,7 @@ export default function TicketFilterBar({
     }, 300);
   };
 
-  const statuses = shownStatuses(selection, isReporter);
+  const statuses = shownStatusIds(selection, statusOptions, isReporter);
 
   /** A list filter: "All" (nothing ticked), then "Mine" and "None" when they apply, then the values. */
   const listSection = (
@@ -161,15 +166,17 @@ export default function TicketFilterBar({
               {!isBoard && (
                 <FilterSection label={t("tickets.col.status")}>
                   <div className="flex flex-col gap-1">
-                    <FilterCheckbox checked={statuses.length === STATUSES.length} onChange={toggleAllStatuses} label={t("tickets.all")} />
-                    {STATUSES.map((s) => {
-                      const last = statuses.length === 1 && statuses[0] === s;
+                    <FilterCheckbox checked={statuses.length === statusOptions.length} onChange={toggleAllStatuses} label={t("tickets.all")} />
+                    {statusOptions.map((s) => {
+                      const last = statuses.length === 1 && statuses[0] === s.id;
+                      const label = ticketStatusLabel(s, t as (key: string) => string, lang);
                       return (
                         <FilterCheckbox
-                          key={s}
-                          checked={statuses.includes(s)}
-                          onChange={() => toggleStatus(s)}
-                          label={tEnum("status", s)}
+                          key={s.id}
+                          checked={statuses.includes(s.id)}
+                          onChange={() => toggleStatus(s.id)}
+                          label={s.isActive ? label : `${label} (${t("ticketStatuses.inactive").toLowerCase()})`}
+                          muted={!s.isActive}
                           disabled={last}
                           hint={last ? t("tickets.lastStatus") : undefined}
                         />

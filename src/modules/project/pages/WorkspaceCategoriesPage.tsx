@@ -1,3 +1,5 @@
+import { nameIn } from "@modules/app/i18n/localized-name";
+import NameTranslationsField from "@modules/app/components/NameTranslationsField";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
 import { P } from "@modules/workspace/domain/permissions";
 import { useEffect, useState } from "react";
@@ -54,7 +56,7 @@ const COLOR_MAP: Record<string, string> = {
 };
 
 export default function WorkspaceCategoriesPage() {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const { workspaceSlug } = useParams();
   const [categories, setCategories] = useState<TicketCategoryDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -177,14 +179,14 @@ export default function WorkspaceCategoriesPage() {
                       <span className="w-3.5 h-3.5 rounded-full inline-block" style={{ backgroundColor: COLOR_MAP[cat.color] || cat.color }} />
                     </td>
                     <td className="px-4 py-2.5">
-                      <span className="text-sm font-body-medium text-heading">{cat.name}</span>
+                      <span className="text-sm font-body-medium text-heading">{nameIn(cat, lang)}</span>
                     </td>
                     <td className="px-4 py-2.5 hidden md:table-cell">
                       <span className="text-sm text-muted">{cat.slug}</span>
                     </td>
                     <td className="px-2 py-2.5 text-right">
                       {canManage && (
-                        <ActionMenu items={[
+                        <ActionMenu label={t("common.moreActions")} items={[
                           { label: t("common.edit"), onClick: () => openEdit(cat) },
                           { label: t("common.delete"), onClick: () => setDeleteId(cat.id), danger: true },
                         ]} />
@@ -200,7 +202,7 @@ export default function WorkspaceCategoriesPage() {
       )}
 
       {sheet && (
-        <Sheet onClose={closeSheet}>
+        <Sheet closeLabel={t("common.close")} onClose={closeSheet}>
           <h2 className="text-lg font-body-bold text-heading mb-6">
             {sheet.mode === "create" ? t("categories.new") : t("categories.editTitle")}
           </h2>
@@ -214,6 +216,10 @@ export default function WorkspaceCategoriesPage() {
                 }}
                 placeholder={t("categories.namePlaceholder")}
                 autoFocus
+              />
+              <NameTranslationsField
+                name={name.trim()}
+                original={sheet.mode === "edit" ? { name: sheet.category.name, translations: sheet.category.translations } : null}
               />
             </FormInput>
 

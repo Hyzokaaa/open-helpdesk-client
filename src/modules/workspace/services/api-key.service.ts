@@ -33,6 +33,7 @@ export const API_KEY_SCOPES = [
   "comments:read",
   "comments:write",
   "members:read",
+  "organizations:read",
   "auth:exchange",
   "auth:exchange:admin",
 ] as const;

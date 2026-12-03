@@ -127,7 +127,7 @@ export default function WorkspaceAnalyticsSettings({ slug }: Props) {
     <div className="space-y-4">
       <p className="text-xs text-muted">{t("workspaceAnalytics.description")}</p>
 
-      <div>
+      <div data-setting="analytics-provider">
         <p className="text-xs font-body-bold text-heading mb-2">{t("workspaceAnalytics.provider")}</p>
         <Toggle
           left={t("workspaceAnalytics.off")}
@@ -139,41 +139,51 @@ export default function WorkspaceAnalyticsSettings({ slug }: Props) {
 
       {form.enabled && (
         <>
-          <FormInput label={t("workspaceAnalytics.serverUrl")} className="!mb-0">
-            <Input value={form.serverUrl} onChange={(serverUrl) => change({ serverUrl })} placeholder="https://analytics.example.com/" size="sm" />
-            <p className="text-exs text-muted mt-1">{t("workspaceAnalytics.serverUrlHint")}</p>
-          </FormInput>
+          <div data-setting="analytics-server-url">
+            <FormInput label={t("workspaceAnalytics.serverUrl")} className="!mb-0">
+              <Input value={form.serverUrl} onChange={(serverUrl) => change({ serverUrl })} placeholder="https://analytics.example.com/" size="sm" />
+              <p className="text-exs text-muted mt-1">{t("workspaceAnalytics.serverUrlHint")}</p>
+            </FormInput>
+          </div>
 
-          <FormInput label={t("workspaceAnalytics.siteId")} className="!mb-0">
-            <Input value={form.siteId} onChange={(siteId) => change({ siteId })} placeholder="1" size="sm" />
-            <p className="text-exs text-muted mt-1">{t("workspaceAnalytics.siteIdHint")}</p>
-          </FormInput>
+          <div data-setting="analytics-site-id">
+            <FormInput label={t("workspaceAnalytics.siteId")} className="!mb-0">
+              <Input value={form.siteId} onChange={(siteId) => change({ siteId })} placeholder="1" size="sm" />
+              <p className="text-exs text-muted mt-1">{t("workspaceAnalytics.siteIdHint")}</p>
+            </FormInput>
+          </div>
 
-          <Checkbox
-            checked={form.useCookies}
-            onChange={(useCookies) => change({ useCookies })}
-            label={t("workspaceAnalytics.useCookies")}
-            hint={t("workspaceAnalytics.useCookiesHint")}
-          />
+          <div data-setting="analytics-cookies">
+            <Checkbox
+              checked={form.useCookies}
+              onChange={(useCookies) => change({ useCookies })}
+              label={t("workspaceAnalytics.useCookies")}
+              hint={t("workspaceAnalytics.useCookiesHint")}
+            />
+          </div>
 
-          <Checkbox
-            checked={form.trackEvents}
-            onChange={(trackEvents) => change({ trackEvents })}
-            label={t("workspaceAnalytics.trackEvents")}
-            hint={t("workspaceAnalytics.trackEventsHint")}
-          />
+          <div data-setting="analytics-track-events">
+            <Checkbox
+              checked={form.trackEvents}
+              onChange={(trackEvents) => change({ trackEvents })}
+              label={t("workspaceAnalytics.trackEvents")}
+              hint={t("workspaceAnalytics.trackEventsHint")}
+            />
+          </div>
         </>
       )}
 
       <hr className="border-border-row" />
 
-      <Checkbox
-        checked={form.shareWithInstallation}
-        onChange={(shareWithInstallation) => change({ shareWithInstallation })}
-        label={t("workspaceAnalytics.share")}
-        // What each state does, one per line (Stephen's wording, 2026-10-08)
-        hint={<>{t("workspaceAnalytics.shareHintOn")}<br />{t("workspaceAnalytics.shareHintOff")}</>}
-      />
+      <div data-setting="analytics-share">
+        <Checkbox
+          checked={form.shareWithInstallation}
+          onChange={(shareWithInstallation) => change({ shareWithInstallation })}
+          label={t("workspaceAnalytics.share")}
+          // What each state does, one per line (Stephen's wording, 2026-10-08)
+          hint={<>{t("workspaceAnalytics.shareHintOn")}<br />{t("workspaceAnalytics.shareHintOff")}</>}
+        />
+      </div>
 
       {error && <p className="text-xs text-red-500" role="alert">{error}</p>}
 

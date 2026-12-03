@@ -193,7 +193,7 @@ export default function WorkspaceKbPage() {
                 <span className="text-sm font-body-medium truncate">{cat.name}</span>
                 <div className="flex items-center gap-1">
                   <span className="text-exs text-subtle">{articles.filter((a) => a.categoryId === cat.id).length}</span>
-                  <ActionMenu items={[
+                  <ActionMenu label={t("common.moreActions")} items={[
                     { label: t("tickets.edit"), onClick: () => { setEditCategory(cat); setCategoryName(cat.name); setShowCategoryForm(true); } },
                     { label: t("tickets.delete"), onClick: () => setDeleteCategoryId(cat.id), danger: true },
                   ]} />
@@ -220,7 +220,7 @@ export default function WorkspaceKbPage() {
                       />
                       <span className="text-sm text-body font-body-medium truncate">{article.title}</span>
                     </div>
-                    <ActionMenu items={[
+                    <ActionMenu label={t("common.moreActions")} items={[
                       { label: t("tickets.edit"), onClick: () => openEditArticle(article.id) },
                       { label: t("tickets.delete"), onClick: () => setDeleteArticleId(article.id), danger: true },
                     ]} />
@@ -234,7 +234,7 @@ export default function WorkspaceKbPage() {
 
       {/* Category form */}
       {showCategoryForm && (
-        <Sheet onClose={() => setShowCategoryForm(false)} size="sm">
+        <Sheet closeLabel={t("common.close")} onClose={() => setShowCategoryForm(false)} size="sm">
           <h3 className="text-base font-body-bold text-heading mb-4">
             {editCategory ? t("kb.editCategory") : t("kb.addCategory")}
           </h3>
@@ -254,7 +254,7 @@ export default function WorkspaceKbPage() {
 
       {/* Article editor sheet */}
       {showArticleSheet && (
-        <Sheet onClose={() => setShowArticleSheet(false)}>
+        <Sheet closeLabel={t("common.close")} onClose={() => setShowArticleSheet(false)}>
           <div className="max-w-3xl">
             <h2 className="text-lg font-body-bold text-heading mb-6">
               {editArticleId ? t("kb.editArticle") : t("kb.addArticle")}

@@ -2,20 +2,15 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
-import Input from "@modules/app/modules/ui/components/Input/Input";
-import FormInput from "@modules/app/modules/ui/components/FormInput/FormInput";
 import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import ActionMenu from "@modules/app/modules/ui/components/ActionMenu/ActionMenu";
 import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/ConfirmModal";
-import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
-import Select from "@modules/app/modules/ui/components/Select/Select";
 import {
   WorkspaceMember,
   listMembers,
   removeMember,
-  updateContactName,
-  updateMemberOrganization,
+  setContactEmailsDisabled,
 } from "../services/workspace.service";
 import { Organization, listOrganizations } from "@modules/organization/services/organization.service";
 import InviteSheet from "../components/InviteSheet";
@@ -33,14 +28,12 @@ export default function WorkspaceContactsPage() {
   const [contacts, setContacts] = useState<WorkspaceMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [removeMemberId, setRemoveMemberId] = useState<string | null>(null);
-  const [editingContact, setEditingContact] = useState<WorkspaceMember | null>(null);
-  const [editFirstName, setEditFirstName] = useState("");
-  const [editLastName, setEditLastName] = useState("");
-  const [editOrgId, setEditOrgId] = useState<string | null>(null);
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [showInvite, setShowInvite] = useState(false);
 
   const canManage = can(P.WORKSPACE_MEMBERS_MANAGE);
+  // A contact's page is a member's page: the same place to change everything about them
+  const personPath = (userId: string) => `/dashboard/workspaces/${workspaceSlug}/members/${userId}`;
 
   const fetchContacts = () => {
     if (!workspaceSlug) return;
@@ -56,30 +49,25 @@ export default function WorkspaceContactsPage() {
     if (workspaceSlug) listOrganizations(workspaceSlug).then(setOrgs).catch(() => {});
   }, [workspaceSlug]);
 
-  const handleEditContact = (m: WorkspaceMember) => {
-    setEditingContact(m);
-    setEditFirstName(m.firstName);
-    setEditLastName(m.lastName);
-    setEditOrgId(m.organizationId);
+  /** Stops or resumes the emails to a contact, keeping the row as the server now has it. */
+  const handleToggleEmails = async (m: WorkspaceMember) => {
+    if (!workspaceSlug) return;
+    try {
+      const result = await setContactEmailsDisabled(workspaceSlug, m.userId, !m.emailsDisabled);
+      setContacts((all) => all.map((c) => (c.userId === m.userId ? { ...c, ...result } : c)));
+      toast.success(t(result.emailsDisabled ? "contacts.emailsStopped" : "contacts.emailsResumed"));
+    } catch {
+      toast.error(t("contacts.emailsError"));
+    }
   };
 
-  const handleSaveContactName = async () => {
-    if (!workspaceSlug || !editingContact) return;
-    try {
-      if (editFirstName !== editingContact.firstName || editLastName !== editingContact.lastName) {
-        await updateContactName(workspaceSlug, editingContact.userId, editFirstName, editLastName);
-      }
-      if (editOrgId !== editingContact.organizationId) {
-        await updateMemberOrganization(workspaceSlug, editingContact.userId, editOrgId);
-      }
-      setEditingContact(null);
-      fetchContacts();
-      toast.success(t("members.nameUpdated"));
-    } catch (err) {
-      const message = (err as { response?: { data?: { message?: unknown } } })?.response?.data?.message;
-      const shared = typeof message === "string" && message.includes("another workspace");
-      toast.error(t(shared ? "contacts.sharedContactError" : "contacts.updateError"));
-    }
+  /** Who stopped the emails to a contact, said in a few words. */
+  const noEmailsOrigin = (m: WorkspaceMember) => {
+    const reason = m.emailsDisabledReason;
+    if (!reason) return t("contacts.noEmails");
+    return reason.by === "rule"
+      ? t("contacts.noEmailsByRule").replace("{rule}", reason.ruleName)
+      : t("contacts.noEmailsByAdmin").replace("{name}", reason.userName);
   };
 
   const handleRemove = async () => {
@@ -127,7 +115,25 @@ export default function WorkspaceContactsPage() {
                   <td className="px-4 py-3 max-w-[200px]">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <UserAvatar avatarUrl={m.avatarUrl} userId={m.userId} firstName={m.firstName} lastName={m.lastName} size="sm" />
-                      <span className="text-sm font-body-semibold text-heading block truncate">{m.firstName} {m.lastName}</span>
+                      <div className="min-w-0">
+                        {canManage ? (
+                          <a
+                            href={personPath(m.userId)}
+                            onClick={(e) => { if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); navigate(personPath(m.userId)); }}
+                            className="text-sm font-body-semibold text-heading block truncate hover:text-primary hover:underline"
+                          >
+                            {m.firstName} {m.lastName}
+                          </a>
+                        ) : (
+                          <span className="text-sm font-body-semibold text-heading block truncate">{m.firstName} {m.lastName}</span>
+                        )}
+                        {m.emailsDisabled && (
+                          <span className="flex items-center gap-1.5 mt-0.5 min-w-0" title={noEmailsOrigin(m)}>
+                            <span className="shrink-0 whitespace-nowrap"><StatusBadge label={t("contacts.noEmails")} color="orange" size="xs" /></span>
+                            {m.emailsDisabledReason && <span className="text-exs text-muted truncate">{noEmailsOrigin(m)}</span>}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </td>
                   <td className="px-4 py-3">
@@ -147,14 +153,14 @@ export default function WorkspaceContactsPage() {
                   </td>
                   <td className="px-2 py-3">
                     {(canManage || can(P.REPORT_VIEW)) && (
-                      <ActionMenu items={[
-                        ...(can(P.REPORT_VIEW) ? [{
-                          label: t("members.viewStats"),
-                          onClick: () => navigate(`/dashboard/workspaces/${workspaceSlug}/stats/${m.userId}`),
+                      <ActionMenu label={t("common.moreActions")} items={[
+                        ...(canManage ? [{
+                          label: t("memberEdit.edit"),
+                          onClick: () => navigate(personPath(m.userId)),
                         }] : []),
                         ...(canManage ? [{
-                          label: t("members.editName"),
-                          onClick: () => handleEditContact(m),
+                          label: t(m.emailsDisabled ? "contacts.resumeEmails" : "contacts.stopEmails"),
+                          onClick: () => handleToggleEmails(m),
                         }] : []),
                         ...(canManage ? [{
                           label: t("members.remove"),
@@ -171,34 +177,6 @@ export default function WorkspaceContactsPage() {
         </div>
       )}
 
-      {editingContact && (
-        <Sheet onClose={() => setEditingContact(null)}>
-          <h3 className="text-lg font-body-bold text-heading mb-4">{t("members.editName")}</h3>
-          <p className="text-xs text-muted mb-3">{editingContact.email}</p>
-          <div className="flex gap-3 mb-4">
-            <FormInput label={t("admin.firstName")} className="flex-1">
-              <Input value={editFirstName} onChange={setEditFirstName} />
-            </FormInput>
-            <FormInput label={t("admin.lastName")} className="flex-1">
-              <Input value={editLastName} onChange={setEditLastName} />
-            </FormInput>
-          </div>
-          {orgs.length > 0 && (
-            <FormInput label={t("ticketDetail.organization")} className="mb-4">
-              <Select
-                options={[{ id: "", name: "—", description: null, notes: null, domains: [], logo: null } as Organization, ...orgs]}
-                label={(o) => o.name}
-                value={(o) => o.id === (editOrgId ?? "")}
-                onChange={(o) => setEditOrgId(o.id || null)}
-              />
-            </FormInput>
-          )}
-          <div className="flex gap-2 justify-end">
-            <Button size="sm" color="light" onClick={() => setEditingContact(null)}>{t("members.cancel")}</Button>
-            <Button size="sm" onClick={handleSaveContactName}>{t("members.save")}</Button>
-          </div>
-        </Sheet>
-      )}
 
       {showInvite && workspaceSlug && (
         <InviteSheet

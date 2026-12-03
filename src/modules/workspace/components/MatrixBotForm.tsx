@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { toast } from "react-toastify";
 import { HttpResponseError } from "@modules/app/modules/http/domain/http";
 import Button from "@modules/app/modules/ui/components/Button/Button";
@@ -6,9 +7,15 @@ import Input from "@modules/app/modules/ui/components/Input/Input";
 import FormInput from "@modules/app/modules/ui/components/FormInput/FormInput";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { ConnectMatrixBotRequest, ConnectedMatrixBotDto, MatrixBotDto } from "../services/matrix.service";
+import type { MatrixServerSuggestion } from "../domain/matrix-server-suggestion";
+import useMatrixServerField from "../hooks/useMatrixServerField";
+import ServerLookupNote from "@modules/shared/components/ServerLookupNote";
+import { MY_MATRIX_PATH, cameFromAccount } from "../domain/matrix-setup-return";
 
 interface Props {
   connect: (body: ConnectMatrixBotRequest) => Promise<ConnectedMatrixBotDto>;
+  /** Where a Matrix ID leads (workspace or installation endpoint), to fill in the server address */
+  resolveServer: (userId: string) => Promise<MatrixServerSuggestion>;
   onConnected: (bot: MatrixBotDto) => void;
   /** The bot connected now, when changing it: shown above the form, and its ID typed in. */
   current?: { userId: string; homeserverUrl: string; label: string } | null;
@@ -20,13 +27,16 @@ interface Props {
  * Signs a bot in once: the password (or a token) goes to the server, which keeps only the token.
  * It sits in the page itself, in a box, so connecting a bot never leaves the Matrix settings.
  */
-export default function MatrixBotForm({ connect, onConnected, current = null, onCancel }: Props) {
+export default function MatrixBotForm({ connect, resolveServer, onConnected, current = null, onCancel }: Props) {
   const { t } = useTranslation();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [userId, setUserId] = useState(current?.userId ?? "");
   const [password, setPassword] = useState("");
   const [accessToken, setAccessToken] = useState("");
   const [withToken, setWithToken] = useState(false);
-  const [homeserverUrl, setHomeserverUrl] = useState("");
+  const server = useMatrixServerField({ userId, resolve: resolveServer });
+  const homeserverUrl = server.url;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,6 +55,15 @@ export default function MatrixBotForm({ connect, onConnected, current = null, on
         ...(homeserverUrl.trim() && { homeserverUrl: homeserverUrl.trim() }),
       });
       toast.success(t("matrix.connected"));
+      // Sent here from "My account": the way back to connect the person's own Matrix account
+      if (cameFromAccount(location.search)) {
+        toast.info(
+          <button type="button" className="text-left font-body-semibold underline cursor-pointer" onClick={() => navigate(MY_MATRIX_PATH)}>
+            {t("matrixSetup.nowConnectYours")} →
+          </button>,
+          { autoClose: false, closeOnClick: true },
+        );
+      }
       if (handOver && handOver.moved > 0) toast.info(t(handOver.moved === 1 ? "matrix.handedOverOne" : "matrix.handedOver").replace("{count}", String(handOver.moved)));
       if (handOver && handOver.notMoved.length > 0) {
         toast.warning(t("matrix.notHandedOver").replace("{bot}", bot.userId).replace("{rooms}", handOver.notMoved.map((r) => r.roomId).join(", ")), { autoClose: false });
@@ -90,8 +109,8 @@ export default function MatrixBotForm({ connect, onConnected, current = null, on
           {withToken ? t("matrix.usePassword") : t("matrix.useToken")}
         </button>
         <FormInput label={t("matrix.homeserverUrl")}>
-          <Input value={homeserverUrl} onChange={setHomeserverUrl} placeholder="https://matrix.example.org" />
-          <p className="text-exs text-subtle mt-1">{t("matrix.homeserverUrlHint")}</p>
+          <Input value={homeserverUrl} onChange={server.setUrl} placeholder="https://matrix.example.org" />
+          <ServerLookupNote searching={server.searching} note={server.note} hint={t("matrix.homeserverUrlHint")} />
         </FormInput>
 
         {error && <p className="text-xs text-red-600 dark:text-red-400 mb-3" role="alert">{error}</p>}

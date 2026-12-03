@@ -1,6 +1,7 @@
 import { http } from "@modules/app/modules/http/domain/http";
-import { AuthUser } from "../domain/auth-user";
+import { AuthUser, AvatarImportSource } from "../domain/auth-user";
 import { trackEvent } from "@modules/analytics/domain/analytics";
+import { browserLanguage, uiLanguageOf } from "@modules/app/i18n/translations";
 import { forgetSignupSource, keptSignupSource } from "../domain/signup-source";
 
 interface SignupRequest {
@@ -50,7 +51,9 @@ interface ProfileResponse {
   theme: string;
   dateFormat: string;
   timezone: string;
+  ticketOpenMode?: string | null;
   avatarUrl: string | null;
+  avatarImport: Record<AvatarImportSource, boolean>;
   capabilities: {
     createWorkspace: boolean;
   };
@@ -74,6 +77,11 @@ export async function updateDateFormat(dateFormat: string): Promise<void> {
   await http.patch("/users/me/date-format", { dateFormat });
 }
 
+/** Their own choice of where tickets open; null keeps each workspace's. */
+export async function updateTicketOpenMode(ticketOpenMode: string | null): Promise<void> {
+  await http.patch("/users/me/ticket-open-mode", { ticketOpenMode });
+}
+
 export async function updateTimezone(timezone: string): Promise<void> {
   await http.patch("/users/me/timezone", { timezone });
 }
@@ -93,7 +101,8 @@ export async function resetPassword(token: string, newPassword: string): Promise
 /** Sends where the person came from with the new account, and forgets it once the account exists. */
 /** `extra` carries the fields an extension adds to the form; they never replace the core ones. */
 export async function signup(data: SignupRequest, extra: Record<string, unknown> = {}): Promise<SignupResponse> {
-  const res = await http.post<SignupResponse>("/auth/signup", { ...extra, ...data, signupSource: keptSignupSource() ?? undefined });
+  // The new account speaks the language the page was read in
+  const res = await http.post<SignupResponse>("/auth/signup", { ...extra, ...data, signupSource: keptSignupSource() ?? undefined, language: uiLanguageOf(browserLanguage()).code });
   forgetSignupSource();
   trackEvent("signup-completed", { method: "password" });
   return res.data;
@@ -161,6 +170,12 @@ export async function uploadAvatar(file: File): Promise<{ avatarUrl: string }> {
 
 export async function deleteAvatar(): Promise<void> {
   await http.delete("/users/me/avatar");
+}
+
+/** Downloads their picture from that service and makes it their avatar, replacing the one they had. */
+export async function importAvatar(source: AvatarImportSource): Promise<{ avatarUrl: string }> {
+  const res = await http.post<{ avatarUrl: string }>("/users/me/avatar/import", { source });
+  return res.data;
 }
 
 export interface AuthProviders {

@@ -22,7 +22,7 @@ import {
   listAuditLog,
 } from "../services/audit-log.service";
 import { formatDetailValue, formatInlineValue, isStructuredValue } from "../domain/audit-metadata";
-import { commentPreview, describeChanges, emailSummary, fieldLabel, formatChange, isCommentAction, isEmailAction, isTechnicalField, metadataValueLabel, type ReferenceNames } from "../domain/audit-summary";
+import { commentPreview, describeChanges, emailSummary, emailTemplateSummary, ticketReferencesConvertedSummary, fieldLabel, formatChange, isCommentAction, isEmailAction, isEmailProblem, isTechnicalField, metadataValueLabel, ticketStatusName, ticketStatusOrder, type ReferenceNames } from "../domain/audit-summary";
 import LogEntryPanel from "../components/LogEntryPanel";
 import { actionOptions, entityTypeLabel } from "../domain/audit-actions";
 import { listDepartments } from "@modules/department/services/department.service";
@@ -31,11 +31,11 @@ import { listOrganizations } from "@modules/organization/services/organization.s
 import { listTags } from "@modules/tag/services/tag.service";
 
 /** Names by id for the references old entries stored as bare ids; a list the user cannot read stays out. */
-async function loadReferenceNames(slug: string): Promise<ReferenceNames> {
+async function loadReferenceNames(slug: string, lang: string): Promise<ReferenceNames> {
   const silent = { silent: true };
   const toMap = (rows: { id: string; name: string }[]) => new Map(rows.map((r) => [r.id, r.name]));
   const [categories, departments, organizations, projects, tags] = await Promise.allSettled([
-    listCategories(slug, undefined, silent),
+    listCategories(slug, undefined, { ...silent, lang }),
     listDepartments(slug, silent),
     listOrganizations(slug, silent),
     listProjects(slug, silent),
@@ -64,6 +64,7 @@ const ENTITY_TYPES = [
   "organization",
   "project",
   "ticket-category",
+  "ticket-status",
   "department",
   "tag",
   "canned-response",
@@ -83,6 +84,7 @@ const ACTION_COLORS: Record<string, "primary" | "yellow" | "green" | "red" | "gr
   // Email: a failed send stands out from the sent ones
   "email-sent": "green",
   "email-send-failed": "red",
+  "email-sent-copy-failed": "yellow",
   // Ticket
   "ticket-created": "green",
   "ticket-updated": "blue",
@@ -92,6 +94,7 @@ const ACTION_COLORS: Record<string, "primary" | "yellow" | "green" | "red" | "gr
   "ticket-picked-up": "green",
   "ticket-transferred": "yellow",
   "ticket-deleted": "red",
+  "ticket-customer-notices-changed": "blue",
   // Transfer
   "transfer-request-created": "green",
   "transfer-request-accepted": "green",
@@ -117,6 +120,7 @@ const ACTION_COLORS: Record<string, "primary" | "yellow" | "green" | "red" | "gr
   "member-added": "green",
   "member-removed": "red",
   "member-role-changed": "yellow",
+  "member-emails-changed": "yellow",
   "permission-denied": "red",
   "workspace-custom-domain-verification-failed": "red",
   "workspace-custom-domain-check-failed": "yellow",
@@ -158,6 +162,12 @@ const ACTION_COLORS: Record<string, "primary" | "yellow" | "green" | "red" | "gr
   "custom-field-reordered": "blue",
   "tag-created": "green",
   "tag-deleted": "red",
+  "ticket-status-created": "green",
+  "ticket-status-updated": "blue",
+  "ticket-statuses-reordered": "blue",
+  "ticket-status-deactivated": "yellow",
+  "ticket-status-activated": "green",
+  "ticket-status-deleted": "red",
   "canned-response-created": "green",
   "canned-response-updated": "blue",
   "canned-response-deleted": "red",
@@ -183,7 +193,7 @@ const ACTION_COLORS: Record<string, "primary" | "yellow" | "green" | "red" | "gr
 export default function WorkspaceAuditLogPage() {
   const { workspaceSlug } = useParams();
   const { can } = usePermissions(workspaceSlug);
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const { PlanGate } = useExtensions();
   const formatDate = useFormatDate();
 
@@ -263,9 +273,9 @@ export default function WorkspaceAuditLogPage() {
   useEffect(() => {
     if (!workspaceSlug || !canViewLog) return;
     let cancelled = false;
-    loadReferenceNames(workspaceSlug).then((names) => { if (!cancelled) setReferenceNames(names); });
+    loadReferenceNames(workspaceSlug, lang).then((names) => { if (!cancelled) setReferenceNames(names); });
     return () => { cancelled = true; };
-  }, [workspaceSlug, canViewLog]);
+  }, [workspaceSlug, canViewLog, lang]);
 
   useEffect(() => {
     fetchLog();
@@ -378,8 +388,10 @@ export default function WorkspaceAuditLogPage() {
           {/* While the next page loads, the rows stay in place, dimmed */}
           <div ref={listTopRef} aria-busy={loading || undefined} className="bg-surface border border-border-card rounded-lg">
           <div className={`overflow-x-auto rounded-lg transition-opacity ${loading ? "opacity-50 pointer-events-none" : ""}`}>
-            <table className="w-full">
-              <thead>
+            {/* Below 640px each row is stacked (action and date on top, details below, entity, user and View last):
+                six columns do not fit a phone, and the cut-off ones were the details and the date */}
+            <table className="w-full block sm:table">
+              <thead className="hidden sm:table-header-group">
                 <tr className="border-b border-border-card bg-surface-hover">
                   <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("auditLog.col.action")}</th>
                   <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("auditLog.col.entity")}</th>
@@ -389,10 +401,10 @@ export default function WorkspaceAuditLogPage() {
                   <th className="px-4 py-3" />
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="block sm:table-row-group">
                 {items.map((item) => (
-                  <tr key={item.id} className="border-b border-border-row">
-                    <td className="px-4 py-3">
+                  <tr key={item.id} className="border-b border-border-row flex flex-wrap items-baseline gap-x-3 gap-y-1.5 px-4 py-3 sm:table-row sm:p-0">
+                    <td className="order-1 flex-1 min-w-0 sm:px-4 sm:py-3">
                       <div className="flex flex-wrap items-center gap-1">
                         <StatusBadge
                           label={t(`auditLog.action.${item.action}` as any)}
@@ -402,23 +414,23 @@ export default function WorkspaceAuditLogPage() {
                         <SourceBadge source={item.source} t={t} />
                       </div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="order-4 sm:px-4 sm:py-3">
                       <span className="text-xs text-muted">{entityTypeLabel(item.entityType, t as (k: string) => string)}</span>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="order-5 sm:px-4 sm:py-3">
                       <span className="text-sm text-body">
                         {item.userId ? actorName(item.userId, item.userName) : t("auditLog.system")}
                       </span>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="order-3 basis-full min-w-0 sm:px-4 sm:py-3">
                       <MetadataSummary metadata={item.metadata} action={item.action} t={t} search={filters.search} names={referenceNames} />
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="order-2 shrink-0 sm:px-4 sm:py-3">
                       <span className="text-xs text-muted">
                         {formatDate(item.createdAt)}
                       </span>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="order-6 ml-auto sm:ml-0 sm:px-4 sm:py-3">
                       {(() => {
                         const hasMetadataMatch = filters.search && item.metadata && JSON.stringify(item.metadata).toLowerCase().includes(filters.search.toLowerCase());
                         return (
@@ -480,15 +492,33 @@ export function MetadataSummary({ metadata, action, t, search, names = {} }: { m
 
   // Emails read as who and what, not as the record's internal fields
   if (isEmailAction(action)) {
-    const line = emailSummary(metadata, action === "email-send-failed", t) || "—";
+    const line = emailSummary(metadata, isEmailProblem(action), t) || "—";
     return <span className="text-xs text-muted">{search ? <HighlightText text={line} search={search} /> : line}</span>;
   }
+
+  // The customer email templates: which email, address and languages, not the stored texts
+  const templateLine = emailTemplateSummary(action, metadata, t) ?? ticketReferencesConvertedSummary(action, metadata, t);
+  if (templateLine) return <span className="text-xs text-muted">{search ? <HighlightText text={templateLine} search={search} /> : templateLine}</span>;
 
   const parts: string[] = [];
 
   // Primary identifier: name, title, address, email — whatever identifies the entity
-  const label = (metadata.name ?? metadata.title ?? metadata.address ?? metadata.ticketName ?? metadata.email ?? metadata.domain ?? metadata.subject) as string | undefined;
+  // A ticket status the workspace started with has no stored name: it reads as its behaviour
+  const statusName = metadata.behaviour !== undefined ? ticketStatusName(metadata.name, metadata.behaviour, t) : null;
+  const label = statusName ?? (metadata.name ?? metadata.title ?? metadata.address ?? metadata.ticketName ?? metadata.email ?? metadata.domain ?? metadata.subject) as string | undefined;
   if (label) parts.push(label);
+
+  // The new order of the ticket statuses, by name
+  if (Array.isArray(metadata.order)) {
+    const order = ticketStatusOrder(metadata.order, t);
+    if (order) parts.push(order);
+  }
+
+  // Tickets a deleted or deactivated status passed to another one of the same behaviour
+  if (typeof metadata.movedTickets === "number" && metadata.movedTickets > 0) {
+    const target = ticketStatusName(metadata.movedToName, metadata.behaviour, t);
+    parts.push(`${fieldLabel("movedTickets", t)}: ${metadata.movedTickets}${target ? ` → ${target}` : ""}`);
+  }
 
   // Before/after diffs (updates): translated field names, names instead of ids
   const changes = describeChanges(metadata, names, t);

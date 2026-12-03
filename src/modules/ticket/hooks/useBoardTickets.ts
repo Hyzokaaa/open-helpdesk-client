@@ -8,10 +8,12 @@ import {
   type TicketListItem,
   type TicketFilters,
 } from "../services/ticket.service";
+import type { TicketStatusDto } from "@modules/ticket-status/services/ticket-status.service";
+import { boardStatusesOf, groupIntoColumns } from "../domain/board-columns";
+import useTranslation from "@modules/app/i18n/useTranslation";
 
-const BOARD_STATUSES = ["open", "pending", "in-progress", "resolved"] as const;
-type BoardStatus = (typeof BOARD_STATUSES)[number];
-export type BoardColumns = Record<BoardStatus, TicketListItem[]>;
+/** The board's cards, by the workspace status of their column. */
+export type BoardColumns = Record<string, TicketListItem[]>;
 
 const POLL_INTERVAL = 30_000;
 
@@ -19,6 +21,7 @@ function storageKey(workspaceSlug: string): string {
   return `board-order:${workspaceSlug}`;
 }
 
+/** The order the cards were left in, by status column; an order saved by behaviour (before) no longer matches any. */
 function loadOrder(workspaceSlug: string): Record<string, string[]> | null {
   try {
     const raw = localStorage.getItem(storageKey(workspaceSlug));
@@ -30,10 +33,14 @@ function loadOrder(workspaceSlug: string): Record<string, string[]> | null {
 
 function saveOrder(workspaceSlug: string, columns: BoardColumns): void {
   const order: Record<string, string[]> = {};
-  for (const status of BOARD_STATUSES) {
-    order[status] = columns[status].map((t) => t.id);
+  for (const [statusId, tickets] of Object.entries(columns)) {
+    order[statusId] = tickets.map((t) => t.id);
   }
-  localStorage.setItem(storageKey(workspaceSlug), JSON.stringify(order));
+  try {
+    localStorage.setItem(storageKey(workspaceSlug), JSON.stringify(order));
+  } catch {
+    // Without storage the board keeps its order until it reloads
+  }
 }
 
 function applyOrder(tickets: TicketListItem[], savedIds: string[] | undefined): TicketListItem[] {
@@ -58,30 +65,39 @@ function applyOrder(tickets: TicketListItem[], savedIds: string[] | undefined): 
   return [...newTickets, ...known];
 }
 
-function groupByStatus(tickets: TicketListItem[], workspaceSlug: string): BoardColumns {
-  const columns: BoardColumns = { open: [], pending: [], "in-progress": [], resolved: [] };
-  for (const t of tickets) {
-    if (t.status in columns) columns[t.status as BoardStatus].push(t);
-  }
-
+function arrange(tickets: TicketListItem[], columns: TicketStatusDto[], workspaceSlug: string): BoardColumns {
+  const grouped = groupIntoColumns(tickets, columns);
   const saved = loadOrder(workspaceSlug);
-  for (const status of BOARD_STATUSES) {
-    columns[status] = applyOrder(columns[status], saved?.[status]);
+  for (const statusId of Object.keys(grouped)) {
+    grouped[statusId] = applyOrder(grouped[statusId], saved?.[statusId]);
   }
-
-  return columns;
+  return grouped;
 }
 
 export function useBoardTickets(
   workspaceSlug: string | undefined,
   filters: Omit<TicketFilters, "page" | "limit" | "excludeStatus">,
+  /** The workspace's statuses: one column each (see boardStatusesOf). */
+  statuses: TicketStatusDto[],
 ) {
-  const [columns, setColumns] = useState<BoardColumns>({ open: [], pending: [], "in-progress": [], resolved: [] });
+  const { t } = useTranslation();
+  const [columns, setColumns] = useState<BoardColumns>({});
+  const [boardStatuses, setBoardStatuses] = useState<TicketStatusDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [truncatedInfo, setTruncatedInfo] = useState<{ truncated: boolean; total: number }>({ truncated: false, total: 0 });
   const isDragging = useRef(false);
+  const fetched = useRef<TicketListItem[] | null>(null);
+  const statusesRef = useRef(statuses);
+  statusesRef.current = statuses;
   // Every filter, so a change of project or category also reloads the board
   const filtersKey = JSON.stringify(filters);
+
+  const layOut = useCallback((tickets: TicketListItem[]) => {
+    if (!workspaceSlug) return;
+    const shown = boardStatusesOf(statusesRef.current, tickets);
+    setBoardStatuses(shown);
+    setColumns(arrange(tickets, shown, workspaceSlug));
+  }, [workspaceSlug]);
 
   const fetchData = useCallback(async (silent = false) => {
     if (!workspaceSlug) return;
@@ -92,27 +108,33 @@ export function useBoardTickets(
         ...filters,
         excludeStatus: "discarded",
       });
-      setColumns(groupByStatus(items, workspaceSlug));
+      fetched.current = items;
+      layOut(items);
       setTruncatedInfo({ truncated, total });
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [workspaceSlug, filtersKey]);
+  }, [workspaceSlug, filtersKey, layOut]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  // The statuses may arrive after the tickets, or change in the settings
+  useEffect(() => {
+    if (fetched.current && !isDragging.current) layOut(fetched.current);
+  }, [statuses, layOut]);
 
   useEffect(() => {
     const interval = setInterval(() => fetchData(true), POLL_INTERVAL);
     return () => clearInterval(interval);
   }, [fetchData]);
 
-  const reorderColumn = useCallback((status: BoardStatus, fromIndex: number, toIndex: number) => {
+  const reorderColumn = useCallback((statusId: string, fromIndex: number, toIndex: number) => {
     if (!workspaceSlug) return;
     setColumns((prev) => {
-      const items = [...prev[status]];
+      const items = [...(prev[statusId] ?? [])];
       const [moved] = items.splice(fromIndex, 1);
       items.splice(toIndex, 0, moved);
-      const updated = { ...prev, [status]: items };
+      const updated = { ...prev, [statusId]: items };
       saveOrder(workspaceSlug, updated);
       return updated;
     });
@@ -120,48 +142,49 @@ export function useBoardTickets(
 
   const commitMove = useCallback(async (
     ticketId: string,
-    originalStatus: string,
-    newStatus: string,
+    fromStatusId: string,
+    toStatusId: string,
     currentColumns: BoardColumns,
-    targetIndex?: number,
   ) => {
     if (!workspaceSlug) return;
 
     isDragging.current = true;
     const snapshot = structuredClone(currentColumns);
     saveOrder(workspaceSlug, currentColumns);
+    const behaviourOf = (id: string) => statusesRef.current.find((s) => s.id === id)?.behaviour;
 
     try {
-      if (originalStatus === 'open' && newStatus !== 'open' && newStatus !== 'discarded') {
-        await pickupTicket(workspaceSlug, ticketId, newStatus);
+      // Out of the queue is a pickup: whoever moves it takes it
+      if (behaviourOf(fromStatusId) === "open" && behaviourOf(toStatusId) !== "open") {
+        await pickupTicket(workspaceSlug, ticketId, { statusId: toStatusId });
       } else {
-        await changeTicketStatus(workspaceSlug, ticketId, newStatus);
+        await changeTicketStatus(workspaceSlug, ticketId, { statusId: toStatusId });
       }
       isDragging.current = false;
       // Refetch only the moved ticket to get updated fields (assignee, etc.)
       getTicket(workspaceSlug, ticketId).then((detail) => {
         setColumns((prev) => {
-          const updated = { ...prev };
-          const col = updated[newStatus as BoardStatus];
-          if (col) {
-            updated[newStatus as BoardStatus] = col.map((t) =>
-              t.id === ticketId ? { ...t, status: detail.status, assigneeId: detail.assigneeId } : t,
-            );
-          }
-          return updated;
+          const col = prev[toStatusId];
+          if (!col) return prev;
+          return {
+            ...prev,
+            [toStatusId]: col.map((t) =>
+              t.id === ticketId ? { ...t, status: detail.status, statusId: detail.statusId, assigneeId: detail.assigneeId } : t,
+            ),
+          };
         });
       }).catch(() => {});
     } catch {
       setColumns(snapshot);
       saveOrder(workspaceSlug, snapshot);
-      toast.error("Failed to update status");
+      toast.error(t("tickets.changeStatusError"));
       isDragging.current = false;
     }
-  }, [workspaceSlug]);
+  }, [workspaceSlug, t]);
 
   const setDragging = useCallback((value: boolean) => {
     isDragging.current = value;
   }, []);
 
-  return { columns, loading, truncatedInfo, commitMove, reorderColumn, setColumns, setDragging, refetch: () => fetchData() };
+  return { columns, boardStatuses, loading, truncatedInfo, commitMove, reorderColumn, setColumns, setDragging, refetch: () => fetchData() };
 }

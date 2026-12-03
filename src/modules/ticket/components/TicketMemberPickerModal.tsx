@@ -53,7 +53,7 @@ export default function TicketMemberPickerModal({
   };
 
   return (
-    <Sheet size="sm" onClose={onClose}>
+    <Sheet closeLabel={t("common.close")} size="sm" onClose={onClose}>
       <h3 className="text-base font-body-bold text-heading mb-1">{t(texts.title)}</h3>
       <p className="text-sm text-muted mb-4">{t(texts.message)}</p>
       <Select

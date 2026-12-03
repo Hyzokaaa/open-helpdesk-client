@@ -37,7 +37,7 @@ export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, 
   const params = useParams();
   const workspaceSlug = workspaceSlugProp || params.workspaceSlug;
   const navigate = useNavigate();
-  const { t, tEnum } = useTranslation();
+  const { t, tEnum, lang } = useTranslation();
   const { handlePlanLimitError } = useExtensions();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<MiniEditorRef>(null);
@@ -89,11 +89,11 @@ export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, 
       listCustomFields(workspaceSlug).then(setCustomFieldDefs).catch(() => {});
       if (can(P.WORKSPACE_MEMBERS_VIEW)) listMembers(workspaceSlug).then(setAllMembers).catch(() => {});
       if (can(P.PROJECT_VIEW)) listProjects(workspaceSlug).then(setProjects).catch(() => {});
-      listCategories(workspaceSlug).then((cats) => {
+      listCategories(workspaceSlug, undefined, { lang }).then((cats) => {
         setAllCategories(cats);
         setCategoriesLoaded(true);
         if (initialProjectId) {
-          listCategories(workspaceSlug, initialProjectId).then((projCats) => {
+          listCategories(workspaceSlug, initialProjectId, { lang }).then((projCats) => {
             const inProject = projCats.filter((c) => c.inProject);
             const filtered = inProject.length > 0 ? inProject : cats;
             setVisibleCategories(filtered);
@@ -113,7 +113,7 @@ export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, 
     setProjectId(newProjectId);
     if (!workspaceSlug) return;
     if (newProjectId) {
-      listCategories(workspaceSlug, newProjectId).then((projCats) => {
+      listCategories(workspaceSlug, newProjectId, { lang }).then((projCats) => {
         const inProject = projCats.filter((c) => c.inProject);
         const filtered = inProject.length > 0 ? inProject : allCategories;
         setVisibleCategories(filtered);
@@ -379,7 +379,7 @@ export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, 
                   <p className="text-exs text-subtle mt-1">{t("ticketCreate.onBehalfOfHint")}</p>
                 )}
                 {matchedMember && (
-                  <p className="text-exs text-green-600 mt-1">
+                  <p className="text-exs text-green-700 dark:text-green-400 mt-1">
                     ✓ {matchedMember.firstName} {matchedMember.lastName}
                   </p>
                 )}

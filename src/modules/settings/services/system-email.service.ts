@@ -7,6 +7,8 @@ export interface SystemEmailDto {
   smtpPort: number;
   smtpUser: string;
   hasPassword: boolean;
+  /** Saved encrypted, but the key changed since: it has to be typed again */
+  passwordUnreadable?: boolean;
   smtpFrom: string;
   encryption?: string;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
 import { toast } from "react-toastify";
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
@@ -6,60 +6,70 @@ import { SortableContext, verticalListSortingStrategy, useSortable } from "@dnd-
 import { CSS } from "@dnd-kit/utilities";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import Input from "@modules/app/modules/ui/components/Input/Input";
-import Select from "@modules/app/modules/ui/components/Select/Select";
 import FormInput from "@modules/app/modules/ui/components/FormInput/FormInput";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
+import Switch from "@modules/app/modules/ui/components/Switch/Switch";
 import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/ConfirmModal";
 import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
 import ActionMenu from "@modules/app/modules/ui/components/ActionMenu/ActionMenu";
+import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 import useTranslation from "@modules/app/i18n/useTranslation";
+import type { HttpResponseError } from "@modules/app/modules/http/domain/http";
+import { nameIn } from "@modules/app/i18n/localized-name";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
 import { P } from "@modules/workspace/domain/permissions";
+import { isTeamRole } from "@modules/workspace/domain/team-role";
 import {
   EmailRule,
-  RuleCondition,
-  RuleAction,
   listEmailRules,
   createEmailRule,
   updateEmailRule,
   deleteEmailRule,
   reorderEmailRules,
 } from "../services/email-rule.service";
-import { listCategories, type TicketCategoryDto } from "@modules/project/services/project.service";
+import { compactConditions, conditionsComplete, newSet, type RuleConditionSet } from "../domain/rule-conditions";
+import { actionComplete, doNotEmailScope, listValue, notifyTargets, statusesForRules, type RuleAction } from "../domain/rule-actions";
+import { automatedSendersConditions, automatedSendersRule, missingAutomatedSenders, withAutomatedSenders } from "../domain/automated-senders";
+import RuleConditionsEditor from "../components/RuleConditionsEditor";
+import RuleActionsEditor, { type RuleActionOptions } from "../components/RuleActionsEditor";
+import RuleSummary from "../components/RuleSummary";
+import { actionLabelKey, fieldLabelKey, operatorLabelKey } from "../components/rule-labels";
+import { listCategories, listProjects } from "@modules/project/services/project.service";
+import { listTicketStatuses } from "@modules/ticket-status/services/ticket-status.service";
+import { ticketStatusLabel } from "@modules/ticket-status/domain/ticket-statuses";
+import { listCustomFields } from "@modules/custom-field/services/custom-field.service";
 import { listMailboxes, type MailboxDto } from "@modules/workspace/services/mailbox.service";
-import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
-
-const CONDITION_FIELDS = [
-  { value: "from", labelKey: "emailRules.fieldFrom" },
-  { value: "subject", labelKey: "emailRules.fieldSubject" },
-  { value: "to", labelKey: "emailRules.fieldTo" },
-] as const;
-
-const OPERATORS = [
-  { value: "contains", labelKey: "emailRules.opContains" },
-  { value: "equals", labelKey: "emailRules.opEquals" },
-  { value: "starts-with", labelKey: "emailRules.opStartsWith" },
-  { value: "ends-with", labelKey: "emailRules.opEndsWith" },
-] as const;
-
-const ACTION_TYPES = [
-  { value: "reject", labelKey: "emailRules.actionReject" },
-  { value: "set-department", labelKey: "emailRules.actionSetDepartment" },
-  { value: "set-priority", labelKey: "emailRules.actionSetPriority" },
-  { value: "set-category", labelKey: "emailRules.actionSetCategory" },
-  { value: "add-tags", labelKey: "emailRules.actionAddTags" },
-  { value: "assign-to", labelKey: "emailRules.actionAssignTo" },
-  { value: "set-organization", labelKey: "emailRules.actionSetOrganization" },
-] as const;
+import { listDepartments } from "@modules/department/services/department.service";
+import { listOrganizations } from "@modules/organization/services/organization.service";
+import { listTags } from "@modules/tag/services/tag.service";
+import { listMembers } from "@modules/workspace/services/workspace.service";
 
 const PRIORITIES = ["low", "medium", "high", "critical"] as const;
 
-function SortableRow({ rule, t, tEnum, categories, mailboxes, canManage, onEdit, onToggle, onDelete }: {
+const EMPTY_OPTIONS: RuleActionOptions = {
+  organizations: [], departments: [], assignees: [], categories: [], tags: [], priorities: [], statuses: [], projects: [], customFields: [], people: [],
+};
+
+type Translate = (key: any) => string;
+
+/** A rule's conditions in one line, for the list. */
+function conditionsText(sets: RuleConditionSet[], t: Translate): string {
+  if (sets.length === 0) return t("emailRules.matchesEvery");
+  const sentence = (set: RuleConditionSet) => set.allOf.map((line) => {
+    const text = line.anyOf.map((c) => {
+      const values = c.values.length > 3 ? `${c.values.slice(0, 3).join(", ")}… (+${c.values.length - 3})` : c.values.join(", ");
+      return `${t(fieldLabelKey(c.field))} ${t(operatorLabelKey(c.operator))} "${values}"`;
+    }).join(` ${t("emailRules.or")} `);
+    return line.anyOf.length > 1 && set.allOf.length > 1 ? `(${text})` : text;
+  }).join(` ${t("emailRules.and")} `);
+  return sets.map(sentence).join(` · ${t("emailRules.or").toUpperCase()} · `);
+}
+
+function SortableRow({ rule, t, actionText, mailboxes, canManage, onEdit, onToggle, onDelete }: {
   rule: EmailRule;
-  t: (key: any) => string;
-  tEnum: (ns: string, key: string) => string;
-  categories: TicketCategoryDto[];
+  t: Translate;
+  actionText: (a: RuleAction) => string;
   mailboxes: MailboxDto[];
   canManage: boolean;
   onEdit: () => void;
@@ -68,18 +78,6 @@ function SortableRow({ rule, t, tEnum, categories, mailboxes, canManage, onEdit,
 }) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: rule.id });
   const style = { transform: CSS.Transform.toString(transform), transition };
-
-  const conditionSummary = rule.conditions.map((c) =>
-    `${t(`emailRules.field${c.field[0].toUpperCase()}${c.field.slice(1)}`)} ${t(`emailRules.op${c.operator.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join("")}`)} "${c.value}"`
-  ).join(" & ");
-
-  const actionSummary = rule.actions.map((a) => {
-    const label = t(`emailRules.action${a.type.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join("")}`);
-    if (a.type === "reject") return label;
-    if (a.type === "set-priority") return `${label}: ${tEnum("priority", a.value ?? "")}`;
-    if (a.type === "set-category") return `${label}: ${categories.find((c) => c.id === a.value)?.name ?? a.value ?? ""}`;
-    return a.value ? `${label}: ${a.value}` : label;
-  }).join(", ");
 
   return (
     <tr ref={setNodeRef} style={style} className="border-b border-border-row">
@@ -97,21 +95,22 @@ function SortableRow({ rule, t, tEnum, categories, mailboxes, canManage, onEdit,
         )}
       </td>
       <td className="px-4 py-3">
-        <span className="text-xs text-muted">{conditionSummary}</span>
+        <span className="text-xs text-muted">{conditionsText(rule.conditions, t)}</span>
       </td>
       <td className="px-4 py-3">
-        <span className="text-xs text-muted">{actionSummary}</span>
+        <span className="text-xs text-muted">{rule.actions.map(actionText).join(", ")}</span>
       </td>
       <td className="px-4 py-3">
-        <StatusBadge
-          label={rule.isActive ? t("emailRules.active") : t("emailRules.inactive")}
-          color={rule.isActive ? "green" : "gray"}
-          size="xs"
-        />
+        <div className="flex flex-wrap gap-1">
+          <StatusBadge label={rule.isActive ? t("emailRules.active") : t("emailRules.inactive")} color={rule.isActive ? "green" : "gray"} size="xs" />
+          {rule.stopProcessing && !rule.actions.some((a) => a.type === "reject") && (
+            <span title={t("emailRules.stopHereHint")}><StatusBadge label={t("emailRules.stopsHere")} color="yellow" size="xs" /></span>
+          )}
+        </div>
       </td>
       {canManage && (
         <td className="px-2 py-3">
-          <ActionMenu items={[
+          <ActionMenu label={t("common.moreActions")} items={[
             { label: t("ticketDetail.edit"), onClick: onEdit },
             { label: rule.isActive ? t("emailRules.disable") : t("emailRules.enable"), onClick: onToggle },
             { label: t("members.remove"), onClick: onDelete, danger: true },
@@ -122,36 +121,37 @@ function SortableRow({ rule, t, tEnum, categories, mailboxes, canManage, onEdit,
   );
 }
 
+interface FormState {
+  name: string;
+  conditions: RuleConditionSet[];
+  actions: RuleAction[];
+  mailboxIds: string[];
+  stopProcessing: boolean;
+}
+
+const emptyForm = (): FormState => ({ name: "", conditions: [newSet()], actions: [{ type: "set-organization" }], mailboxIds: [], stopProcessing: false });
+
 export default function WorkspaceEmailRulesPage() {
   const { workspaceSlug } = useParams();
-  const { t, tEnum } = useTranslation();
+  const { t, tEnum, lang } = useTranslation();
   const { can } = usePermissions(workspaceSlug);
   const canManage = can(P.WORKSPACE_SETTINGS_MANAGE);
   const [rules, setRules] = useState<EmailRule[]>([]);
-  const [wsCategories, setWsCategories] = useState<TicketCategoryDto[]>([]);
   const [mailboxes, setMailboxes] = useState<MailboxDto[]>([]);
+  const [options, setOptions] = useState<RuleActionOptions>(EMPTY_OPTIONS);
   const [loading, setLoading] = useState(true);
-  const [showCreate, setShowCreate] = useState(false);
+  const [showForm, setShowForm] = useState(false);
   const [editingRule, setEditingRule] = useState<EmailRule | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-
-  // Form state
-  const [name, setName] = useState("");
-  const [conditions, setConditions] = useState<RuleCondition[]>([{ field: "from", operator: "contains", value: "" }]);
-  const [actions, setActions] = useState<RuleAction[]>([{ type: "reject" }]);
-  const [selectedMailboxIds, setSelectedMailboxIds] = useState<string[]>([]);
+  const [form, setForm] = useState<FormState>(emptyForm);
+  const [original, setOriginal] = useState<FormState>(emptyForm);
   const [saving, setSaving] = useState(false);
+  /** Set when a save is refused for an action without its value, so the editor marks it. */
+  const [markIncomplete, setMarkIncomplete] = useState(false);
+  const [markNoActions, setMarkNoActions] = useState(false);
   const [showDiscard, setShowDiscard] = useState(false);
-  const [originalName, setOriginalName] = useState("");
-  const [originalConditions, setOriginalConditions] = useState<RuleCondition[]>([{ field: "from", operator: "contains", value: "" }]);
-  const [originalActions, setOriginalActions] = useState<RuleAction[]>([{ type: "reject" }]);
-  const [originalMailboxIds, setOriginalMailboxIds] = useState<string[]>([]);
 
-  const isDirty = name !== originalName
-    || JSON.stringify(conditions) !== JSON.stringify(originalConditions)
-    || JSON.stringify(actions) !== JSON.stringify(originalActions)
-    || JSON.stringify(selectedMailboxIds) !== JSON.stringify(originalMailboxIds);
-
+  const isDirty = JSON.stringify(form) !== JSON.stringify(original);
   const sensors = useSensors(useSensor(PointerSensor));
 
   const fetchRules = () => {
@@ -162,93 +162,164 @@ export default function WorkspaceEmailRulesPage() {
 
   useEffect(() => {
     fetchRules();
-    if (workspaceSlug) {
-      listCategories(workspaceSlug).then(setWsCategories).catch(() => {});
-      listMailboxes(workspaceSlug).then(setMailboxes).catch(() => {});
+    if (!workspaceSlug) return;
+    listMailboxes(workspaceSlug).then(setMailboxes).catch(() => {});
+    // What the actions can point at; a list that fails to load just offers nothing
+    Promise.all([
+      listOrganizations(workspaceSlug, { silent: true }).catch(() => []),
+      listDepartments(workspaceSlug, { silent: true }).catch(() => []),
+      listMembers(workspaceSlug).catch(() => []),
+      listCategories(workspaceSlug, undefined, { lang, silent: true }).catch(() => []),
+      listTags(workspaceSlug, { silent: true }).catch(() => []),
+      listTicketStatuses(workspaceSlug).catch(() => []),
+      listProjects(workspaceSlug, { silent: true }).catch(() => []),
+      listCustomFields(workspaceSlug).catch(() => []),
+    ]).then(([organizations, departments, members, categories, tags, statuses, projects, customFields]) => {
+      const person = (m: (typeof members)[number]) => ({ id: m.userId, name: `${m.firstName} ${m.lastName}`.trim() || m.email });
+      setOptions({
+        organizations: organizations.map((o) => ({ id: o.id, name: o.reference ? `${o.name} (${o.reference})` : o.name })),
+        departments: departments.map((d) => ({ id: d.id, name: d.name })),
+        assignees: members.filter((m) => isTeamRole(m.role)).map(person),
+        categories: categories.map((c) => ({ id: c.id, name: nameIn(c, lang) })),
+        tags: tags.map((tag) => ({ id: tag.id, name: tag.name })),
+        priorities: PRIORITIES.map((p) => ({ id: p, name: tEnum("priority", p) })),
+        statuses: statusesForRules(statuses).map((s) => ({ id: s.id, name: ticketStatusLabel(s, t as (key: string) => string, lang), behaviour: s.behaviour, isActive: s.isActive })),
+        projects: projects.map((p) => ({ id: p.id, name: p.name })),
+        customFields: customFields.map((f) => ({ id: f.id, name: f.name, type: f.type, options: f.options ?? [] })),
+        // Contacts can follow a ticket too; the team comes first
+        people: [...members.filter((m) => isTeamRole(m.role)), ...members.filter((m) => !isTeamRole(m.role))].map(person),
+      });
+    });
+  }, [workspaceSlug, lang]);
+
+  /** An action as the list shows it, with the name of what it points at. */
+  const actionText = (a: RuleAction) => {
+    const label = t(actionLabelKey(a.type));
+    if (a.type === "set-custom-field") {
+      const field = options.customFields.find((f) => f.id === a.fieldId);
+      if (!field) return `${label}: ${t("emailRules.notFound").replace("{value}", a.fieldId ?? "")}`;
+      const shown = field.type === "checkbox" ? t(a.value === "true" ? "emailRules.yes" : "emailRules.no") : listValue(a.value).join(", ") || a.value;
+      return `${label}: ${field.name} = ${shown ?? ""}`;
     }
-  }, [workspaceSlug]);
-
-  const resetForm = () => {
-    setName("");
-    setConditions([{ field: "from", operator: "contains", value: "" }]);
-    setActions([{ type: "reject" }]);
-    setSelectedMailboxIds([]);
+    if (a.type === "do-not-email") return `${label}: ${t(doNotEmailScope(a) === "sender" ? "emailRules.scopeSender" : "emailRules.scopeTicket")}`;
+    if (!a.value) return label;
+    const pick = (list: { id: string; name: string }[], id: string) => list.find((o) => o.id === id)?.name ?? t("emailRules.notFound").replace("{value}", id);
+    switch (a.type) {
+      case "set-status": return `${label}: ${pick(options.statuses, a.value)}`;
+      case "set-project": return `${label}: ${pick(options.projects, a.value)}`;
+      case "add-participants": return `${label}: ${listValue(a.value).map((id) => pick(options.people, id)).join(", ")}`;
+      case "notify": return `${label}: ${notifyTargets(a.value).map((target) => target.kind === "user"
+        ? pick(options.assignees, target.id)
+        : t("emailRules.notifyDepartment").replace("{name}", pick(options.departments, target.id))).join(", ")}`;
+      case "set-organization": return `${label}: ${pick(options.organizations, a.value)}`;
+      case "set-department": return `${label}: ${pick(options.departments, a.value)}`;
+      case "assign-to": return `${label}: ${pick(options.assignees, a.value)}`;
+      case "set-category": return `${label}: ${pick(options.categories, a.value)}`;
+      case "set-priority": return `${label}: ${pick(options.priorities, a.value)}`;
+      case "add-tags": return `${label}: ${a.value.split(",").map((id) => pick(options.tags, id)).join(", ")}`;
+      default: return label;
+    }
   };
 
-  const openCreate = () => {
-    resetForm();
-    setOriginalName("");
-    setOriginalConditions([{ field: "from", operator: "contains", value: "" }]);
-    setOriginalActions([{ type: "reject" }]);
-    setOriginalMailboxIds([]);
-    setEditingRule(null);
-    setShowCreate(true);
-  };
-
-  const openEdit = (rule: EmailRule) => {
-    setName(rule.name);
-    setConditions([...rule.conditions]);
-    setActions([...rule.actions]);
-    setSelectedMailboxIds([...rule.mailboxIds]);
-    setOriginalName(rule.name);
-    setOriginalConditions([...rule.conditions]);
-    setOriginalActions([...rule.actions]);
-    setOriginalMailboxIds([...rule.mailboxIds]);
+  const openForm = (rule: EmailRule | null) => {
+    const state = rule
+      ? { name: rule.name, conditions: rule.conditions.length > 0 ? rule.conditions : [newSet()], actions: [...rule.actions], mailboxIds: [...rule.mailboxIds], stopProcessing: rule.stopProcessing }
+      : emptyForm();
+    setForm(state);
+    setOriginal(state);
     setEditingRule(rule);
-    setShowCreate(true);
+    setMarkIncomplete(false);
+    setMarkNoActions(false);
+    setShowForm(true);
   };
 
-  const handleClose = () => {
-    if (isDirty) {
-      setShowDiscard(true);
-    } else {
-      setShowCreate(false);
-      setEditingRule(null);
-    }
+  const closeForm = () => {
+    setShowForm(false);
+    setEditingRule(null);
   };
+
+  const handleClose = () => (isDirty ? setShowDiscard(true) : closeForm());
+
+  /** The rules that run before this one: the ones above it, or all of them for a new rule (it goes last). */
+  const rulesAbove = useMemo(() => {
+    if (!editingRule) return rules;
+    return rules.slice(0, rules.findIndex((r) => r.id === editingRule.id));
+  }, [rules, editingRule]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!workspaceSlug) return;
+    if (!conditionsComplete(form.conditions)) {
+      toast.error(t("emailRules.needsValues"));
+      return;
+    }
+    // An action left half chosen is never dropped silently: the rule is not saved and the row says what is missing
+    const missing = form.actions.find((a) => !actionComplete(a));
+    if (missing) {
+      setMarkIncomplete(true);
+      toast.error(t("emailRules.actionNeedsValue").replace("{action}", t(actionLabelKey(missing.type))));
+      return;
+    }
+    // A rule that does nothing would look like one that works: the server refuses it too
+    if (form.actions.length === 0) {
+      setMarkNoActions(true);
+      toast.error(t("emailRules.noActions"));
+      return;
+    }
+    const actions = form.actions;
+    const data = { name: form.name, mailboxIds: form.mailboxIds, conditions: compactConditions(form.conditions), actions, stopProcessing: form.stopProcessing };
     setSaving(true);
     try {
       if (editingRule) {
-        await updateEmailRule(workspaceSlug, editingRule.id, { name, mailboxIds: selectedMailboxIds, conditions, actions });
+        await updateEmailRule(workspaceSlug, editingRule.id, data);
         toast.success(t("emailRules.updated"));
       } else {
-        await createEmailRule(workspaceSlug, { name, mailboxIds: selectedMailboxIds, conditions, actions });
+        await createEmailRule(workspaceSlug, data);
         toast.success(t("emailRules.created"));
       }
-      setShowCreate(false);
-      resetForm();
-      setEditingRule(null);
+      closeForm();
       fetchRules();
-    } catch {
-      toast.error(t("emailRules.saveError"));
+    } catch (err) {
+      toast.error(failedText("emailRules.saveError", err));
     } finally {
       setSaving(false);
     }
   };
 
+  /** A failure toast with the reason the server gave (a limit, a value it refused, a rule gone), not just "failed". */
+  const failedText = (key: "emailRules.saveError" | "emailRules.toggleError" | "emailRules.deleteError", err: unknown) => {
+    const e = err as Partial<HttpResponseError> | undefined;
+    const reason = typeof e?.message === "string" && e.message && e.status !== undefined && e.status < 500 ? e.message : null;
+    return reason ? `${t(key)}: ${reason}` : t(key);
+  };
+
   const handleToggle = async (rule: EmailRule) => {
     if (!workspaceSlug) return;
-    await updateEmailRule(workspaceSlug, rule.id, { isActive: !rule.isActive });
+    try {
+      await updateEmailRule(workspaceSlug, rule.id, { isActive: !rule.isActive });
+    } catch (err) {
+      toast.error(failedText("emailRules.toggleError", err));
+    }
+    // Reloaded either way: the switch shows what the server has
     fetchRules();
   };
 
   const handleDelete = async () => {
     if (!workspaceSlug || !deleteId) return;
-    await deleteEmailRule(workspaceSlug, deleteId);
+    try {
+      await deleteEmailRule(workspaceSlug, deleteId);
+      toast.success(t("emailRules.deleted"));
+    } catch (err) {
+      toast.error(failedText("emailRules.deleteError", err));
+    }
     setDeleteId(null);
     fetchRules();
-    toast.success(t("emailRules.deleted"));
   };
 
   const handleDragEnd = async (event: any) => {
     if (!workspaceSlug) return;
     const { active, over } = event;
     if (!over || active.id === over.id) return;
-
     const oldIndex = rules.findIndex((r) => r.id === active.id);
     const newIndex = rules.findIndex((r) => r.id === over.id);
     const reordered = [...rules];
@@ -258,60 +329,47 @@ export default function WorkspaceEmailRulesPage() {
     await reorderEmailRules(workspaceSlug, reordered.map((r) => r.id));
   };
 
-  const updateCondition = (index: number, patch: Partial<RuleCondition>) => {
-    setConditions((prev) => prev.map((c, i) => i === index ? { ...c, ...patch } : c));
-  };
+  // The automated senders no rule rejects or stops emailing yet
+  const missingSenders = missingAutomatedSenders(rules);
 
-  const updateAction = (index: number, patch: Partial<RuleAction>) => {
-    setActions((prev) => prev.map((a, i) => i === index ? { ...a, ...patch } : a));
-  };
-
-  const needsValue = (type: string) => type !== "reject";
-
-  const SUGGESTED_RULES: { name: string; pattern: string }[] = [
-    { name: "Block noreply@", pattern: "noreply@" },
-    { name: "Block no-reply@", pattern: "no-reply@" },
-    { name: "Block no_reply@", pattern: "no_reply@" },
-    { name: "Block mailer-daemon@", pattern: "mailer-daemon@" },
-    { name: "Block postmaster@", pattern: "postmaster@" },
-    { name: "Block bounce@", pattern: "bounce@" },
-  ];
-
-  const hasAllSuggested = SUGGESTED_RULES.every((s) =>
-    rules.some((r) => r.actions.some((a) => a.type === "reject") && r.conditions.some((c) => c.field === "from" && c.value === s.pattern)),
-  );
-
+  /**
+   * Automated senders still get a ticket (a bounce can matter), but nobody writes back to them:
+   * the rule never emails them. An existing rule of the same name is extended; reject rules stay as they are.
+   */
   const handleAddSuggested = async () => {
-    if (!workspaceSlug) return;
-    const existing = rules.flatMap((r) =>
-      r.actions.some((a) => a.type === "reject") ? r.conditions.filter((c) => c.field === "from").map((c) => c.value) : [],
-    );
-    const toCreate = SUGGESTED_RULES.filter((s) => !existing.includes(s.pattern));
-    if (toCreate.length === 0) return;
-    for (const s of toCreate) {
-      await createEmailRule(workspaceSlug, {
-        name: s.name,
-        conditions: [{ field: "from", operator: "starts-with", value: s.pattern }],
-        actions: [{ type: "reject" }],
-      });
+    if (!workspaceSlug || missingSenders.length === 0) return;
+    const name = t("emailRules.automatedSenders");
+    const existing = automatedSendersRule(rules, name);
+    if (existing) {
+      await updateEmailRule(workspaceSlug, existing.id, { conditions: withAutomatedSenders(existing.conditions, missingSenders) });
+    } else {
+      await createEmailRule(workspaceSlug, { name, conditions: automatedSendersConditions(missingSenders), actions: [{ type: "do-not-email", value: "sender" }] });
     }
     toast.success(t("emailRules.suggestedAdded"));
     fetchRules();
   };
 
+  const section = (label: string, hint?: string) => (
+    <div className="flex items-baseline gap-2 mb-2 mt-5">
+      <p className="text-xs font-body-semibold text-subtle uppercase">{label}</p>
+      {hint && <p className="text-xs text-muted">— {hint}</p>}
+    </div>
+  );
+
   return (
     <div className="w-full">
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center justify-between mb-2">
         <h2 className="text-lg font-body-bold text-heading">{t("emailRules.title")}</h2>
         {canManage && (
           <div className="flex items-center gap-2">
-            {!hasAllSuggested && (
+            {missingSenders.length > 0 && (
               <Button size="sm" color="light" onClick={handleAddSuggested}>{t("emailRules.addSuggested")}</Button>
             )}
-            <Button size="sm" onClick={openCreate}>{t("emailRules.new")}</Button>
+            <Button size="sm" onClick={() => openForm(null)}>{t("emailRules.new")}</Button>
           </div>
         )}
       </div>
+      <p className="text-sm text-muted mb-4 max-w-3xl">{t("emailRules.runOrder")}</p>
 
       {loading ? (
         <div className="flex justify-center py-12"><Spinner width={24} /></div>
@@ -327,7 +385,7 @@ export default function WorkspaceEmailRulesPage() {
                   <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("emailRules.name")}</th>
                   <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("emailRules.conditions")}</th>
                   <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("emailRules.actions")}</th>
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase w-[80px]">{t("admin.col.status")}</th>
+                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase w-[120px]">{t("admin.col.status")}</th>
                   <th className="px-2 py-3 w-10" />
                 </tr>
               </thead>
@@ -338,11 +396,10 @@ export default function WorkspaceEmailRulesPage() {
                       key={rule.id}
                       rule={rule}
                       t={t}
-                      tEnum={tEnum}
-                      categories={wsCategories}
+                      actionText={actionText}
                       mailboxes={mailboxes}
                       canManage={canManage}
-                      onEdit={() => openEdit(rule)}
+                      onEdit={() => openForm(rule)}
                       onToggle={() => handleToggle(rule)}
                       onDelete={() => setDeleteId(rule.id)}
                     />
@@ -354,35 +411,30 @@ export default function WorkspaceEmailRulesPage() {
         </DndContext>
       )}
 
-      {showCreate && (
-        <Sheet onClose={handleClose}>
+      {showForm && (
+        <Sheet closeLabel={t("common.close")} onClose={handleClose} size="lg">
           <h3 className="text-lg font-body-bold text-heading mb-4">
             {editingRule ? t("emailRules.edit") : t("emailRules.new")}
           </h3>
           <form onSubmit={handleSave}>
-            <FormInput label={t("emailRules.name")} className="mb-4">
-              <Input value={name} onChange={setName} required />
+            <FormInput label={t("emailRules.name")}>
+              <Input value={form.name} onChange={(name) => setForm((f) => ({ ...f, name }))} required />
             </FormInput>
 
-            {/* Mailbox scope */}
             {mailboxes.length > 1 && (
-              <div className="mb-4">
-                <p className="text-xs font-body-semibold text-subtle uppercase mb-2">{t("emailRules.mailboxes")}</p>
+              <div className="mt-4">
+                <p className="text-xs font-body-semibold text-subtle uppercase mb-1">{t("emailRules.mailboxes")}</p>
                 <p className="text-xs text-muted mb-2">{t("emailRules.mailboxesHint")}</p>
                 <div className="flex flex-wrap gap-2">
                   {mailboxes.map((mb) => {
-                    const selected = selectedMailboxIds.includes(mb.id);
+                    const selected = form.mailboxIds.includes(mb.id);
                     return (
                       <button
                         key={mb.id}
                         type="button"
-                        onClick={() => setSelectedMailboxIds((prev) =>
-                          selected ? prev.filter((id) => id !== mb.id) : [...prev, mb.id],
-                        )}
+                        onClick={() => setForm((f) => ({ ...f, mailboxIds: selected ? f.mailboxIds.filter((id) => id !== mb.id) : [...f.mailboxIds, mb.id] }))}
                         className={`text-xs px-3 py-1.5 rounded-full border cursor-pointer transition-colors ${
-                          selected
-                            ? "bg-primary-50 border-primary-300 text-primary-700"
-                            : "bg-surface border-border-card text-muted hover:border-primary-200"
+                          selected ? "bg-primary-50 border-primary-300 text-primary-700" : "bg-surface border-border-card text-muted hover:border-primary-200"
                         }`}
                       >
                         {mb.address}
@@ -393,88 +445,31 @@ export default function WorkspaceEmailRulesPage() {
               </div>
             )}
 
-            {/* Conditions */}
-            <p className="text-xs font-body-semibold text-subtle uppercase mb-2">{t("emailRules.conditions")}</p>
-            {conditions.map((c, i) => (
-              <div key={i} className="flex gap-2 mb-2 items-end">
-                <FormInput label={i === 0 ? t("emailRules.field") : undefined} className="flex-1">
-                  <Select
-                    options={[...CONDITION_FIELDS]}
-                    label={(f) => t(f.labelKey)}
-                    value={(f) => f.value === c.field}
-                    onChange={(f) => updateCondition(i, { field: f.value as RuleCondition["field"] })}
-                    size="sm"
-                  />
-                </FormInput>
-                <FormInput label={i === 0 ? t("emailRules.operator") : undefined} className="flex-1">
-                  <Select
-                    options={[...OPERATORS]}
-                    label={(o) => t(o.labelKey)}
-                    value={(o) => o.value === c.operator}
-                    onChange={(o) => updateCondition(i, { operator: o.value as RuleCondition["operator"] })}
-                    size="sm"
-                  />
-                </FormInput>
-                <FormInput label={i === 0 ? t("emailRules.value") : undefined} className="flex-[2]">
-                  <Input value={c.value} onChange={(v) => updateCondition(i, { value: v })} required />
-                </FormInput>
-                {conditions.length > 1 && (
-                  <button type="button" onClick={() => setConditions((p) => p.filter((_, j) => j !== i))} className="text-red-500 text-sm pb-1 cursor-pointer">✕</button>
-                )}
-              </div>
-            ))}
-            <button type="button" onClick={() => setConditions((p) => [...p, { field: "from", operator: "contains", value: "" }])} className="text-xs text-primary cursor-pointer mb-4">
-              + {t("emailRules.addCondition")}
-            </button>
+            {section(t("emailRules.conditions"))}
+            <RuleConditionsEditor sets={form.conditions} onChange={(conditions) => setForm((f) => ({ ...f, conditions }))} />
+            <RuleSummary sets={compactConditions(form.conditions).length > 0 ? form.conditions : []} />
 
-            {/* Actions */}
-            <p className="text-xs font-body-semibold text-subtle uppercase mb-2">{t("emailRules.actions")}</p>
-            {actions.map((a, i) => (
-              <div key={i} className="flex gap-2 mb-2 items-end">
-                <FormInput label={i === 0 ? t("emailRules.actionType") : undefined} className="flex-1">
-                  <Select
-                    options={[...ACTION_TYPES]}
-                    label={(at) => t(at.labelKey)}
-                    value={(at) => at.value === a.type}
-                    onChange={(at) => updateAction(i, { type: at.value as RuleAction["type"], value: undefined })}
-                    size="sm"
-                  />
-                </FormInput>
-                {needsValue(a.type) && (
-                  <FormInput label={i === 0 ? t("emailRules.value") : undefined} className="flex-[2]">
-                    {a.type === "set-priority" ? (
-                      <Select
-                        options={PRIORITIES.map((p) => ({ value: p, label: tEnum("priority", p) }))}
-                        label={(o) => o.label}
-                        value={(o) => o.value === (a.value ?? "")}
-                        onChange={(o) => updateAction(i, { value: o.value })}
-                        placeholder="—"
-                        size="sm"
-                      />
-                    ) : a.type === "set-category" ? (
-                      <Select
-                        options={wsCategories}
-                        label={(c) => c.name}
-                        value={(c) => c.id === (a.value ?? "")}
-                        onChange={(c) => updateAction(i, { value: c.id })}
-                        placeholder="—"
-                        size="sm"
-                      />
-                    ) : (
-                      <Input value={a.value ?? ""} onChange={(v) => updateAction(i, { value: v })} />
-                    )}
-                  </FormInput>
-                )}
-                {actions.length > 1 && (
-                  <button type="button" onClick={() => setActions((p) => p.filter((_, j) => j !== i))} className="text-red-500 text-sm pb-1 cursor-pointer">✕</button>
-                )}
-              </div>
-            ))}
-            <button type="button" onClick={() => setActions((p) => [...p, { type: "reject" }])} className="text-xs text-primary cursor-pointer mb-4">
-              + {t("emailRules.addAction")}
-            </button>
+            {section(t("emailRules.actions"), t("emailRules.actionsIntro"))}
+            <RuleActionsEditor
+              actions={form.actions}
+              onChange={(actions) => setForm((f) => ({ ...f, actions }))}
+              options={options}
+              rulesAbove={rulesAbove}
+              markIncomplete={markIncomplete}
+              markEmpty={markNoActions}
+            />
 
-            <div className="flex gap-2 justify-end mt-4">
+            {!form.actions.some((a) => a.type === "reject") && (
+              <div className="flex items-start gap-3 mt-5 pt-4 border-t border-border-row">
+                <Switch checked={form.stopProcessing} onChange={(stopProcessing) => setForm((f) => ({ ...f, stopProcessing }))} labelledBy="rule-stop-label" describedBy="rule-stop-hint" />
+                <div>
+                  <p id="rule-stop-label" className="text-sm font-body-semibold text-body">{t("emailRules.stopHere")}</p>
+                  <p id="rule-stop-hint" className="text-xs text-muted">{t("emailRules.stopHereHint")}</p>
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-2 justify-end mt-6">
               <Button type="button" size="sm" color="light" onClick={handleClose}>{t("admin.cancel")}</Button>
               <Button type="submit" size="sm" loading={saving}>{t("members.save")}</Button>
             </div>
@@ -499,7 +494,7 @@ export default function WorkspaceEmailRulesPage() {
           message={t("discard.message")}
           confirmLabel={t("discard.confirm")}
           danger
-          onConfirm={() => { setShowDiscard(false); setShowCreate(false); setEditingRule(null); }}
+          onConfirm={() => { setShowDiscard(false); closeForm(); }}
           onCancel={() => setShowDiscard(false)}
         />
       )}

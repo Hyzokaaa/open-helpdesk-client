@@ -1,5 +1,5 @@
 import { useState, useRef, useMemo, useCallback } from "react";
-import { useParams, useNavigate } from "react-router";
+import { Link, useParams, useNavigate, useLocation } from "react-router";
 import { toast } from "react-toastify";
 import Card from "@modules/app/modules/ui/components/Card/Card";
 import MiniEditor, { MiniEditorRef } from "@modules/app/modules/ui/components/MiniEditor/MiniEditor";
@@ -47,6 +47,8 @@ import useFormatDate from "@modules/app/hooks/useFormatDate";
 import TicketMemberPickerModal from "../components/TicketMemberPickerModal";
 import TicketStatusModal from "../components/TicketStatusModal";
 import { PICKUP_STATUSES } from "../domain/ticket-enums";
+import { useTicketStatuses } from "@modules/ticket-status/hooks/useTicketStatuses";
+import { defaultStatusOf, statusesFor, ticketStatusLabel } from "@modules/ticket-status/domain/ticket-statuses";
 import { canDiscardFromQueue, canMoveTicketStatus } from "../domain/can-move-ticket-status";
 import TicketReviewChangesModal from "../components/TicketReviewChangesModal";
 import TicketDiscardReasonModal from "../components/TicketDiscardReasonModal";
@@ -62,6 +64,7 @@ import useTicketEdit from "../hooks/useTicketEdit";
 import { renderMentions } from "../domain/render-mentions";
 import { sanitizeHtml } from "@modules/app/security/sanitize-html";
 import { isSameRichText } from "../domain/normalize-rich-text";
+import { customerNoticesOriginText, replyNotEmailedReason } from "@modules/shared/domain/customer-notices";
 
 interface Props {
   workspaceSlugProp?: string;
@@ -74,10 +77,14 @@ interface Props {
 export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onClose, onDirtyChange, initialMode = "view" }: Props = {}) {
   const params = useParams();
   const workspaceSlug = workspaceSlugProp || params.workspaceSlug;
+  const ticketStatuses = useTicketStatuses(workspaceSlug);
   const ticketId = ticketIdProp || params.ticketId;
   const { user } = useUser();
   const navigate = useNavigate();
-  const { t, tEnum } = useTranslation();
+  const location = useLocation();
+  // On its own page, "Edit" in the list (when tickets open as a page) arrives in the navigation state
+  const startMode: "view" | "edit" = !ticketIdProp && (location.state as { ticketMode?: string } | null)?.ticketMode === "edit" ? "edit" : initialMode;
+  const { t, tEnum, lang } = useTranslation();
   const { isPlanLimitError, handlePlanLimitError } = useExtensions();
   const { aiEnabled } = useConfig();
   const formatDate = useFormatDate();
@@ -120,7 +127,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
     saving, isEditing,
     showChangesModal, setShowChangesModal,
     showDiscardModal, closeDiscardModal,
-    showCloseReasonModal, setShowCloseReasonModal,
+    showCloseReasonModal, setShowCloseReasonModal, confirmDiscardReason,
     enterEdit, cancelEdit, confirmDiscard, requestSave,
     handleSave, handleDraftStatusChange, getChanges,
     hasUnsavedChanges, openDiscardModal,
@@ -128,21 +135,23 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
     workspaceSlug, ticketId, ticket,
     wsCategories, wsProjects, workspaceTags, departments, organizations, customFieldDefs,
     getMemberName, fetchTicket,
+    statusesById: ticketStatuses.byId,
     // Only what the person typed counts: an untouched description keeps the stored HTML
     getDescriptionHtml: () => {
       const editor = descriptionEditorRef.current;
       return editor && editor.isModified() ? editor.getHTML() : null;
     },
-    onDirtyChange, onClose, navigate, handlePlanLimitError, t, tEnum, initialMode,
+    onDirtyChange, onClose, navigate, handlePlanLimitError, t, tEnum, initialMode: startMode,
   });
 
   // Closing the ticket (its X, or the sheet's X, a click outside or Escape) while edits are
   // unsaved asks first, like Cancel does; discarding then closes it.
-  const closeAfterDiscard = useRef(false);
+  // What to do once unsaved edits are discarded: close the panel, or open the ticket's page
+  const afterDiscard = useRef<(() => void) | null>(null);
   const holdClose = useRef<() => boolean>(() => false);
   holdClose.current = () => {
     if (!hasUnsavedChanges()) return false;
-    closeAfterDiscard.current = true;
+    afterDiscard.current = () => onClose?.();
     openDiscardModal();
     return true;
   };
@@ -151,10 +160,21 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
     if (!holdClose.current()) onClose?.();
   };
 
+  // From the panel, the same ticket on its own page: unsaved edits ask first, as closing does
+  const fullPagePath = `/dashboard/workspaces/${workspaceSlug}/tickets/${ticketId}`;
+  const openFullPage = () => {
+    const go = () => navigate(fullPagePath);
+    if (!hasUnsavedChanges()) return go();
+    afterDiscard.current = go;
+    openDiscardModal();
+  };
+
   const [showTransferModal, setShowTransferModal] = useState(false);
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [statusModalValue, setStatusModalValue] = useState<string | null>(null);
   const [pickupStatus, setPickupStatus] = useState<string | null>(null);
+  /** The discarded status chosen in the status modal, while the reason is asked; left out, the default one. */
+  const [discardStatusId, setDiscardStatusId] = useState<string | undefined>(undefined);
   const [askDiscardReason, setAskDiscardReason] = useState(false);
   const [showReopen, setShowReopen] = useState(false);
   const [aiProcessing, setAiProcessing] = useState<string | null>(null);
@@ -200,9 +220,28 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
   const canReopen = !isReadonly && !!ticket && canReopenTicket(ticket, can);
   const canDiscard = !isReadonly && !!ticket && canDiscardFromQueue(ticket, user?.id, can);
   const canChangeStatusAction = !isReadonly && canMoveStatus && (isTerminal ? can(P.TICKET_CHANGE_STATUS_DISCARDED) : can(P.TICKET_CHANGE_STATUS));
+  // "Send as": open work only, never discarded (it asks why) nor the status it has; the queue
+  // only for who can send it back there, as on the board
+  const sendAsStatuses = !ticket || isReadonly || isTerminal || !canMoveStatus || !can(P.TICKET_CHANGE_STATUS)
+    ? []
+    : statusesFor(ticketStatuses.statuses, can(P.TICKET_ASSIGN) ? ["open", "pending", "in-progress", "waiting", "resolved"] : ["pending", "in-progress", "waiting", "resolved"])
+      .filter((s) => s.id !== ticket.statusId);
   const canSwitchToEdit = !isReadonly && mode === "view" && (
     can(P.TICKET_EDIT_DESCRIPTION) || can(P.TICKET_EDIT_NAME) || can(P.TICKET_ASSIGN)
   );
+
+  // The ticket's customer emails are for the team (whoever may edit tickets), never for its customers
+  const showCustomerNotices = !isReadonly && can(P.TICKET_EDIT_DESCRIPTION);
+  // The same permission the server asks for to change them: a closed ticket needs the one for closed tickets
+  const canEditCustomerNotices = !isReadonly && (isTerminal ? can(P.TICKET_EDIT_DISCARDED) : can(P.TICKET_EDIT_DESCRIPTION));
+
+  // Why the reply box says a reply will not be emailed: the ticket's customer emails first, then the reporter's own flag.
+  // The first line says what happens; the second, when the server says, where it was last set (a past fact)
+  const replyMuted = showCustomerNotices ? replyNotEmailedReason(ticket?.customerNotices) : null;
+  const replyNotice = replyMuted
+    ? t("ticketDetail.replyNotEmailed")
+    : ticket?.reporterEmailsDisabled ? t("ticketDetail.reporterNoEmails") : null;
+  const replyNoticeDetail = replyMuted ? customerNoticesOriginText(replyMuted.setBy, t) : null;
 
   const { historyModal, historyItems, openHistory, closeHistory } = useVersionHistory(workspaceSlug, ticketId, getMemberName);
 
@@ -245,31 +284,28 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
     }
   };
 
-  const handleAddCommentAndResolve = async (content: string, uploadTokens: string[]): Promise<boolean> => {
+  /** Sends the comment as a status: the server refuses both or does both, the comment first. */
+  const handleAddCommentAs = async (content: string, uploadTokens: string[], statusId: string): Promise<boolean> => {
     if (!workspaceSlug || !ticketId) return false;
+    const status = ticketStatuses.byId.get(statusId);
     setSendingComment(true);
     try {
-      await createComment(workspaceSlug, ticketId, content, uploadTokens);
-    } catch (err) {
-      handlePlanLimitError(err, t("ticketDetail.commentError"));
-      setSendingComment(false);
-      return false;
-    }
-    // The comment is saved from here on, so the box is cleared even if resolving fails
-    try {
-      await changeTicketStatus(workspaceSlug, ticketId, "resolved");
-      toast.success(t("ticketDetail.resolvedSuccess"));
-    } catch (err) {
-      handlePlanLimitError(err, t("ticketDetail.resolveError"));
-    } finally {
+      const sent = await createComment(workspaceSlug, ticketId, content, uploadTokens, statusId);
+      if (sent.statusError) toast.warning(t("ticketDetail.sentAsNotChanged"));
+      else toast.success(t("ticketDetail.sentAs").replace("{status}", status ? ticketStatusLabel(status, t as (key: string) => string, lang) : ""));
       fetchTicket();
       fetchComments();
       fetchParticipants();
       if (uploadTokens.length > 0) fetchAttachments();
       setActivityKey((k) => k + 1);
+      return true;
+    } catch (err) {
+      // Refused, nothing was saved: the text stays in the box
+      handlePlanLimitError(err, t("ticketDetail.sendAsError"));
+      return false;
+    } finally {
       setSendingComment(false);
     }
-    return true;
   };
 
   const openAttachment = (a: TicketAttachment) => {
@@ -357,8 +393,119 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
 
   if (!ticket) return null;
 
+  // Files of the ticket itself: those it came with, and those added later (marked with who and when).
+  // Shown while editing too, so a file can be added without leaving the edit
+  const descriptionFiles = (() => {
+    const files = (
+      <>
+        <AttachmentList
+          attachments={groupedAttachments.ticket}
+          onOpen={openAttachment}
+          onDelete={(a) => handleDeleteAttachment(a.id)}
+          showUploader={(a) => isAddedLater(a, ticket.createdAt)}
+        />
+        {can(P.ATTACHMENT_UPLOAD) && (
+          <>
+            <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleUpload} />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="mt-2 inline-flex items-center gap-1 text-exs text-muted hover:text-primary cursor-pointer"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="m18.375 12.739-7.693 7.693a4.5 4.5 0 0 1-6.364-6.364l10.94-10.94A3 3 0 1 1 19.5 7.372L8.552 18.32m.009-.01-.01.01m5.699-9.941-7.81 7.81a1.5 1.5 0 0 0 2.112 2.13" />
+              </svg>
+              {t("attachments.addFile")}
+            </button>
+          </>
+        )}
+      </>
+    );
+    return can(P.ATTACHMENT_UPLOAD) ? (
+      <DropZone bare capturePaste={false} onFiles={handleDroppedFiles} dropHint={t("drop.hint")}>{files}</DropZone>
+    ) : files;
+  })();
+
+  // On its own page the header heads the left column, so the side cards start level with the title (the design's layout);
+  // in the side panel of the list it spans the panel, where it also holds the close button
+  const header = (
+    <>
+      <TicketDetailHeader
+        ticket={ticket}
+        draft={draft}
+        setDraft={setDraft}
+        isEditing={isEditing}
+        embedded={!!ticketIdProp}
+        canSwitchToEdit={canSwitchToEdit}
+        canEditName={canEditName}
+        saving={saving}
+        canChangeStatusAction={canChangeStatusAction}
+        canAssignAction={canAssignAction}
+        canPickup={!!canPickup}
+        canDiscard={canDiscard}
+        canTransfer={canTransfer && !pendingTransfer}
+        canDelete={canDelete}
+        canReopen={canReopen}
+        onReopen={() => setShowReopen(true)}
+        enterEdit={enterEdit}
+        cancelEdit={cancelEdit}
+        requestSave={requestSave}
+        onChangeStatus={() => setStatusModalValue(ticket.statusId)}
+        onAssign={() => setShowAssignModal(true)}
+        onPickup={() => setPickupStatus(defaultStatusOf(ticketStatuses.statuses, PICKUP_STATUSES[0])?.id ?? "")}
+        onDiscard={() => { setDiscardStatusId(undefined); setAskDiscardReason(true); }}
+        onTransfer={() => setShowTransferModal(true)}
+        canRelease={canRelease}
+        onRelease={() => setConfirmAction({
+          title: t("ticketDetail.releaseTitle"),
+          message: t("ticketDetail.releaseMessage"),
+          confirmLabel: t("ticketDetail.release"),
+          danger: false,
+          onConfirm: async () => {
+            setConfirmAction(null);
+            if (!workspaceSlug || !ticketId) return;
+            try {
+              await assignTicket(workspaceSlug, ticketId, null);
+              toast.success(t("ticketDetail.released"));
+              fetchTicket(true);
+            } catch { toast.error(t("ticketDetail.actionError")); }
+          },
+        })}
+        onDelete={handleDelete}
+        onClose={onClose ? requestClose : undefined}
+        fullPageHref={ticketIdProp ? fullPagePath : undefined}
+        onFullPage={ticketIdProp ? openFullPage : undefined}
+        workspaceSlug={workspaceSlug}
+        showCustomerNotices={showCustomerNotices}
+        canEditCustomerNotices={canEditCustomerNotices}
+        onCustomerNoticesChanged={(customerNotices) => {
+          setTicket((current) => (current ? { ...current, customerNotices } : current));
+          setActivityKey((k) => k + 1);
+        }}
+        t={t}
+      />
+
+      {/* Written to a closed ticket after its window: the one it follows up, a click away */}
+      {ticket.followUpOf && workspaceSlug && (
+        <p className="text-xs text-muted mb-2">
+          {t("ticketClosed.followUpOf")}{" "}
+          <Link to={`/dashboard/workspaces/${workspaceSlug}/tickets/${ticket.followUpOf.id}`} className="text-primary hover:underline font-body-medium">
+            {ticket.followUpOf.reference} · {ticket.followUpOf.name}
+          </Link>
+        </p>
+      )}
+
+      <TicketResolutionBanner
+        ticket={ticket}
+        nameOf={(id) => (id ? getMemberName(id) : null)}
+        repliedAfterResolving={repliedAfterResolving(ticket, comments)}
+        onReopen={canReopen ? () => setShowReopen(true) : undefined}
+      />
+    </>
+  );
+
   return (
-    <div className={`w-full ${ticketIdProp ? "" : "max-w-3xl"}`}>
+    <div className="w-full">
 
       {lightbox && (
         <Lightbox
@@ -387,13 +534,12 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
           danger
           onConfirm={() => {
             confirmDiscard();
-            if (closeAfterDiscard.current) {
-              closeAfterDiscard.current = false;
-              onClose?.();
-            }
+            const then = afterDiscard.current;
+            afterDiscard.current = null;
+            then?.();
           }}
           onCancel={() => {
-            closeAfterDiscard.current = false;
+            afterDiscard.current = null;
             closeDiscardModal();
           }}
         />
@@ -442,21 +588,22 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
         <TicketStatusModal
           subtitle={ticket.name}
           selected={statusModalValue}
-          currentStatus={ticket.status}
-          statuses={statusesFrom(ticket.status)}
+          currentId={ticket.statusId}
+          statuses={statusesFor(ticketStatuses.statuses, statusesFrom(ticket.status), ticket.statusId)}
           assigneeId={ticket.assigneeId}
           onReopen={canReopen ? () => { setStatusModalValue(null); setShowReopen(true); } : undefined}
           onSelect={setStatusModalValue}
           onClose={() => setStatusModalValue(null)}
           onConfirm={async () => {
             // Discarding needs a reason, which the backend requires
-            if (statusModalValue === "discarded") {
+            if (ticketStatuses.byId.get(statusModalValue)?.behaviour === "discarded") {
+              setDiscardStatusId(statusModalValue);
               setStatusModalValue(null);
               setAskDiscardReason(true);
               return;
             }
             try {
-              await changeTicketStatus(workspaceSlug, ticketId, statusModalValue);
+              await changeTicketStatus(workspaceSlug, ticketId, { statusId: statusModalValue });
               toast.success(t("tickets.statusUpdated"));
               fetchTicket(true);
             } catch { toast.error(t("tickets.changeStatusError")); }
@@ -472,6 +619,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
           ticket={ticket}
           members={members}
           canChooseAssignee={can(P.TICKET_ASSIGN)}
+          statuses={ticketStatuses.statuses}
           onCancel={() => setShowReopen(false)}
           onConfirm={async (data) => {
             try {
@@ -493,7 +641,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
           onSelectReason={async (reason) => {
             setAskDiscardReason(false);
             try {
-              await changeTicketStatus(workspaceSlug, ticketId, "discarded", reason);
+              await changeTicketStatus(workspaceSlug, ticketId, discardStatusId ? { statusId: discardStatusId } : "discarded", reason);
               toast.success(t("tickets.statusUpdated"));
               fetchTicket(true);
             } catch { toast.error(t("tickets.changeStatusError")); }
@@ -506,12 +654,12 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
           title={t("tickets.pickup")}
           subtitle={ticket.name}
           selected={pickupStatus}
-          statuses={PICKUP_STATUSES}
+          statuses={statusesFor(ticketStatuses.statuses, PICKUP_STATUSES)}
           onSelect={setPickupStatus}
           onClose={() => setPickupStatus(null)}
           onConfirm={async () => {
             try {
-              await pickupTicket(workspaceSlug, ticketId, pickupStatus);
+              await pickupTicket(workspaceSlug, ticketId, { statusId: pickupStatus });
               toast.success(t("tickets.pickedUp"));
               fetchTicket(true);
             } catch { toast.error(t("tickets.pickupError")); }
@@ -537,69 +685,16 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
           t={t}
           tEnum={tEnum}
           onCancel={() => setShowCloseReasonModal(false)}
-          onSelectReason={(reason) => {
-            setShowCloseReasonModal(false);
-            setDraft((d) => d ? { ...d, status: "discarded", discardReason: reason } : d);
-          }}
+          onSelectReason={confirmDiscardReason}
         />
       )}
 
-      <TicketDetailHeader
-        ticket={ticket}
-        draft={draft}
-        setDraft={setDraft}
-        isEditing={isEditing}
-        embedded={!!ticketIdProp}
-        canSwitchToEdit={canSwitchToEdit}
-        canEditName={canEditName}
-        saving={saving}
-        canChangeStatusAction={canChangeStatusAction}
-        canAssignAction={canAssignAction}
-        canPickup={!!canPickup}
-        canDiscard={canDiscard}
-        canTransfer={canTransfer && !pendingTransfer}
-        canDelete={canDelete}
-        canReopen={canReopen}
-        onReopen={() => setShowReopen(true)}
-        enterEdit={enterEdit}
-        cancelEdit={cancelEdit}
-        requestSave={requestSave}
-        onChangeStatus={() => setStatusModalValue(ticket.status)}
-        onAssign={() => setShowAssignModal(true)}
-        onPickup={() => setPickupStatus(PICKUP_STATUSES[0])}
-        onDiscard={() => setAskDiscardReason(true)}
-        onTransfer={() => setShowTransferModal(true)}
-        canRelease={canRelease}
-        onRelease={() => setConfirmAction({
-          title: t("ticketDetail.releaseTitle"),
-          message: t("ticketDetail.releaseMessage"),
-          confirmLabel: t("ticketDetail.release"),
-          danger: false,
-          onConfirm: async () => {
-            setConfirmAction(null);
-            if (!workspaceSlug || !ticketId) return;
-            try {
-              await assignTicket(workspaceSlug, ticketId, null);
-              toast.success(t("ticketDetail.released"));
-              fetchTicket(true);
-            } catch { toast.error(t("ticketDetail.actionError")); }
-          },
-        })}
-        onDelete={handleDelete}
-        onClose={onClose ? requestClose : undefined}
-        t={t}
-      />
+      {ticketIdProp && header}
 
-      <TicketResolutionBanner
-        ticket={ticket}
-        nameOf={(id) => (id ? getMemberName(id) : null)}
-        repliedAfterResolving={repliedAfterResolving(ticket, comments)}
-        onReopen={canReopen ? () => setShowReopen(true) : undefined}
-      />
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-6">
         {/* Main content */}
-        <div className="lg:col-span-2 space-y-4">
+        <div className="min-w-0 space-y-4">
+          {!ticketIdProp && header}
           {/* Tabs: Details / Activity */}
           <div className="flex border-b border-border-card">
             <button
@@ -621,10 +716,11 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
           {detailTab === "details" ? (
           <>
           <Card className="p-5">
-            <p className="text-xs font-body-medium text-subtle uppercase mb-2">
+            <p className="text-xs font-body-bold text-muted uppercase tracking-wider mb-3">
               {t("ticketDetail.description")}
             </p>
             {isEditing && draft && canEditFields ? (
+              <>
               <MiniEditor
                 ref={descriptionEditorRef}
                 initialValue={draft.description}
@@ -632,10 +728,12 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
                 ariaLabel={t("ticketDetail.description")}
                 minHeight={120}
               />
+              {descriptionFiles}
+              </>
             ) : (
               <>
                 <div
-                  className="text-sm text-body break-words overflow-hidden tiptap"
+                  className="text-sm text-body leading-relaxed max-w-[80ch] break-words overflow-hidden tiptap"
                   dangerouslySetInnerHTML={{ __html: sanitizeHtml(ticket.description) }}
                 />
                 {!!ticket.descriptionQuotedLines && workspaceSlug && ticketId && (
@@ -649,37 +747,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
                     {t("ticketDetail.edited")} {formatDate(ticket.descriptionEditedAt)}
                   </button>
                 )}
-                {/* Files of the ticket itself: those it came with, and those added later (marked with who and when) */}
-                {(() => {
-                  const files = (
-                    <>
-                      <AttachmentList
-                        attachments={groupedAttachments.ticket}
-                        onOpen={openAttachment}
-                        onDelete={(a) => handleDeleteAttachment(a.id)}
-                        showUploader={(a) => isAddedLater(a, ticket.createdAt)}
-                      />
-                      {can(P.ATTACHMENT_UPLOAD) && (
-                        <>
-                          <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleUpload} />
-                          <button
-                            type="button"
-                            onClick={() => fileInputRef.current?.click()}
-                            className="mt-2 inline-flex items-center gap-1 text-exs text-muted hover:text-primary cursor-pointer"
-                          >
-                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" aria-hidden="true">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="m18.375 12.739-7.693 7.693a4.5 4.5 0 0 1-6.364-6.364l10.94-10.94A3 3 0 1 1 19.5 7.372L8.552 18.32m.009-.01-.01.01m5.699-9.941-7.81 7.81a1.5 1.5 0 0 0 2.112 2.13" />
-                            </svg>
-                            {t("attachments.addFile")}
-                          </button>
-                        </>
-                      )}
-                    </>
-                  );
-                  return can(P.ATTACHMENT_UPLOAD) ? (
-                    <DropZone bare capturePaste={false} onFiles={handleDroppedFiles} dropHint={t("drop.hint")}>{files}</DropZone>
-                  ) : files;
-                })()}
+                {descriptionFiles}
                 {aiEnabled && !isReadonly && (() => {
                   const targetLang = user?.language === "es" ? "Spanish" : "English";
                   const slug = workspaceSlug ?? "";
@@ -759,23 +827,26 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
 
           {/* Comments */}
           <div>
-            <p className="text-sm font-body-semibold text-body mb-3">
+            <p className="text-lg font-body-bold text-heading mt-2 mb-3">
               {t("ticketDetail.comments")} ({comments.length})
             </p>
 
-            <div className="space-y-2 mb-4">
+            <div className="space-y-3 mb-2">
               {comments.map((c) => (
-                <Card key={c.id} className="p-4">
-                  <div className="flex items-center justify-between mb-1">
+                <Card key={c.id} className="p-4 sm:px-5">
+                  <div className="flex items-center justify-between mb-2">
                     <div data-card-anchor className="flex items-center gap-2">
                       <MemberCardTrigger userId={c.authorId} members={members} navigate={navigate} workspaceSlug={workspaceSlug} anchor="left" focusable={false} className="flex shrink-0 pr-2 -mr-2">
-                        {(() => { const cm = getPerson(c.authorId); return <UserAvatar avatarUrl={cm?.avatarUrl} userId={c.authorId} firstName={cm?.firstName} lastName={cm?.lastName} team={isTeamRole(cm?.role)} size="sm" />; })()}
+                        {(() => { const cm = getPerson(c.authorId); return <UserAvatar avatarUrl={cm?.avatarUrl} userId={c.authorId} firstName={cm?.firstName} lastName={cm?.lastName} team={isTeamRole(cm?.role)} size="md" />; })()}
                       </MemberCardTrigger>
-                      <p className="text-exs text-subtle">
-                        <MemberCardTrigger userId={c.authorId} members={members} navigate={navigate} workspaceSlug={workspaceSlug} anchor="left" className="transition-colors" linkClassName="hover:text-primary">
-                          {getMemberName(c.authorId)}
-                        </MemberCardTrigger>
-                      </p>
+                      <div className="min-w-0">
+                        <p className="text-sm font-body-semibold text-heading">
+                          <MemberCardTrigger userId={c.authorId} members={members} navigate={navigate} workspaceSlug={workspaceSlug} anchor="left" className="transition-colors" linkClassName="hover:text-primary">
+                            {getMemberName(c.authorId)}
+                          </MemberCardTrigger>
+                        </p>
+                        {c.createdAt && <p className="text-exs text-subtle">{formatDate(c.createdAt)}</p>}
+                      </div>
                       {c.editedAt && (
                         <button
                           onClick={() => openHistory("comment", c.id)}
@@ -786,7 +857,6 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
                       )}
                     </div>
                     <div className="flex items-center gap-2">
-                      {c.createdAt && <p className="text-exs text-subtle">{formatDate(c.createdAt)}</p>}
                       {c.authorId === user?.id && editingCommentId !== c.id && (
                         <button
                           onClick={() => { setEditingCommentId(c.id); setEditingCommentContent(c.content); }}
@@ -823,7 +893,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
                     </div>
                   ) : (
                     <div
-                      className={`text-sm text-body ${c.content.startsWith('<') ? 'tiptap' : 'whitespace-pre-wrap'}`}
+                      className={`text-sm text-body leading-relaxed max-w-[80ch] ${c.content.startsWith('<') ? 'tiptap' : 'whitespace-pre-wrap'}`}
                       dangerouslySetInnerHTML={{ __html: sanitizeHtml(renderMentions(c.content, members)) }}
                     />
                   )}
@@ -839,18 +909,40 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
               ))}
             </div>
 
-            {/* Read-only participants still take part in the conversation */}
+            {/* Closed until reopened: nobody writes on it, so the box gives way to the way back */}
+            {isTerminal ? (
+              <Card className="p-4 flex flex-wrap items-center gap-3">
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-body-semibold text-heading">{t("ticketClosed.title")}</p>
+                  <p className="text-xs text-muted mt-0.5">{t(canReopen ? "ticketClosed.reopenHint" : "ticketClosed.askHint")}</p>
+                </div>
+                {canReopen && (
+                  <button
+                    type="button"
+                    onClick={() => setShowReopen(true)}
+                    className="px-3 py-1.5 rounded-md text-xs font-body-semibold border border-amber-600 text-amber-800 hover:bg-amber-50 cursor-pointer dark:text-amber-300 dark:hover:bg-amber-950/40"
+                  >
+                    ↺ {t("reopen.action")}
+                  </button>
+                )}
+              </Card>
+            ) : (
+            /* Read-only participants still take part in the conversation */
             <CommentInput
               members={members}
               allowMentions={can(P.WORKSPACE_MEMBERS_VIEW)}
               ticketUserIds={mentionIds}
               loading={sendingComment}
               onSubmit={handleAddComment}
-              onSubmitAndResolve={handleAddCommentAndResolve}
+              onSubmitAs={handleAddCommentAs}
               onStageFile={can(P.ATTACHMENT_UPLOAD) ? stageUpload : undefined}
-              canResolve={!isReadonly && !isTerminal && canMoveStatus && can(P.TICKET_CHANGE_STATUS)}
+              sendAsStatuses={sendAsStatuses}
               cannedResponses={cannedResponses}
+              notice={replyNotice}
+              noticeDetail={replyNoticeDetail}
+              docked
             />
+            )}
           </div>
 
           {/* Every file of the ticket in one place, folded: each one also shows where it belongs */}

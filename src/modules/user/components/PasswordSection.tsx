@@ -36,7 +36,7 @@ export default function PasswordSection() {
   };
 
   return (
-    <div className="w-full max-w-lg">
+    <div className="w-full" data-setting="account-password">
       <Card className="p-5">
         <p className="text-sm font-body-semibold text-heading mb-1">
           {t("settings.security")}

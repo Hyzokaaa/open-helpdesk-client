@@ -37,29 +37,49 @@ export default function DeletedWorkspacesPage() {
     }
   };
 
+  const th = "px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase";
+
+  // The same shape as the other lists (canned responses, organisations…): a heading with the count and a full-width table
   return (
-    <div className="w-full max-w-3xl">
-      <h2 className="text-lg font-body-bold text-heading mb-1">{t("workspaceDelete.listTitle")}</h2>
-      <p className="text-sm text-muted mb-4">{t("workspaceDelete.listIntro")}</p>
+    <div className="w-full">
+      <div className="mb-4">
+        <h2 className="text-lg font-body-bold text-heading">
+          {t("workspaceDelete.listTitle")}{items && items.length > 0 ? ` (${items.length})` : ""}
+        </h2>
+        <p className="text-sm text-muted mt-1">{t("workspaceDelete.listIntro")}</p>
+      </div>
       {items === null ? (
         <div className="flex justify-center py-12"><Spinner width={24} /></div>
       ) : items.length === 0 ? (
-        <EmptyState bordered icon="deletedWorkspaces" title={t("emptyState.deletedWorkspaces.title")} size="sm" />
+        <EmptyState bordered icon="deletedWorkspaces" title={t("emptyState.deletedWorkspaces.title")} description={t("emptyState.deletedWorkspaces.description")} />
       ) : (
-        <div className="bg-surface border border-border-card rounded-lg divide-y divide-border-row">
-          {items.map((ws) => (
-            <div key={ws.id} className="flex items-center justify-between gap-4 px-4 py-3">
-              <div className="min-w-0">
-                <p className="text-sm font-body-semibold text-heading truncate">{ws.name}</p>
-                <p className="text-xs text-muted">
-                  {t("workspaceDelete.purgeOn").replace("{date}", ws.purgeAt ? formatDate(ws.purgeAt) : "—")}
-                </p>
-              </div>
-              <Button size="xs" loading={restoring === ws.id} disabled={!!restoring} onClick={() => restore(ws)}>
-                {t("workspaceDelete.restore")}
-              </Button>
-            </div>
-          ))}
+        <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-border-card bg-surface-hover">
+                <th className={th}>{t("admin.col.name")}</th>
+                <th className={th}>{t("admin.col.slug")}</th>
+                <th className={th}>{t("workspaceDelete.deletedOn")}</th>
+                <th className={th}>{t("workspaceDelete.purgeDate")}</th>
+                <th className="px-4 py-3 w-px" />
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((ws) => (
+                <tr key={ws.id} className="border-b border-border-row last:border-b-0">
+                  <td className="px-4 py-3 text-sm font-body-semibold text-heading">{ws.name}</td>
+                  <td className="px-4 py-3 text-sm text-muted">{ws.slug}</td>
+                  <td className="px-4 py-3 text-sm text-muted">{ws.deletedAt ? formatDate(ws.deletedAt) : "—"}</td>
+                  <td className="px-4 py-3 text-sm text-muted">{ws.purgeAt ? formatDate(ws.purgeAt) : "—"}</td>
+                  <td className="px-4 py-3 text-right">
+                    <Button size="xs" loading={restoring === ws.id} disabled={!!restoring} onClick={() => restore(ws)}>
+                      {t("workspaceDelete.restore")}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

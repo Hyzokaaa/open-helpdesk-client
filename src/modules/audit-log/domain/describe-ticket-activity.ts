@@ -14,11 +14,32 @@ type TranslateEnum = (prefix: string, value: string) => string;
  * What a person did to a ticket, as the rest of a sentence that starts with their name:
  * "changed status Pending → In Progress", "assigned to Ana", "removed the file x.pdf".
  */
-export function describeTicketActivity(item: TicketActivityEntry, t: Translate, tEnum?: TranslateEnum): string {
+export function describeTicketActivity(
+  item: TicketActivityEntry,
+  t: Translate,
+  tEnum?: TranslateEnum,
+  /** The name a workspace status has, by id; none for one nobody named, which reads as its behaviour. */
+  statusName?: (statusId: string) => string | null | undefined,
+): string {
   const meta = item.metadata ?? {};
   const before = meta.before as Record<string, unknown> | undefined;
   const after = meta.after as Record<string, unknown> | undefined;
-  const status = (value: unknown) => (tEnum && typeof value === "string" ? tEnum("status", value) : String(value));
+  const behaviour = (value: unknown) => (tEnum && typeof value === "string" ? tEnum("status", value) : String(value));
+  // The concrete status when the entry kept it (since the workspace statuses): by its name now, or
+  // the one the entry kept for a status deleted since; else its behaviour
+  const named = (id: unknown) => (statusName && typeof id === "string" ? statusName(id) : null);
+  const kept = (side: "before" | "after") => {
+    const name = meta[`${side}StatusName`];
+    return typeof name === "string" && name ? name : null;
+  };
+  const status = (value: unknown, side: "before" | "after") => named(meta[`${side}StatusId`]) || kept(side) || behaviour(value);
+  // Why it changed when it was not somebody choosing the status: the settings or a reply moved it
+  const statusReason = () => {
+    if (typeof meta.reason !== "string") return "";
+    const key = `auditLog.feed.statusReason.${meta.reason}`;
+    const label = t(key);
+    return label && label !== key ? ` · ${label}` : "";
+  };
 
   switch (item.action) {
     case "ticket-created":
@@ -46,15 +67,21 @@ export function describeTicketActivity(item: TicketActivityEntry, t: Translate, 
       return `${t("auditLog.feed.updated")} (${changes.join(", ")})`;
     }
 
+    case "ticket-customer-notices-changed": {
+      // Which emails are off, before and after; who set them is the person in the feed already
+      const change = describeChanges(meta, {}, t).find((c) => c.field === "muted");
+      return change ? `${t("auditLog.feed.customerNoticesChanged")}: ${change.from} → ${change.to}` : t("auditLog.feed.customerNoticesChanged");
+    }
+
     case "ticket-status-changed":
       if (before && after) {
-        return `${t("auditLog.feed.statusChanged")} ${status(before.status)} → ${status(after.status)}`;
+        return `${t("auditLog.feed.statusChanged")} ${status(before.status, "before")} → ${status(after.status, "after")}${statusReason()}`;
       }
-      return t("auditLog.feed.statusChanged");
+      return `${t("auditLog.feed.statusChanged")}${statusReason()}`;
 
     case "ticket-reopened": {
       const reason = tEnum && typeof meta.reason === "string" ? ` · ${tEnum("reopenReason", meta.reason)}` : "";
-      if (before && after) return `${t("auditLog.feed.reopened")} ${status(before.status)} → ${status(after.status)}${reason}`;
+      if (before && after) return `${t("auditLog.feed.reopened")} ${status(before.status, "before")} → ${status(after.status, "after")}${reason}`;
       return `${t("auditLog.feed.reopened")}${reason}`;
     }
 

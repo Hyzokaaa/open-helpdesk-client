@@ -30,8 +30,36 @@ export interface TimelineFile {
   uploadedBy: { id: string } | null;
 }
 
+/** What the email rules did besides setting fields, as the ticket-created entry tells it. */
+export interface RuleEffects {
+  /** How many people the rules added as followers. */
+  participants: number;
+  /** How many team members the rules told about the ticket. */
+  notified: number;
+  /** The rule that stopped the emails to the sender, if one did. */
+  emailsStoppedBy: string | null;
+  /** The work status a rule wanted while nobody was assigned, so the ticket stayed in the queue. */
+  unassignedStatus: string | null;
+}
+
+/** The rule effects in an entry's metadata, ignoring anything not shaped as expected. */
+export function ruleEffectsOf(metadata: unknown): RuleEffects {
+  const raw = (metadata as { ruleEffects?: Record<string, unknown> } | null | undefined)?.ruleEffects ?? {};
+  const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+  const name = (v: unknown, key: string) => {
+    const value = (v as Record<string, unknown> | null | undefined)?.[key];
+    return typeof value === "string" && value ? value : null;
+  };
+  return {
+    participants: count(raw.participants),
+    notified: count(raw.notified),
+    emailsStoppedBy: name(raw.emailsStopped, "name"),
+    unassignedStatus: name(raw.unassignedWork, "statusName"),
+  };
+}
+
 export type TimelineEntry<C extends TimelineComment = TimelineComment, F extends TimelineFile = TimelineFile> =
-  | { kind: "opening"; at: string; authorId: string; via: "email" | "portal" | null; files: F[] }
+  | { kind: "opening"; at: string; authorId: string; via: "email" | "portal" | null; files: F[]; rules: string[]; ruleEffects: RuleEffects }
   | { kind: "comment"; at: string; comment: C; files: F[] }
   | { kind: "files"; at: string; authorId: string | null; files: F[] }
   | { kind: "changes"; at: string; authorId: string | null; items: TimelineActivity[] }
@@ -69,6 +97,9 @@ export function buildTicketTimeline<C extends TimelineComment, F extends Timelin
   const openedAt = input.ticket.createdAt ?? input.activity[0]?.createdAt ?? new Date(0).toISOString();
   const created = input.activity.find((a) => a.action === "ticket-created" || a.action === "portal-ticket-created");
   const via = created?.action === "portal-ticket-created" ? "portal" : created?.source === "email" ? "email" : null;
+  // The email rules that shaped the ticket when it came in, in the order they ran
+  const appliedRules = (created?.metadata as { rules?: { name?: unknown }[] } | null | undefined)?.rules;
+  const rules = Array.isArray(appliedRules) ? appliedRules.map((r) => r?.name).filter((n): n is string => typeof n === "string") : [];
 
   const commentIds = new Set(input.comments.map((c) => c.id));
   const ticketFiles = input.files.filter((f) => !f.commentId || !commentIds.has(f.commentId));
@@ -105,5 +136,5 @@ export function buildTicketTimeline<C extends TimelineComment, F extends Timelin
     }
   }
 
-  return [{ kind: "opening", at: openedAt, authorId: input.ticket.reporterId, via, files: openingFiles }, ...merged];
+  return [{ kind: "opening", at: openedAt, authorId: input.ticket.reporterId, via, files: openingFiles, rules, ruleEffects: ruleEffectsOf(created?.metadata) }, ...merged];
 }

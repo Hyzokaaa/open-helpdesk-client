@@ -1,3 +1,4 @@
+import useTranslation from "@modules/app/i18n/useTranslation";
 import Card from "@modules/app/modules/ui/components/Card/Card";
 import Select from "@modules/app/modules/ui/components/Select/Select";
 import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
@@ -15,9 +16,11 @@ import {
   STATUSES,
   PRIORITIES,
   PRIORITY_COLORS,
-  STATUS_COLORS,
 } from "../domain/ticket-enums";
 import { statusesFrom } from "../domain/ticket-reopen";
+import TicketStatusBadge from "@modules/ticket-status/components/TicketStatusBadge";
+import { useTicketStatuses } from "@modules/ticket-status/hooks/useTicketStatuses";
+import { statusOf, statusesFor, ticketStatusLabel } from "@modules/ticket-status/domain/ticket-statuses";
 import { listCategories } from "@modules/project/services/project.service";
 import type { TicketDetail, PendingTransfer, TicketParticipant } from "../services/ticket.service";
 import type { Draft } from "../hooks/useTicketEdit";
@@ -85,13 +88,16 @@ export default function TicketDetailSidebar({
   handleDraftStatusChange,
   navigate, formatDate, t, tEnum,
 }: TicketDetailSidebarProps) {
+  // The reader's language, for the statuses' names
+  const { lang } = useTranslation();
   const editing = isEditing && draft !== null;
   const v = draft ?? ticket;
+  const ticketStatuses = useTicketStatuses(workspaceSlug);
 
   return (
     <div className="space-y-4">
       <Card className="p-4">
-        <p className="text-xs text-subtle font-body-semibold mb-1">
+        <p className="text-xs text-muted font-body-bold uppercase tracking-wider mb-2">
           {t("ticketDetail.properties")}
         </p>
 
@@ -100,13 +106,13 @@ export default function TicketDetailSidebar({
             {editing && canChangeStatus ? (
               // A closed ticket only moves between closed statuses here; it goes back to work by reopening
               <Select
-                options={[...statusesFrom(ticket.status)]}
-                label={(s) => tEnum("status", s)}
-                value={(s) => s === v.status}
-                onChange={handleDraftStatusChange}
+                options={statusesFor(ticketStatuses.statuses, statusesFrom(ticket.status), ticket.statusId)}
+                label={(s) => ticketStatusLabel(s, t as (key: string) => string, lang)}
+                value={(s) => s.id === v.statusId}
+                onChange={(s) => handleDraftStatusChange(s.id)}
               />
             ) : (
-              <StatusBadge label={tEnum("status", v.status)} color={STATUS_COLORS[v.status] || "gray"} size="xs" />
+              <TicketStatusBadge status={statusOf(v, ticketStatuses.byId)} size="sm" />
             )}
           </PropertyRow>
 
@@ -119,7 +125,7 @@ export default function TicketDetailSidebar({
                 onChange={(p) => setDraft((d) => d ? { ...d, priority: p } : d)}
               />
             ) : (
-              <StatusBadge label={tEnum("priority", v.priority)} color={PRIORITY_COLORS[v.priority] || "gray"} size="xs" />
+              <StatusBadge label={tEnum("priority", v.priority)} color={PRIORITY_COLORS[v.priority] || "gray"} size="sm" />
             )}
           </PropertyRow>
 
@@ -134,7 +140,7 @@ export default function TicketDetailSidebar({
                     const newProjectId = p.id || null;
                     setDraft((d) => d ? { ...d, projectId: newProjectId } : d);
                     if (newProjectId && workspaceSlug) {
-                      listCategories(workspaceSlug, newProjectId).then((cats) => {
+                      listCategories(workspaceSlug, newProjectId, { lang }).then((cats) => {
                         const inProject = cats.filter((c) => c.inProject);
                         setEditCategories(inProject.length > 0 ? inProject : wsCategories);
                         if (draft && inProject.length > 0 && !inProject.some((c) => c.id === draft.categoryId)) {
@@ -148,7 +154,7 @@ export default function TicketDetailSidebar({
                   }}
                 />
               ) : v.projectId ? (
-                <StatusBadge label={wsProjects.find((p) => p.id === v.projectId)?.name ?? "—"} color="primary" size="xs" />
+                <StatusBadge label={wsProjects.find((p) => p.id === v.projectId)?.name ?? "—"} color="primary" size="sm" />
               ) : EMPTY}
             </PropertyRow>
           )}
@@ -163,7 +169,7 @@ export default function TicketDetailSidebar({
               />
             ) : (() => {
               const cat = wsCategories.find((c) => c.id === v.categoryId);
-              return <StatusBadge label={cat?.name ?? "—"} color={(cat?.color as any) || "primary"} size="xs" />;
+              return <StatusBadge label={cat?.name ?? "—"} color={(cat?.color as any) || "primary"} size="sm" />;
             })()}
           </PropertyRow>
 
@@ -177,7 +183,7 @@ export default function TicketDetailSidebar({
                   onChange={(d) => setDraft((prev) => prev ? { ...prev, departmentId: d.id || null } : prev)}
                 />
               ) : v.departmentId ? (
-                <StatusBadge label={departments.find((d) => d.id === v.departmentId)?.name ?? "—"} color="primary" size="xs" />
+                <StatusBadge label={departments.find((d) => d.id === v.departmentId)?.name ?? "—"} color="primary" size="sm" />
               ) : EMPTY}
             </PropertyRow>
           )}
@@ -186,19 +192,29 @@ export default function TicketDetailSidebar({
             <PropertyRow label={t("ticketDetail.organization")} control={editing && canAssign}>
               {editing && canAssign ? (
                 <Select
-                  options={[{ id: "", name: "—", description: null, notes: null, domains: [], logo: null } as Organization, ...organizations]}
+                  options={[{ id: "", name: "—", description: null, notes: null, domains: [], reference: null, logo: null } as Organization, ...organizations]}
                   label={(o) => o.name}
                   value={(o) => o.id === (v.organizationId ?? "")}
                   onChange={(o) => setDraft((prev) => prev ? { ...prev, organizationId: o.id || null } : prev)}
                 />
               ) : v.organizationId ? (
-                <StatusBadge label={organizations.find((o) => o.id === v.organizationId)?.name ?? "—"} color="primary" size="xs" />
+                <StatusBadge label={organizations.find((o) => o.id === v.organizationId)?.name ?? "—"} color="primary" size="sm" />
               ) : EMPTY}
             </PropertyRow>
           )}
 
+          {/* Tags describe the ticket like the fields above, so they sit with them instead of in a card of their own */}
+          <PropertyRow label={t("ticketDetail.tags")}>
+            <TagSelector
+              tags={workspaceTags}
+              selectedIds={v.tagIds}
+              onChange={(ids) => setDraft((d) => d ? { ...d, tagIds: ids } : d)}
+              disabled={!editing || !canEditTags}
+            />
+          </PropertyRow>
+
           <PropertyRow label={t("ticketDetail.source")}>
-            <StatusBadge label={tEnum("source", ticket.source)} color="gray" size="xs" />
+            <StatusBadge label={tEnum("source", ticket.source)} color="gray" size="sm" />
           </PropertyRow>
 
           {/* People close the block: badges first, avatars last, so each kind groups by shape.
@@ -274,7 +290,7 @@ export default function TicketDetailSidebar({
         return val !== undefined && val !== null && val !== "";
       })) && (
         <Card className="p-4">
-          <p className="text-xs text-subtle font-body-semibold mb-1">{t("customFields.title")}</p>
+          <p className="text-xs text-muted font-body-bold uppercase tracking-wider mb-2">{t("customFields.title")}</p>
           {editing && canEditCustomFields ? (
             <CustomFieldsForm
               definitions={customFieldDefs}
@@ -287,15 +303,6 @@ export default function TicketDetailSidebar({
         </Card>
       )}
 
-      <Card className="p-4">
-        <p className="text-xs text-subtle font-body-semibold mb-2">{t("ticketDetail.tags")}</p>
-        <TagSelector
-          tags={workspaceTags}
-          selectedIds={v.tagIds}
-          onChange={(ids) => setDraft((d) => d ? { ...d, tagIds: ids } : d)}
-          disabled={!editing || !canEditTags}
-        />
-      </Card>
     </div>
   );
 }

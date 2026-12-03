@@ -1,5 +1,8 @@
 import { http } from "@modules/app/modules/http/domain/http";
 import { completeExistingParam, filenameFromDisposition, ImportPreview, ImportSetting, overwriteParam } from "../domain/workspace-import";
+import type { PreferenceValues } from "@modules/user/domain/preference-options";
+import type { CustomerNoticeKind } from "@modules/shared/domain/customer-notices";
+import type { SignupMethod, SignupSourceInfo } from "@modules/admin/domain/signup-origin";
 import { trackEvent } from "@modules/analytics/domain/analytics";
 
 export interface Workspace {
@@ -13,6 +16,12 @@ export interface Workspace {
   palette: string | null;
   customDomain: string | null;
   customDomainVerified: boolean;
+  /** Only in the system administrators' list (missing on older servers) */
+  logo?: string | null;
+  icon?: string | null;
+  memberCount?: number;
+  ticketCount?: number;
+  createdAt?: string | null;
 }
 
 export interface WorkspaceDetail {
@@ -23,8 +32,8 @@ export interface WorkspaceDetail {
   palette: string | null;
   /** Language of emails to people without an account yet; null falls back to the inviter's */
   defaultLanguage?: string | null;
-  supportEmail: string | null;
-  systemMailboxEnabled: boolean;
+  /** Whether an admin picked defaultLanguage; missing on older servers (no) */
+  defaultLanguageChosen?: boolean;
   /** Anyone can open and follow tickets without signing in; missing on older servers (open) */
   portalEnabled?: boolean;
   /** Published articles can be read without signing in; missing on older servers (public) */
@@ -40,6 +49,12 @@ export interface WorkspaceDetail {
   cnameTarget: string | null;
   appName: string | null;
   appSubtitle: string | null;
+  /** The workspace's own avatar style; null keeps the installation's. Missing on older servers */
+  avatarStyle?: string | null;
+  /** Where the workspace's tickets open; null keeps the installation's. Missing on older servers */
+  ticketOpenMode?: string | null;
+  /** Days a resolved ticket stays reopenable by its customer writing to it; 0: never. Missing on older servers */
+  reopenWindowDays?: number;
   logo: string | null;
   icon: string | null;
   /** Whether the current user owns it, and so may delete it. */
@@ -75,7 +90,17 @@ export interface WorkspaceMember {
   autoCreated: boolean;
   organizationId: string | null;
   avatarUrl: string | null;
+  /** No email is sent to this contact from the workspace (it still gets tickets and the portal). */
+  emailsDisabled?: boolean;
+  /** Who stopped the emails: a rule or an admin; null when they are sent. */
+  emailsDisabledReason?: EmailsDisabledReason | null;
+  /** Suspended in this workspace. */
+  suspended?: boolean;
 }
+
+export type EmailsDisabledReason =
+  | { by: "rule"; ruleId: string; ruleName: string }
+  | { by: "admin"; userId: string; userName: string };
 
 export interface UserListItem {
   id: string;
@@ -113,7 +138,9 @@ export async function checkSlug(name: string): Promise<{ slug: string; available
 export async function createWorkspace(data: {
   name: string;
   description: string;
-}): Promise<{ id: string; name: string; slug: string; supportEmail: string | null }> {
+  /** Picked while creating it: leads its portal, sign-in page on its domain and new members */
+  defaultLanguage?: string;
+}): Promise<{ id: string; name: string; slug: string }> {
   const res = await http.post("/workspaces", data);
   trackEvent("workspace-created");
   return res.data;
@@ -205,6 +232,16 @@ export async function updateMemberOrganization(
   await http.patch(`/workspaces/${slug}/members/${userId}/organization`, { organizationId });
 }
 
+/** Stops or resumes the emails to a contact of the workspace. */
+export async function setContactEmailsDisabled(
+  slug: string,
+  userId: string,
+  disabled: boolean,
+): Promise<{ emailsDisabled: boolean; emailsDisabledReason: EmailsDisabledReason | null }> {
+  const res = await http.patch(`/workspaces/${slug}/members/${userId}/emails`, { disabled });
+  return res.data;
+}
+
 export async function removeMember(
   slug: string,
   userId: string,
@@ -214,6 +251,12 @@ export async function removeMember(
 
 export async function updateWorkspaceDefaultLanguage(slug: string, language: string): Promise<void> {
   await http.patch(`/workspaces/${slug}/default-language`, { language });
+}
+
+/** Gives every member the workspace's default language; says how many had another one */
+export async function applyWorkspaceDefaultLanguage(slug: string): Promise<{ language: string; members: number; changed: number; kept: number }> {
+  const res = await http.post<{ language: string; members: number; changed: number; kept: number }>(`/workspaces/${slug}/default-language/apply`);
+  return res.data;
 }
 
 export async function updateWorkspacePalette(
@@ -336,11 +379,6 @@ export async function updatePortalAccess(slug: string, change: Partial<PortalAcc
   return res.data;
 }
 
-export async function toggleSystemMailbox(slug: string, enabled: boolean): Promise<{ systemMailboxEnabled: boolean }> {
-  const res = await http.patch<{ systemMailboxEnabled: boolean }>(`/workspaces/${slug}/system-mailbox`, { enabled });
-  return res.data;
-}
-
 /** Bytes moved so far, and the total when the other side announced it. */
 export type TransferProgress = (loaded: number, total: number | undefined) => void;
 
@@ -399,6 +437,10 @@ export interface ImportResult {
   usersCreated: number;
   membersAdded: number;
   tagsImported: number;
+  /** The workspace's own ticket statuses created (built-in ones map onto the target's); absent before 1.41. */
+  ticketStatusesImported?: number;
+  /** Statuses that did not fit the limit: their tickets took the default status of their behaviour. */
+  ticketStatusesSkipped?: number;
   categoriesImported: number;
   organizationsImported: number;
   departmentsImported: number;
@@ -487,6 +529,24 @@ export async function recheckCustomDomain(slug: string): Promise<CustomDomainRec
   return res.data;
 }
 
+/** The workspace's avatar style; null goes back to the installation's. */
+/** Where the workspace's tickets open; null keeps the installation's. Returns what was saved. */
+export async function setWorkspaceTicketOpenMode(slug: string, ticketOpenMode: string | null): Promise<string | null> {
+  const res = await http.patch<{ ticketOpenMode?: string | null }>(`/workspaces/${slug}/ticket-open-mode`, { ticketOpenMode });
+  return res.data.ticketOpenMode ?? null;
+}
+
+/** How many days after it is resolved the customer writing reopens a ticket. Returns what was saved. */
+export async function setWorkspaceReopenWindow(slug: string, days: number): Promise<number> {
+  const res = await http.patch<{ reopenWindowDays: number }>(`/workspaces/${slug}/reopen-window`, { days });
+  return res.data.reopenWindowDays;
+}
+
+export async function setWorkspaceAvatarStyle(slug: string, avatarStyle: string | null): Promise<string | null> {
+  const res = await http.patch<{ avatarStyle?: string | null }>(`/workspaces/${slug}/branding`, { avatarStyle });
+  return res.data.avatarStyle ?? null;
+}
+
 export async function setBranding(slug: string, data: { appName?: string | null; appSubtitle?: string | null }): Promise<{ appName: string | null; appSubtitle: string | null }> {
   const res = await http.patch<{ appName: string | null; appSubtitle: string | null }>(`/workspaces/${slug}/branding`, data);
   return res.data;
@@ -518,20 +578,124 @@ export async function deleteIcon(slug: string): Promise<void> {
 export interface TicketReferenceSettings {
   style: "sequential" | "random";
   prefix: string;
+  /** Whether new tickets carry their organization's reference after the prefix; older servers do not send it. */
+  includeOrganization?: boolean;
   example: string;
+  /** The example with a sample organization reference (TK-ABC-000042), when it is included. */
+  organizationExample?: string | null;
   /** Tickets whose reference a conversion would change; older servers do not send it. */
   toConvert?: number;
+  /** Organizations with no reference yet, of how many, and their tickets; older servers do not send it. */
+  organizationsWithoutReference?: { count: number; total: number; tickets: number };
 }
 
 export async function getTicketReference(slug: string): Promise<TicketReferenceSettings> {
   return (await http.get<TicketReferenceSettings>(`/workspaces/${slug}/ticket-reference`)).data;
 }
 
-export async function updateTicketReference(slug: string, body: { style?: string; prefix?: string }): Promise<TicketReferenceSettings> {
-  return (await http.patch<TicketReferenceSettings>(`/workspaces/${slug}/ticket-reference`, body)).data;
+export interface TicketReferenceChanges {
+  style?: string;
+  prefix?: string;
+  includeOrganization?: boolean;
+}
+
+/**
+ * Saves the format. With `convert` and the workspace's name typed, the existing tickets take it
+ * too, in the same transaction, and the answer says how many were converted.
+ */
+export async function updateTicketReference(
+  slug: string,
+  body: TicketReferenceChanges & { convert?: boolean; confirmName?: string },
+): Promise<TicketReferenceSettings & { converted?: number }> {
+  return (await http.patch<TicketReferenceSettings & { converted?: number }>(`/workspaces/${slug}/ticket-reference`, body)).data;
+}
+
+/** How many existing tickets would change with a format not saved yet; nothing is saved. */
+export async function countTicketReferencesToConvert(slug: string, changes: TicketReferenceChanges): Promise<number> {
+  const params = { style: changes.style, prefix: changes.prefix, includeOrganization: changes.includeOrganization === undefined ? undefined : String(changes.includeOrganization) };
+  return (await http.get<{ toConvert: number }>(`/workspaces/${slug}/ticket-reference/to-convert`, { params })).data.toConvert;
 }
 
 /** Gives every existing ticket a reference in the current format; confirmed with the workspace name. */
 export async function convertTicketReferences(slug: string, confirmName: string): Promise<{ converted: number }> {
   return (await http.post<{ converted: number }>(`/workspaces/${slug}/ticket-reference/convert`, { confirmName })).data;
+}
+
+/** A member as the workspace's admin edits them, with what may be changed. */
+export interface MemberDetail {
+  userId: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  avatarUrl: string | null;
+  role: string;
+  organizationId: string | null;
+  emailsDisabled: boolean;
+  /** The kinds of customer email the workspace stops for them (a contact). */
+  mutedCustomerNotices: CustomerNoticeKind[];
+  /** The team's notes about them, for the team only. */
+  notes: string | null;
+  emailsDisabledReason: EmailsDisabledReason | null;
+  /** Suspended in this workspace: no access and no emails from it until let back in. */
+  suspended: boolean;
+  autoCreated: boolean;
+  isSystemAdmin: boolean;
+  joinedAt: string | null;
+  signupMethod: SignupMethod | null;
+  signupSource: SignupSourceInfo | null;
+  otherWorkspaces: number;
+  preferences: PreferenceValues;
+  canEditName: boolean;
+  /** Why their preferences and sign-in email are not the workspace's to change; null when they are. */
+  lockReason: PersonLockReason | null;
+  canEditPreferences: boolean;
+}
+
+/** Why a workspace's admins may not change someone's own settings. */
+export type PersonLockReason = "other-workspaces" | "workspace-admin" | "system-admin";
+
+/** Suspends a member in this workspace, or lets them back in. */
+export async function setMemberSuspended(slug: string, userId: string, suspended: boolean): Promise<boolean> {
+  const res = await http.patch<{ suspended: boolean }>(`/workspaces/${slug}/members/${userId}/suspended`, { suspended });
+  return res.data.suspended;
+}
+
+/** Which kinds of customer email the workspace stops for a contact. */
+export async function setMemberCustomerEmails(slug: string, userId: string, muted: CustomerNoticeKind[]): Promise<CustomerNoticeKind[]> {
+  const res = await http.patch<{ mutedCustomerNotices: CustomerNoticeKind[] }>(`/workspaces/${slug}/members/${userId}/customer-emails`, { muted });
+  return res.data.mutedCustomerNotices;
+}
+
+/** The team's notes about a member; empty clears them. */
+export async function updateMemberNotes(slug: string, userId: string, notes: string): Promise<string | null> {
+  const res = await http.patch<{ notes: string | null }>(`/workspaces/${slug}/members/${userId}/notes`, { notes });
+  return res.data.notes;
+}
+
+/** Emails the member the link to set a new password. */
+export async function sendMemberPasswordReset(slug: string, userId: string): Promise<boolean> {
+  const res = await http.post<{ sent: boolean }>(`/workspaces/${slug}/members/${userId}/password-reset`);
+  return !!res.data?.sent;
+}
+
+/** Signs the member out everywhere. */
+export async function revokeMemberSessions(slug: string, userId: string): Promise<void> {
+  await http.post(`/workspaces/${slug}/members/${userId}/sessions/revoke`);
+}
+
+/** A member's sign-in email: their old address is told and their sessions end. */
+export async function changeMemberEmail(slug: string, userId: string, email: string): Promise<string> {
+  const res = await http.patch<{ email: string }>(`/workspaces/${slug}/members/${userId}/email`, { email });
+  return res.data.email;
+}
+
+export async function getMemberDetail(slug: string, userId: string): Promise<MemberDetail> {
+  const res = await http.get<MemberDetail>(`/workspaces/${slug}/members/${userId}`);
+  return res.data;
+}
+
+/** A member's own preferences: only someone this workspace alone has, and not as an admin. */
+export async function updateMemberPreferences(slug: string, userId: string, preferences: Partial<PreferenceValues>): Promise<PreferenceValues> {
+  const res = await http.patch<PreferenceValues>(`/workspaces/${slug}/members/${userId}/preferences`, preferences);
+  return res.data;
 }

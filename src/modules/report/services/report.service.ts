@@ -18,12 +18,22 @@ export interface ReportOverviewBasic {
   avgFirstResponseTimeHours: number | null;
 }
 
+/** A slice of a "by status" chart: one workspace status, read in each person's language. */
+export interface TicketsByStatusRow {
+  statusId: string;
+  status: string;
+  name: string;
+  translations?: Record<string, string>;
+  color: string;
+  count: number;
+}
+
 export interface ReportData {
   overview: ReportOverview;
   ticketsOverTime: { date: string; created: number; resolved: number }[];
-  ticketsByStatus: { status: string; count: number }[];
+  ticketsByStatus: TicketsByStatusRow[];
   ticketsByPriority: { priority: string; count: number }[];
-  ticketsByCategory: { category: string; count: number }[];
+  ticketsByCategory: { category: string; translations?: Record<string, string>; count: number }[];
   topAgents: { resolvedById: string; name: string; resolved: number }[];
   ticketsByOrganization: { organizationId: string; name: string; count: number }[];
   csatBreakdown: { rating: string; count: number }[];

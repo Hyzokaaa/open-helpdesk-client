@@ -12,7 +12,7 @@ interface Props {
 
 export default function TicketReviewChangesModal({ changes, saving, onConfirm, onCancel, t }: Props) {
   return (
-    <Sheet size="md" onClose={onCancel}>
+    <Sheet closeLabel={t("common.close")} size="md" onClose={onCancel}>
       <h3 className="text-base font-body-bold text-heading mb-4">{t("ticketDetail.reviewChangesTitle")}</h3>
       <div className="overflow-x-auto">
         <table className="w-full text-sm mb-4" style={{ borderSpacing: "0 4px" }}>

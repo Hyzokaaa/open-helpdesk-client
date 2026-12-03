@@ -56,12 +56,16 @@ export default function WorkspaceGeneralSettings({ workspace, members, canEdit, 
     <div className="space-y-5">
       {canEdit ? (
         <div className="space-y-3">
-          <FormInput label={t("workspaces.name")} required>
-            <Input value={name} onChange={setName} size="sm" />
-          </FormInput>
-          <FormInput label={t("workspaces.description")}>
-            <Textarea value={description} onChange={setDescription} height={80} />
-          </FormInput>
+          <div data-setting="workspace-name">
+            <FormInput label={t("workspaces.name")} required>
+              <Input value={name} onChange={setName} size="sm" />
+            </FormInput>
+          </div>
+          <div data-setting="workspace-description">
+            <FormInput label={t("workspaces.description")}>
+              <Textarea value={description} onChange={setDescription} height={80} />
+            </FormInput>
+          </div>
           <div className="flex justify-end gap-2">
             <Button size="xs" color="light" disabled={!hasChanges || saving} onClick={() => { setName(workspace.name); setDescription(workspace.description); }}>
               {t("discard.confirm")}
@@ -73,12 +77,12 @@ export default function WorkspaceGeneralSettings({ workspace, members, canEdit, 
         </div>
       ) : (
         <dl className="space-y-3 text-sm">
-          <div>
+          <div data-setting="workspace-name">
             <dt className="text-xs text-muted">{t("workspaces.name")}</dt>
             <dd className="text-body font-body-medium">{workspace.name}</dd>
           </div>
           {workspace.description && (
-            <div>
+            <div data-setting="workspace-description">
               <dt className="text-xs text-muted">{t("workspaces.description")}</dt>
               <dd className="text-body whitespace-pre-line">{workspace.description}</dd>
             </div>
@@ -88,11 +92,11 @@ export default function WorkspaceGeneralSettings({ workspace, members, canEdit, 
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-border-card pt-4">
-        <div>
+        <div data-setting="workspace-slug">
           <p className="text-xs text-muted mb-1">{t("workspaceSettings.slug")}</p>
           <p className="text-sm text-body font-body-medium font-mono">{workspace.slug}</p>
         </div>
-        <div>
+        <div data-setting="workspace-members">
           <p className="text-xs text-muted mb-1">{t("sidebar.members")}</p>
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {counts.map((c) => (

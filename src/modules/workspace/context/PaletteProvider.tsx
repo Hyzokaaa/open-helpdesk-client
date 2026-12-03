@@ -4,6 +4,10 @@ import { getWorkspace } from "../services/workspace.service";
 import { getPalette, DEFAULT_PALETTE, PALETTES, PaletteDefinition } from "../domain/palettes";
 import { needsDarkText } from "../domain/color-scale";
 import useConfig from "@modules/app/hooks/useConfig";
+import { AvatarStyleContext } from "@modules/user/context/avatar-style-context";
+import { isAvatarStyle, type AvatarStyle } from "@modules/user/domain/avatar-style";
+import { TicketOpenModeContext } from "@modules/ticket/context/ticket-open-mode-context";
+import { isTicketOpenMode, type TicketOpenMode } from "@modules/ticket/domain/ticket-open-mode";
 
 interface PaletteContextValue {
   palette: string;
@@ -47,6 +51,11 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
   const { domainWorkspaces } = useConfig();
   const [palette, setPaletteState] = useState<string>(DEFAULT_PALETTE);
   const lastSlugRef = useRef<string | null>(null);
+  // Loaded with the palette, from the same request: the open workspace's own avatar style
+  const [workspaceAvatarStyle, setWorkspaceAvatarStyle] = useState<AvatarStyle | null>(null);
+  // And where its tickets open
+  const [workspaceTicketOpenMode, setWorkspaceTicketOpenMode] = useState<TicketOpenMode | null>(null);
+  const [ticketOpenModeFor, setTicketOpenModeFor] = useState<string | null>(null);
 
   const domainPalette = domainWorkspaces?.length === 1 ? domainWorkspaces[0].palette : null;
   const isHome = location.pathname === '/dashboard' || location.pathname === '/dashboard/';
@@ -54,6 +63,8 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (isHome && !domainWorkspaces) {
       lastSlugRef.current = null;
+      setWorkspaceAvatarStyle(null);
+      setWorkspaceTicketOpenMode(null);
       clearPalette();
       setPaletteState(DEFAULT_PALETTE);
       return;
@@ -94,8 +105,14 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
 
     // Only cosmetic: a 403 or network error must not raise an error toast
     getWorkspace(slug, { silent: true })
-      .then((ws) => showPalette(ws.palette ?? DEFAULT_PALETTE))
-      .catch(() => { /* keep the current palette */ });
+      .then((ws) => {
+        showPalette(ws.palette ?? DEFAULT_PALETTE);
+        setWorkspaceAvatarStyle(isAvatarStyle(ws.avatarStyle) ? ws.avatarStyle : null);
+        setWorkspaceTicketOpenMode(isTicketOpenMode(ws.ticketOpenMode) ? ws.ticketOpenMode : null);
+        setTicketOpenModeFor(slug);
+      })
+      // Keep the current palette; tickets open as the installation or the person chose
+      .catch(() => { setWorkspaceTicketOpenMode(null); setTicketOpenModeFor(slug); });
   }, [workspaceSlug, isHome]);
 
   const setPalette = (name: string) => {
@@ -110,13 +127,19 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
 
   const clearWorkspacePalette = () => {
     lastSlugRef.current = null;
+    setWorkspaceAvatarStyle(null);
+    setWorkspaceTicketOpenMode(null);
     clearPalette();
     setPaletteState(DEFAULT_PALETTE);
   };
 
   return (
     <PaletteContext.Provider value={{ palette, setPalette, clearWorkspacePalette }}>
-      {children}
+      <AvatarStyleContext.Provider value={{ workspaceStyle: workspaceAvatarStyle, setWorkspaceStyle: setWorkspaceAvatarStyle }}>
+        <TicketOpenModeContext.Provider value={{ workspaceMode: workspaceTicketOpenMode, setWorkspaceMode: setWorkspaceTicketOpenMode, loadedFor: ticketOpenModeFor }}>
+          {children}
+        </TicketOpenModeContext.Provider>
+      </AvatarStyleContext.Provider>
     </PaletteContext.Provider>
   );
 }

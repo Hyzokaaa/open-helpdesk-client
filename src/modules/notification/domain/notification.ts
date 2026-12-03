@@ -19,6 +19,11 @@ export interface NoticeSetting {
   key: string;
   label: Record<string, string>;
   description: Record<string, string>;
+  /** As an admin reads them on someone else's page, when they differ */
+  labelOther?: Record<string, string>;
+  descriptionOther?: Record<string, string>;
+  /** Whom it is for: an installation's notice reaches Matrix only through the installation's bot */
+  audience?: "workspace-admins" | "system-admins" | "given";
   /** A mandatory channel is always on and cannot be changed */
   channels: Record<NoticeChannel, { enabled: boolean; mandatory: boolean }>;
 }
@@ -38,8 +43,6 @@ export interface NotificationPreferences {
   inAppTicketUnassigned: boolean;
   inAppCommentCreated: boolean;
   inAppTransferRequest: boolean;
-  emailUpgradeAvailable: boolean;
-  inAppUpgradeAvailable: boolean;
   inAppInvitationExpired: boolean;
   inAppUnattendedReply: boolean;
   emailUnattendedReply: boolean;

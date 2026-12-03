@@ -30,7 +30,9 @@ const VerifyEmailPage = lazy(() => import("@modules/user/pages/VerifyEmailPage")
 const ForgotPasswordPage = lazy(() => import("@modules/user/pages/ForgotPasswordPage"));
 const ResetPasswordPage = lazy(() => import("@modules/user/pages/ResetPasswordPage"));
 const WorkspaceSettingsPage = lazy(() => import("@modules/workspace/pages/WorkspaceSettingsPage"));
+const EmailTemplateEditorPage = lazy(() => import("@modules/workspace/pages/EmailTemplateEditorPage"));
 const WorkspaceMembersPage = lazy(() => import("@modules/workspace/pages/WorkspaceMembersPage"));
+const WorkspaceMemberPage = lazy(() => import("@modules/workspace/pages/WorkspaceMemberPage"));
 const WorkspaceContactsPage = lazy(() => import("@modules/workspace/pages/WorkspaceContactsPage"));
 const WorkspaceTagsPage = lazy(() => import("@modules/tag/pages/WorkspaceTagsPage"));
 const WorkspaceDepartmentsPage = lazy(() => import("@modules/department/pages/WorkspaceDepartmentsPage"));
@@ -45,11 +47,14 @@ const InvitationPage = lazy(() => import("@modules/workspace/pages/InvitationPag
 const WorkspaceInvitationsPage = lazy(() => import("@modules/workspace/pages/WorkspaceInvitationsPage"));
 const WorkspaceCreatePage = lazy(() => import("@modules/workspace/pages/WorkspaceCreatePage"));
 const AdminUsersPage = lazy(() => import("@modules/admin/pages/AdminUsersPage"));
+const AdminUserPage = lazy(() => import("@modules/admin/pages/AdminUserPage"));
 const AdminWorkspacesPage = lazy(() => import("@modules/admin/pages/AdminWorkspacesPage"));
 const AccountSection = lazy(() => import("@modules/user/components/AccountSection"));
+const AccountLayout = lazy(() => import("@modules/user/components/AccountLayout"));
 const PasswordSection = lazy(() => import("@modules/user/components/PasswordSection"));
 const PreferencesSection = lazy(() => import("@modules/user/components/PreferencesSection"));
 const NotificationsSection = lazy(() => import("@modules/user/components/NotificationsSection"));
+const TicketPreferencesSection = lazy(() => import("@modules/user/components/TicketPreferencesSection"));
 const DeletedWorkspacesPage = lazy(() => import("@modules/workspace/pages/DeletedWorkspacesPage"));
 const NotificationsPage = lazy(() => import("@modules/notification/pages/NotificationsPage"));
 const ChangelogPage = lazy(() => import("@modules/app/pages/ChangelogPage"));
@@ -62,7 +67,6 @@ const WorkspaceCustomFieldsPage = lazy(() => import("@modules/custom-field/pages
 const WorkspaceReportsPage = lazy(() => import("@modules/report/pages/WorkspaceReportsPage"));
 const UserStatsPage = lazy(() => import("@modules/report/pages/UserStatsPage"));
 const AdminSettingsPage = lazy(() => import("@modules/admin/pages/AdminSettingsPage"));
-const AdminBrandingPage = lazy(() => import("@modules/admin/pages/AdminBrandingPage"));
 const AdminAnalyticsPage = lazy(() => import("@modules/admin/pages/AdminAnalyticsPage"));
 const AdminUpdatesPage = lazy(() => import("@modules/admin/pages/AdminUpdatesPage"));
 const PortalPage = lazy(() => import("@modules/portal/pages/PortalPage"));
@@ -134,8 +138,10 @@ function AppRoutes() {
           <Route element={<WorkspaceGuard />}>
             <Route path="workspaces/:workspaceSlug" element={<Navigate to="tickets" replace />} />
             <Route path="workspaces/:workspaceSlug/settings/:section?" element={<WorkspaceSettingsPage />} />
+            <Route path="workspaces/:workspaceSlug/settings/email-templates/:kind" element={<EmailTemplateEditorPage />} />
             <Route path="workspaces/:workspaceSlug/audit-log" element={<WorkspaceAuditLogPage />} />
             <Route path="workspaces/:workspaceSlug/members" element={<WorkspaceMembersPage />} />
+            <Route path="workspaces/:workspaceSlug/members/:userId" element={<WorkspaceMemberPage />} />
             <Route path="workspaces/:workspaceSlug/contacts" element={<WorkspaceContactsPage />} />
             <Route path="workspaces/:workspaceSlug/invitations" element={<WorkspaceInvitationsPage />} />
             <Route path="workspaces/:workspaceSlug/tags" element={<WorkspaceTagsPage />} />
@@ -156,19 +162,24 @@ function AppRoutes() {
           </Route>
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="settings" element={<Navigate to="account" replace />} />
-          <Route path="settings/account" element={<AccountSection />} />
-          <Route path="settings/security" element={<PasswordSection />} />
-          <Route path="settings/preferences" element={<PreferencesSection />} />
-          <Route path="settings/notifications" element={<NotificationsSection />} />
-          <Route path="deleted-workspaces" element={<DeletedWorkspacesPage />} />
+          <Route element={<AccountLayout />}>
+            <Route path="settings/account" element={<AccountSection />} />
+            <Route path="settings/security" element={<PasswordSection />} />
+            <Route path="settings/preferences" element={<PreferencesSection />} />
+            <Route path="settings/tickets" element={<TicketPreferencesSection />} />
+            <Route path="settings/notifications" element={<NotificationsSection />} />
+            <Route path="deleted-workspaces" element={<DeletedWorkspacesPage />} />
+          </Route>
           <Route path="changelog" element={<ChangelogPage />} />
           {extraDashboardRoutes}
           <Route element={<AdminRoute />}>
             <Route path="admin" element={<Navigate to="users" replace />} />
             <Route path="admin/users" element={<AdminUsersPage />} />
+            <Route path="admin/users/:userId" element={<AdminUserPage />} />
             <Route path="admin/workspaces" element={<AdminWorkspacesPage />} />
             <Route path="admin/logs" element={<SystemLogsPage />} />
-            <Route path="admin/branding" element={<AdminBrandingPage />} />
+            {/* Branding became a section of the system settings; old links still land there */}
+            <Route path="admin/branding" element={<Navigate to="/dashboard/admin/settings/branding" replace />} />
             <Route path="admin/analytics" element={<AdminAnalyticsPage />} />
             <Route path="admin/settings/:section?" element={<AdminSettingsPage />} />
             <Route path="admin/updates" element={<AdminUpdatesPage />} />

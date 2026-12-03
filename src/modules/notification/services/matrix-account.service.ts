@@ -38,6 +38,8 @@ export interface MyMatrixDto {
   chats: MatrixChatDto[];
   /** With no bot for the user: what is missing. Null when there is one, for a customer, and from older servers. */
   setup?: MatrixSetupDto | null;
+  /** For a system admin: whether the installation has its own bot. False for anyone else, and from older servers. */
+  installationBot?: boolean;
 }
 
 export async function getMyMatrix(): Promise<MyMatrixDto> {

@@ -13,6 +13,10 @@ export type ConnectionErrorCode =
   | "certificate"
   /** The test needs the password typed: the saved one only goes to its own server and user */
   | "password-required"
+  /** Sending tests only: the workspace has no SMTP server of its own to send from this address */
+  | "no-workspace-sender"
+  /** Sending tests only: host or port missing */
+  | "missing-settings"
   | "unknown";
 
 export interface ConnectionTestOutcome {
@@ -38,7 +42,7 @@ export default function ConnectionTestResult({ result, protocol, host, port, suc
   const { t } = useTranslation();
 
   if (result.success) {
-    return <span className="text-xs font-body-medium text-green-600">{successText}</span>;
+    return <span aria-live="polite" className="text-xs font-body-medium text-green-700 dark:text-green-400">{successText}</span>;
   }
 
   const explained = result.errorCode && result.errorCode !== "unknown"
@@ -48,7 +52,7 @@ export default function ConnectionTestResult({ result, protocol, host, port, suc
     : null;
 
   return (
-    <span className="text-xs font-body-medium text-red-500 min-w-0">
+    <span aria-live="polite" className="text-xs font-body-medium text-red-500 min-w-0">
       {explained ?? result.error ?? failedText}
       {explained && result.error && result.errorCode !== "password-required" && (
         <span className="block text-muted font-body mt-0.5 break-words">

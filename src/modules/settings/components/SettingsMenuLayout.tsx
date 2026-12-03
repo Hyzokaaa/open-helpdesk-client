@@ -1,8 +1,9 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import Card from "@modules/app/modules/ui/components/Card/Card";
 import { useLeaveGuard } from "@modules/app/hooks/useUnsavedChanges";
 import { MenuSection, resolveMenuView } from "../domain/settings-menu";
+import { revealField, scrollParent } from "./reveal-field";
 import SettingsMenuNav, { MenuGroup, SectionHint } from "./SettingsMenuNav";
 import SettingsMenuSearch, { RelatedLink } from "./SettingsMenuSearch";
 
@@ -31,15 +32,6 @@ interface Props<Id extends string> {
   noAccess: ReactNode;
 }
 
-/** The nearest ancestor that scrolls: the dashboard's content, or a panel. */
-function scrollParent(el: HTMLElement | null): HTMLElement | null {
-  for (let node = el?.parentElement; node; node = node.parentElement) {
-    const { overflowY } = getComputedStyle(node);
-    if (overflowY === "auto" || overflowY === "scroll") return node;
-  }
-  return null;
-}
-
 /**
  * A settings page with a menu and a page per section. Wide, the title and the search head the
  * page and the menu and the section each scroll on their own; narrow, the list and a section take
@@ -48,6 +40,7 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
 export default function SettingsMenuLayout<Id extends string>(props: Props<Id>) {
   const { title, subtitle, sections, groups, sectionTitle, requested, basePath, onChooseInPlace, wide, renderSection, sectionBadge, hint, related, noAccess } = props;
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const confirmLeave = useLeaveGuard();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -55,6 +48,8 @@ export default function SettingsMenuLayout<Id extends string>(props: Props<Id>) 
   const moved = useRef(false);
   // Beside the menu the page itself does not scroll: it fills the visible area
   const [pageHeight, setPageHeight] = useState<number>();
+  // The field to bring into view: chosen in the search, or in the address (…/branding#logo)
+  const [target, setTarget] = useState<{ field: string } | null>(() => (hash.length > 1 ? { field: decodeURIComponent(hash.slice(1)) } : null));
 
   const view = resolveMenuView(requested, sections, wide);
   const currentId = view.kind === "section" ? view.id : null;
@@ -76,6 +71,13 @@ export default function SettingsMenuLayout<Id extends string>(props: Props<Id>) 
     moved.current = false;
   }, [currentId]);
 
+  // After the scroll to the top above, and once the page has its height beside the menu: before
+  // that the section does not scroll on its own and the field would land in the wrong place
+  useEffect(() => {
+    if (!target || !currentId || !rootRef.current || (wide && pageHeight === undefined)) return;
+    return revealField(rootRef.current, target.field);
+  }, [target, currentId, wide && pageHeight !== undefined]);
+
   useEffect(() => {
     if (!wide) return;
     const scroller = rootRef.current?.closest<HTMLElement>("[data-scroll-root]");
@@ -86,10 +88,17 @@ export default function SettingsMenuLayout<Id extends string>(props: Props<Id>) 
     return () => observer.disconnect();
   }, [wide]);
 
-  const go = (id: Id | null) => {
+  const go = (id: Id | null, field?: string) => {
+    // Another field of the open section: nothing is left, so nothing to confirm
+    if (id && id === currentId && field) {
+      if (basePath) navigate(`${basePath}/${id}#${field}`, { replace: true });
+      setTarget({ field });
+      return;
+    }
     confirmLeave(() => {
       moved.current = true;
-      if (basePath) navigate(id ? `${basePath}/${id}` : basePath);
+      setTarget(field ? { field } : null);
+      if (basePath) navigate(id ? `${basePath}/${id}${field ? `#${field}` : ""}` : basePath);
       else onChooseInPlace?.(id ?? undefined);
     });
   };
@@ -127,7 +136,7 @@ export default function SettingsMenuLayout<Id extends string>(props: Props<Id>) 
     <SettingsMenuSearch
       sections={sections}
       title={sectionTitle}
-      onSelect={go}
+      onSelect={(id, field) => go(id, field)}
       related={related}
       onRelated={(path) => confirmLeave(() => navigate(path))}
       large={!wide}
@@ -184,7 +193,7 @@ export default function SettingsMenuLayout<Id extends string>(props: Props<Id>) 
     >
       {header}
       <div className="max-w-md w-full self-end">{search}</div>
-      <aside className="min-h-0 overflow-y-auto overscroll-contain pr-1 pb-2 [scrollbar-width:thin]">
+      <aside className="min-h-0 overflow-y-auto overscroll-contain pr-1 pb-2 [scrollbar-width:thin] [scrollbar-color:transparent_transparent] hover:[scrollbar-color:var(--th-border-hover)_transparent] focus-within:[scrollbar-color:var(--th-border-hover)_transparent]">
         {nav("menu")}
       </aside>
       <div ref={contentRef} className="min-h-0 overflow-y-auto overscroll-contain pr-1 pb-2 [scrollbar-width:thin]">

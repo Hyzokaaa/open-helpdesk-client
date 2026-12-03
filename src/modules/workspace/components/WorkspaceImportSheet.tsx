@@ -62,6 +62,7 @@ const SECTION_LABELS: Record<ImportFileSection, TranslationKey> = {
 const WARNING_LABELS: Record<ImportResultWarning, TranslationKey> = {
   commentsSkipped: "workspaceImport.commentsSkipped",
   attachmentsSkipped: "workspaceImport.attachmentsSkipped",
+  ticketStatusesSkipped: "workspaceImport.ticketStatusesSkipped",
 };
 
 /** Message for a failed preview or import, or null when the http layer already told the user. */
@@ -78,6 +79,7 @@ const COUNTER_LABELS: Record<ImportResultCounter, TranslationKey> = {
   membersAdded: "workspaceImport.result.membersAdded",
   categoriesImported: "workspaceImport.result.categoriesImported",
   tagsImported: "workspaceImport.result.tagsImported",
+  ticketStatusesImported: "workspaceImport.result.ticketStatusesImported",
   organizationsImported: "workspaceImport.result.organizationsImported",
   departmentsImported: "workspaceImport.result.departmentsImported",
   projectsImported: "workspaceImport.result.projectsImported",
@@ -121,6 +123,7 @@ const SETTING_LABELS: Record<ImportSetting, { overwrite: TranslationKey; applied
   customDomain: { overwrite: "workspaceImport.overwrite.customDomain", applied: "workspaceImport.applied.customDomain" },
   analytics: { overwrite: "workspaceImport.overwrite.analytics", applied: "workspaceImport.applied.analytics" },
   ticketReference: { overwrite: "workspaceImport.overwrite.ticketReference", applied: "workspaceImport.applied.ticketReference" },
+  emailTemplates: { overwrite: "workspaceImport.overwrite.emailTemplates", applied: "workspaceImport.applied.emailTemplates" },
 };
 
 export default function WorkspaceImportSheet({ slug, source, onClose, onImported }: Props) {
@@ -223,6 +226,14 @@ export default function WorkspaceImportSheet({ slug, source, onClose, onImported
       const style = t(settings.ticketReference.style === "random" ? "ticketReference.random" : "ticketReference.sequential");
       return `${settings.ticketReference.prefix} · ${style}`;
     }
+    if (key === "emailTemplates" && settings.emailTemplates) {
+      const { emails, addresses, footer } = settings.emailTemplates;
+      return [
+        emails > 0 && t("workspaceImport.preview.templateEmails").replace("{n}", String(emails)),
+        addresses > 0 && t("workspaceImport.preview.templateAddresses").replace("{n}", String(addresses)),
+        footer && t("workspaceImport.preview.templateFooter"),
+      ].filter(Boolean).join(" · ") || null;
+    }
     if (key === "customDomain" && settings.customDomain) {
       return `${settings.customDomain} · ${t("workspaceImport.preview.verifyAgain")}`;
     }
@@ -235,7 +246,7 @@ export default function WorkspaceImportSheet({ slug, source, onClose, onImported
     const alreadyPresent = alreadyPresentNotice(result);
     const completed = completedNotice(result);
     return (
-      <Sheet onClose={onClose} size="sm">
+      <Sheet closeLabel={t("common.close")} onClose={onClose} size="sm">
         <h3 className="text-base font-body-bold text-heading mb-3">{t("workspaceSettings.importSuccess")}</h3>
         {counters.length === 0 ? (
           <p className="text-sm text-muted">{t("workspaceImport.nothingImported")}</p>
@@ -287,7 +298,7 @@ export default function WorkspaceImportSheet({ slug, source, onClose, onImported
 
   if (!preview) {
     return (
-      <Sheet onClose={previewing ? () => {} : onClose} size="sm">
+      <Sheet closeLabel={t("common.close")} onClose={previewing ? () => {} : onClose} size="sm">
         <h3 className="text-base font-body-bold text-heading mb-1">{t("workspaceImport.confirmTitle")}</h3>
         <p className="text-sm text-muted mb-4 break-all">{sourceLabel}</p>
         <form onSubmit={(e) => { e.preventDefault(); void handlePreview(); }}>
@@ -310,7 +321,7 @@ export default function WorkspaceImportSheet({ slug, source, onClose, onImported
   const warnings = previewWarnings(preview);
 
   return (
-    <Sheet onClose={importing ? () => {} : onClose} size="sm">
+    <Sheet closeLabel={t("common.close")} onClose={importing ? () => {} : onClose} size="sm">
       <h3 className="text-base font-body-bold text-heading mb-1">{t("workspaceImport.confirmTitle")}</h3>
       <p className="text-sm text-muted mb-1 break-all">{sourceLabel}</p>
       <p className="text-sm text-muted mb-4">{t("workspaceImport.confirmFile")}</p>

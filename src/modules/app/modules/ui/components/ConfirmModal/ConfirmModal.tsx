@@ -12,6 +12,8 @@ interface Props {
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  /** The confirmed action is running: confirming again does nothing. */
+  busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -30,6 +32,7 @@ export default function ConfirmModal({
   confirmLabel,
   cancelLabel,
   danger = false,
+  busy = false,
   onConfirm,
   onCancel,
 }: Props) {
@@ -43,7 +46,8 @@ export default function ConfirmModal({
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     cancelRef.current?.focus();
-    return () => opener?.focus();
+    // Unless the action removed it (a deleted row), the focus goes back to what opened it
+    return () => { if (opener?.isConnected) opener.focus(); };
   }, []);
 
   useEffect(() => {
@@ -99,6 +103,8 @@ export default function ConfirmModal({
           <Button
             size="sm"
             color={danger ? "danger" : "primary"}
+            loading={busy}
+            disabled={busy}
             onClick={onConfirm}
           >
             {confirmLabel ?? t("common.confirm")}

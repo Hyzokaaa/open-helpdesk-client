@@ -16,7 +16,6 @@ import {
   WorkspaceMember,
   listMembers,
   removeMember,
-  changeMemberRole,
 } from "../services/workspace.service";
 import useUser from "@modules/user/hooks/useUser";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
@@ -27,7 +26,6 @@ import UserAvatar from "@modules/user/components/UserAvatar";
 import { isTeamRole } from "@modules/workspace/domain/team-role";
 import { joinedMemberIds } from "@modules/workspace/domain/members-joined";
 
-const ROLES = ["admin", "supervisor", "agent", "user"] as const;
 
 export default function WorkspaceMembersPage() {
   const { workspaceSlug } = useParams();
@@ -75,30 +73,6 @@ export default function WorkspaceMembersPage() {
     } catch {
       toast.error(t("members.removeError"));
     }
-  };
-
-  const handleRoleChange = async (memberUserId: string, newRole: string) => {
-    if (!workspaceSlug) return;
-    try {
-      await changeMemberRole(workspaceSlug, memberUserId, newRole);
-      // Your own role decides your permissions and the not-a-member notices
-      if (memberUserId === user?.id) notifyMembershipChanged(workspaceSlug);
-      else fetchMembers();
-      toast.success(t("members.roleUpdated"));
-    } catch (err: any) {
-      if (!err?.handled) toast.error(t("members.roleError"));
-    }
-  };
-
-  const canEditRole = (member: WorkspaceMember) => {
-    if (!canManageMembers) return false;
-    if (user?.isSystemAdmin) return true;
-    return member.role !== "admin";
-  };
-
-  const availableRoles = () => {
-    if (user?.isSystemAdmin) return ROLES;
-    return ROLES.filter((r) => r !== "admin");
   };
 
   const roleColor = (r: string) => {
@@ -168,7 +142,17 @@ export default function WorkspaceMembersPage() {
                     <div className="flex items-center gap-2.5 min-w-0">
                       <UserAvatar avatarUrl={m.avatarUrl} userId={m.userId} firstName={m.firstName} lastName={m.lastName} team={isTeamRole(m.role)} size="sm" />
                       <div className="min-w-0">
-                        <span className="text-sm font-body-semibold text-heading block truncate">{m.firstName} {m.lastName}</span>
+                        {canManageMembers ? (
+                          <a
+                            href={`/dashboard/workspaces/${workspaceSlug}/members/${m.userId}`}
+                            onClick={(e) => { if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); navigate(`/dashboard/workspaces/${workspaceSlug}/members/${m.userId}`); }}
+                            className="text-sm font-body-semibold text-heading block truncate hover:text-primary hover:underline"
+                          >
+                            {m.firstName} {m.lastName}
+                          </a>
+                        ) : (
+                          <span className="text-sm font-body-semibold text-heading block truncate">{m.firstName} {m.lastName}</span>
+                        )}
                         <span className="sm:hidden text-exs text-muted block truncate" title={m.email}>{m.email}</span>
                         {joined.has(m.userId) && <span className="text-exs text-primary block">{t("members.justJoined")}</span>}
                       </div>
@@ -178,21 +162,19 @@ export default function WorkspaceMembersPage() {
                     <span className="text-sm text-muted block truncate" title={m.email}>{m.email}</span>
                   </td>
                   <td className="px-4 py-3">
-                    <StatusBadge label={tEnum("role", m.role)} color={roleColor(m.role)} size="xs" />
+                    <span className="inline-flex flex-wrap gap-1">
+                      <StatusBadge label={tEnum("role", m.role)} color={roleColor(m.role)} size="xs" />
+                      {m.suspended && <StatusBadge label={t("person.suspended")} color="red" size="xs" />}
+                    </span>
                   </td>
                   <td className="px-2 py-3">
                     {(canManageMembers || can(P.REPORT_VIEW)) && (
-                      <ActionMenu items={[
+                      <ActionMenu label={t("common.moreActions")} items={[
+                        ...(canManageMembers ? [{ label: t("memberEdit.edit"), onClick: () => navigate(`/dashboard/workspaces/${workspaceSlug}/members/${m.userId}`) }] : []),
                         ...(can(P.REPORT_VIEW) ? [{
                           label: t("members.viewStats"),
                           onClick: () => navigate(`/dashboard/workspaces/${workspaceSlug}/stats/${m.userId}`),
                         }] : []),
-                        ...(canEditRole(m) ? availableRoles()
-                          .filter((r) => r !== m.role)
-                          .map((r) => ({
-                            label: `${t("members.changeRole")}: ${tEnum("role", r)}`,
-                            onClick: () => handleRoleChange(m.userId, r),
-                          })) : []),
                         ...(canManageMembers ? [{
                           label: t("members.remove"),
                           onClick: () => setRemoveMemberId(m.userId),

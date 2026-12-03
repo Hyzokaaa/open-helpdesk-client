@@ -143,37 +143,41 @@ export default function BrandingSettings({ slug, appName, appSubtitle, logo, ico
 
   return (
     <div className="space-y-4">
-      <FormInput label={t("branding.appName")} className="!mb-0">
-        {appName && (
-          <div className="flex justify-end -mt-6 mb-1">
-            <button type="button" className="text-exs text-primary hover:underline" onClick={() => handleResetField("appName")}>{t("branding.resetToSystem")}</button>
-          </div>
-        )}
-        <Input value={name} onChange={setName} placeholder={systemName || "Open Helpdesk"} />
-        <p className="text-exs text-muted mt-1">
-          {t("branding.appNameHint")}
-          {!appName && systemName && ` ${t("branding.inheritedFromSystem")}`}
-        </p>
-      </FormInput>
+      <div data-setting="branding-app-name">
+        <FormInput label={t("branding.appName")} className="!mb-0">
+          {appName && (
+            <div className="flex justify-end -mt-6 mb-1">
+              <button type="button" className="text-exs text-primary hover:underline" onClick={() => handleResetField("appName")}>{t("branding.resetToSystem")}</button>
+            </div>
+          )}
+          <Input value={name} onChange={setName} placeholder={systemName || "Open Helpdesk"} />
+          <p className="text-exs text-muted mt-1">
+            {t("branding.appNameHint")}
+            {!appName && systemName && ` ${t("branding.inheritedFromSystem")}`}
+          </p>
+        </FormInput>
+      </div>
 
-      <FormInput label={t("branding.subtitle")} className="!mb-0">
-        {appSubtitle && (
-          <div className="flex justify-end -mt-6 mb-1">
-            <button type="button" className="text-exs text-primary hover:underline" onClick={() => handleResetField("appSubtitle")}>{t("branding.resetToSystem")}</button>
-          </div>
-        )}
-        <Input value={subtitle} onChange={setSubtitle} placeholder={systemSubtitle || ""} />
-        <p className="text-exs text-muted mt-1">
-          {t("branding.subtitleHint")}
-          {!appSubtitle && systemSubtitle && ` ${t("branding.inheritedFromSystem")}`}
-        </p>
-      </FormInput>
+      <div data-setting="branding-subtitle">
+        <FormInput label={t("branding.subtitle")} className="!mb-0">
+          {appSubtitle && (
+            <div className="flex justify-end -mt-6 mb-1">
+              <button type="button" className="text-exs text-primary hover:underline" onClick={() => handleResetField("appSubtitle")}>{t("branding.resetToSystem")}</button>
+            </div>
+          )}
+          <Input value={subtitle} onChange={setSubtitle} placeholder={systemSubtitle || ""} />
+          <p className="text-exs text-muted mt-1">
+            {t("branding.subtitleHint")}
+            {!appSubtitle && systemSubtitle && ` ${t("branding.inheritedFromSystem")}`}
+          </p>
+        </FormInput>
+      </div>
 
       <div className="flex justify-end">
         <Button size="xs" loading={saving} onClick={handleSave} disabled={!hasChanges}>{t("branding.save")}</Button>
       </div>
 
-      <div className="border-t border-border-card pt-4 mt-4">
+      <div data-setting="branding-logo" className="border-t border-border-card pt-4 mt-4">
         <div className="flex items-center justify-between mb-2">
           <p className="text-xs font-body-bold text-heading">{t("branding.logo")}</p>
           {logo && <button type="button" className="text-exs text-primary hover:underline" onClick={handleDeleteLogo}>{t("branding.resetToSystem")}</button>}
@@ -201,7 +205,7 @@ export default function BrandingSettings({ slug, appName, appSubtitle, logo, ico
         <input ref={fileRef} type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp" className="hidden" onChange={handleUpload} />
       </div>
 
-      <div className="border-t border-border-card pt-4 mt-4">
+      <div data-setting="branding-icon" className="border-t border-border-card pt-4 mt-4">
         <div className="flex items-center justify-between mb-2">
           <p className="text-xs font-body-bold text-heading">{t("branding.icon")}</p>
           {icon && <button type="button" className="text-exs text-primary hover:underline" onClick={handleDeleteIcon}>{t("branding.remove")}</button>}

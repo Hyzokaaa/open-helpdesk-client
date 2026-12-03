@@ -5,6 +5,8 @@ export interface TicketSnapshot {
   description: string;
   priority: string;
   status: string;
+  /** The workspace status; when both sides have one, the change is between statuses, not behaviours. */
+  statusId?: string;
   categoryId: string | null;
   projectId: string | null;
   assigneeId: string | null;
@@ -40,6 +42,8 @@ export interface ChangeLookups {
   getMemberName: (id: string) => string;
   t: (key: string) => string;
   tEnum: (prefix: string, value: string) => string;
+  /** A status by its workspace name; left out, its behaviour. */
+  statusLabel?: (status: { status: string; statusId?: string }) => string;
 }
 
 function findName(items: LookupItem[], id: string | null): string {
@@ -74,8 +78,10 @@ export function getTicketChanges(
     });
   }
 
-  if (draft.status !== original.status) {
-    changes.push({ field: t("ticketDetail.status"), from: tEnum("status", original.status), to: tEnum("status", draft.status) });
+  const statusChanged = draft.statusId && original.statusId ? draft.statusId !== original.statusId : draft.status !== original.status;
+  if (statusChanged) {
+    const label = lookups.statusLabel ?? ((s: { status: string }) => tEnum("status", s.status));
+    changes.push({ field: t("ticketDetail.status"), from: label(original), to: label(draft) });
   }
 
   if (draft.priority !== original.priority) {

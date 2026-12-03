@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canReopenTicket, initialReopenTarget, repliedAfterResolving, reopenNoteLength, reopenTargetsFor, statusesFrom } from "./ticket-reopen";
+import { canReopenTicket, initialReopenStatus, initialReopenTarget, repliedAfterResolving, reopenNoteLength, reopenTargetsFor, statusesFrom } from "./ticket-reopen";
 
 describe("reopening", () => {
   it("a closed ticket only changes between closed statuses", () => {
@@ -34,5 +34,24 @@ describe("reopening", () => {
     expect(repliedAfterResolving(ticket, [{ authorId: "maria", createdAt: "2026-09-18T13:00:00Z" }])).toBe(false);
     expect(repliedAfterResolving(ticket, [{ authorId: "carlos", createdAt: "2026-09-18T15:00:00Z" }])).toBe(false);
     expect(repliedAfterResolving({ ...ticket, status: "in-progress" }, [{ authorId: "maria", createdAt: "2026-09-18T15:00:00Z" }])).toBe(false);
+  });
+});
+
+describe("the workspace status a reopen starts on", () => {
+  const options = [
+    { id: "open", behaviour: "open", isDefault: true },
+    { id: "pending", behaviour: "pending", isDefault: true },
+    { id: "progress", behaviour: "in-progress", isDefault: true },
+    { id: "deploy", behaviour: "in-progress", isDefault: false },
+  ];
+
+  it("is the status column it was dropped on", () => {
+    expect(initialReopenStatus(options, "deploy", true)).toBe("deploy");
+  });
+
+  it("otherwise the default status of the behaviour chosen, In progress by default", () => {
+    expect(initialReopenStatus(options, "pending", true)).toBe("pending");
+    expect(initialReopenStatus(options, undefined, true)).toBe("progress");
+    expect(initialReopenStatus(options, "open", false)).toBe("progress");
   });
 });

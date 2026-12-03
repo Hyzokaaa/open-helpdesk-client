@@ -1,12 +1,13 @@
+import { nameIn } from "@modules/app/i18n/localized-name";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import useTranslation from "@modules/app/i18n/useTranslation";
 
 interface Props {
-  data: { category: string; count: number }[];
+  data: { category: string; translations?: Record<string, string>; count: number }[];
 }
 
 export default function TicketsByCategoryChart({ data }: Props) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
 
   if (data.length === 0) {
     return (
@@ -17,7 +18,7 @@ export default function TicketsByCategoryChart({ data }: Props) {
     );
   }
 
-  const chartData = data.map((d) => ({ name: d.category, count: d.count }));
+  const chartData = data.map((d) => ({ name: nameIn({ name: d.category, translations: d.translations }, lang), count: d.count }));
 
   return (
     <div className="bg-surface border border-border-card rounded-xl p-4 shadow-sm">

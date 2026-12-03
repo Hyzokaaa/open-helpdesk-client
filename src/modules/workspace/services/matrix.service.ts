@@ -1,4 +1,5 @@
 import { http } from "@modules/app/modules/http/domain/http";
+import type { MatrixServerSuggestion } from "../domain/matrix-server-suggestion";
 
 /** What a Matrix room can be told about, in the order the settings list them. */
 export const MATRIX_NOTICE_EVENTS = ["ticket-created", "unattended-reply", "customer-reply", "team-comment", "ticket-assigned", "status-changed", "sla-breached"] as const;
@@ -46,6 +47,15 @@ export interface ConnectMatrixBotRequest {
   password?: string;
   accessToken?: string;
   homeserverUrl?: string;
+}
+
+/** Where a bot's Matrix ID leads, for the form to fill in the server address */
+export async function resolveMatrixServer(slug: string, userId: string): Promise<MatrixServerSuggestion> {
+  return (await http.post<MatrixServerSuggestion>(`/workspaces/${slug}/matrix/resolve-server`, { userId }, { headers: { "X-Silent-Errors": "true" } })).data;
+}
+
+export async function resolveSystemMatrixServer(userId: string): Promise<MatrixServerSuggestion> {
+  return (await http.post<MatrixServerSuggestion>(`/system/matrix/resolve-server`, { userId }, { headers: { "X-Silent-Errors": "true" } })).data;
 }
 
 export async function getMatrixSettings(slug: string): Promise<MatrixSettingsDto> {

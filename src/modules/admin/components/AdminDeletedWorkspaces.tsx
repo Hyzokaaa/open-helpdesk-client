@@ -100,7 +100,7 @@ export default function AdminDeletedWorkspaces({ refreshKey, onRestored }: Props
                 <td className="px-4 py-3 text-sm text-muted">{ws.deletedBy ?? "—"}</td>
                 <td className="px-4 py-3 text-sm text-muted">{ws.purgeAt ? formatDate(ws.purgeAt) : "—"}</td>
                 <td className="px-2 py-3">
-                  <ActionMenu items={[
+                  <ActionMenu label={t("common.moreActions")} items={[
                     { label: t("workspaceDelete.restore"), onClick: () => restore(ws) },
                     { label: t("workspaceDelete.export"), onClick: () => setExporting(ws) },
                     { label: t("workspaceDelete.purgeNow"), onClick: () => setPurging(ws), danger: true },

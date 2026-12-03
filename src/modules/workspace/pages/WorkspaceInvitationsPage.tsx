@@ -114,7 +114,7 @@ export default function WorkspaceInvitationsPage() {
                     <span className="text-xs text-muted" title={`${t("invitations.createdOn")} ${formatDate(inv.createdAt)}`}>{formatDate(inv.lastSentAt ?? inv.createdAt)}</span>
                   </td>
                   <td className="px-2 py-3">
-                    <ActionMenu items={[
+                    <ActionMenu label={t("common.moreActions")} items={[
                       {
                         label: t("invitations.copyLink"),
                         onClick: async () => {

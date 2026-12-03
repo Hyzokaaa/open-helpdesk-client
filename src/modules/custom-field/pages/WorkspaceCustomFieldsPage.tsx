@@ -213,7 +213,7 @@ export default function WorkspaceCustomFieldsPage() {
                   </td>
                   <td className="px-2 py-3">
                     {can(P.CUSTOM_FIELD_MANAGE) && (
-                      <ActionMenu
+                      <ActionMenu label={t("common.moreActions")}
                         items={[
                           { label: t("customFields.edit"), onClick: () => openEdit(f) },
                           { label: t("common.delete"), onClick: () => setDeleteId(f.id), danger: true },
@@ -251,7 +251,7 @@ export default function WorkspaceCustomFieldsPage() {
       )}
 
       {showSheet && (
-        <Sheet onClose={handleClose}>
+        <Sheet closeLabel={t("common.close")} onClose={handleClose}>
           <h2 className="text-lg font-body-bold text-heading mb-6">
             {editingId ? t("customFields.edit") : t("customFields.new")}
           </h2>

@@ -7,9 +7,10 @@ import {
   changeTicketStatus,
 } from "../services/ticket.service";
 import type { TranslationKey } from "@modules/app/i18n/translations";
+import type { TicketStatusDto } from "@modules/ticket-status/services/ticket-status.service";
 
 export interface UseBulkOperationsReturn {
-  // Single ticket status change
+  // Single ticket status change; the statuses chosen are workspace status ids
   changeStatusTicket: TicketListItem | null;
   setChangeStatusTicket: React.Dispatch<React.SetStateAction<TicketListItem | null>>;
   selectedStatus: string;
@@ -43,6 +44,8 @@ interface UseBulkOperationsProps {
   selectOnly: (ids: string[]) => void;
   onRefresh: () => void;
   t: (key: TranslationKey) => string;
+  /** The workspace's statuses, to know what the one chosen does (a discard asks why). */
+  statusesById: Map<string, TicketStatusDto>;
 }
 
 export default function useBulkOperations({
@@ -52,7 +55,9 @@ export default function useBulkOperations({
   selectOnly,
   onRefresh,
   t,
+  statusesById,
 }: UseBulkOperationsProps): UseBulkOperationsReturn {
+  const discards = (statusId: string) => statusesById.get(statusId)?.behaviour === "discarded";
   // Single ticket status change
   const [changeStatusTicket, setChangeStatusTicket] = useState<TicketListItem | null>(null);
   const [selectedStatus, setSelectedStatus] = useState("");
@@ -72,7 +77,7 @@ export default function useBulkOperations({
 
   const handleChangeStatus = async () => {
     if (!workspaceSlug || !changeStatusTicket || !selectedStatus) return;
-    if (selectedStatus === "discarded" && !discardReason) {
+    if (discards(selectedStatus) && !discardReason) {
       setShowDiscardReason(true);
       return;
     }
@@ -83,8 +88,8 @@ export default function useBulkOperations({
       await changeTicketStatus(
         workspaceSlug,
         changeStatusTicket.id,
-        selectedStatus,
-        selectedStatus === "discarded" ? discardReason : undefined,
+        { statusId: selectedStatus },
+        discards(selectedStatus) ? discardReason : undefined,
       );
       toast.success(t("tickets.statusUpdated"));
       setChangeStatusTicket(null);
@@ -99,14 +104,14 @@ export default function useBulkOperations({
 
   const handleBulkStatusChange = async (reason?: string) => {
     if (!workspaceSlug || !bulkSelectedStatus) return;
-    if (bulkSelectedStatus === "discarded" && !reason) {
+    if (discards(bulkSelectedStatus) && !reason) {
       setBulkDiscardReason(true);
       return;
     }
     try {
       // The backend applies each ticket on its own and reports per ticket, so a partial failure
       // (no permission, transition not allowed) still answers 200.
-      const results = await bulkChangeStatus(workspaceSlug, [...selectedIds], bulkSelectedStatus, reason);
+      const results = await bulkChangeStatus(workspaceSlug, [...selectedIds], { statusId: bulkSelectedStatus }, reason);
       const failedIds = results.filter((r) => !r.success).map((r) => r.ticketId);
       const updatedCount = results.length - failedIds.length;
       if (updatedCount > 0) toast.success(`${updatedCount} ${t("tickets.bulkUpdated")}`);

@@ -4,7 +4,14 @@ import {
   commentPreview,
   describeChanges,
   emailSummary,
+  emailTemplateSummary,
+  ticketReferencesConvertedSummary,
+  isEmailAction,
+  isEmailProblem,
   metadataValueLabel,
+  ticketStatusName,
+  ticketStatusOrder,
+  isTechnicalField,
   fieldLabel,
   formatChange,
   formatChangeValue,
@@ -136,6 +143,7 @@ describe("emailSummary", () => {
     "auditLog.reason.no-email-service": "Not sent: no mail server configured",
     "auditLog.reason.send-failed": "The mail server refused or failed the send",
     "invitations.andMore": "and {count} more",
+    "mailError.auth": "The server refused the username or password",
   };
   const tr = (key: string) => texts[key] ?? key;
 
@@ -149,9 +157,11 @@ describe("emailSummary", () => {
       .toBe("To: a@x.com · You've been invited to a workspace");
   });
 
-  it("adds why a failed email did not leave, with the server's words", () => {
+  it("adds why a failed email did not leave, with the server's words in plain language when they are recognised", () => {
     expect(emailSummary({ to: ["a@x.com", "b@x.com", "c@x.com"], ticketName: "Printer", reason: "send-failed", error: "Invalid login: 535" }, true, tr))
-      .toBe("To: a@x.com, b@x.com and 1 more · Printer · The mail server refused or failed the send: Invalid login: 535");
+      .toBe("To: a@x.com, b@x.com and 1 more · Printer · The mail server refused or failed the send: The server refused the username or password");
+    expect(emailSummary({ to: "a@x.com", reason: "send-failed", error: "Message rejected as spam" }, true, tr))
+      .toBe("To: a@x.com · The mail server refused or failed the send: Message rejected as spam");
     expect(emailSummary({ to: "a@x.com", reason: "no-email-service" }, true, tr)).toBe("To: a@x.com · Not sent: no mail server configured");
   });
 });
@@ -164,5 +174,164 @@ describe("metadataValueLabel", () => {
     expect(metadataValueLabel("status", "open", tr)).toBe("Abierto");
     expect(metadataValueLabel("role", "agent", tr)).toBe("Agente");
     expect(metadataValueLabel("name", "medium", tr)).toBe("medium");
+    expect(metadataValueLabel("behaviour", "open", tr)).toBe("Abierto");
+  });
+
+  it("names an email sent through the ticket's mailbox", () => {
+    expect(metadataValueLabel("via", "mailbox", en)).toBe("This ticket's mailbox");
+    expect(metadataValueLabel("via", "mailbox", es)).toBe("El buzón del ticket");
+  });
+});
+
+describe("a mailbox's way of sending in a change", () => {
+  it("reads as the option the settings show", () => {
+    expect(fieldLabel("sendMode", en)).toBe("How replies are sent");
+    expect(formatChangeValue("sendMode", "own-smtp", undefined, {}, en)).toBe("Its own server");
+    expect(formatChangeValue("sendMode", "future-mode", undefined, {}, en)).toBe("future-mode");
+  });
+});
+
+describe("ticketStatusName", () => {
+  it("names a renamed status by its name and an unnamed one by its behaviour, translated", () => {
+    expect(ticketStatusName("Awaiting deployment", "in-progress", es)).toBe("Awaiting deployment");
+    expect(ticketStatusName(null, "open", es)).toBe("Abierto");
+    expect(ticketStatusName(undefined, undefined, es)).toBeNull();
+  });
+});
+
+describe("ticket status settings entries", () => {
+  it("shows a palette colour by its name and an emptied built-in name as the standard one", () => {
+    const changes = describeChanges({ behaviour: "open", before: { name: "Inbox", color: "blue" }, after: { name: null, color: "gray" } }, {}, es);
+    expect(changes.map(formatChange)).toEqual(["Nombre: Inbox → Abierto", "Color: Azul → Gris"]);
+  });
+
+  it("keeps other colours as stored and empty values of other entries as a dash", () => {
+    expect(formatChangeValue("color", "#ff0000", undefined, {}, en)).toBe("#ff0000");
+    expect(describeChanges({ before: { name: "A" }, after: { name: null } }, {}, en).map(formatChange)).toEqual(["Name: A → —"]);
+  });
+
+  it("lists a new order by name, never by id", () => {
+    expect(ticketStatusOrder([{ name: null, behaviour: "open" }, { name: "Deployed", behaviour: "resolved" }], es)).toBe("Abierto, Deployed");
+    expect(metadataValueLabel("order", [{ name: "A", behaviour: "open" }], es)).toBe("A");
+    expect(isTechnicalField("ids", [DEP, ORG])).toBe(true);
+    expect(isTechnicalField("tags", ["vip"])).toBe(false);
+  });
+});
+
+describe("Customer emails in the audit log", () => {
+  it("lists the customer emails turned off by name, on tickets and on mailboxes", () => {
+    const changes = describeChanges({ before: { muted: [] }, after: { muted: ["reply", "satisfaction-survey"] } }, {}, en);
+    expect(changes.map(formatChange)).toEqual(["Customer emails off: — → Replies from the team, Satisfaction survey"]);
+    expect(formatChangeValue("customerNotices", { muted: "all" }, undefined, {}, es)).toBe("Todos");
+    expect(fieldLabel("readFrom", en)).toBe("Read emails from");
+    expect(fieldLabel("pausedAt", es)).toBe("Pausado el");
+  });
+
+  it("names where they were set, never the raw object", () => {
+    expect(formatChangeValue("setBy", { by: "mailbox", label: "abuse@example.com", at: "x" }, undefined, {}, en)).toBe("Mailbox abuse@example.com");
+    expect(formatChangeValue("setBy", { by: "rule", label: "Robots", at: "x" }, undefined, {}, es)).toBe("Regla «Robots»");
+    expect(formatChangeValue("setBy", { by: "agent", label: "Ana", at: "x" }, undefined, {}, en)).toBe("Ana");
+    expect(formatChangeValue("setBy", null, undefined, {}, en)).toBe("—");
+    expect(metadataValueLabel("setBy", { by: "import", at: "x" }, en)).toBe("Import");
+    expect(metadataValueLabel("notice", "reply", en)).toBe("Replies from the team");
+  });
+
+  it("says a send was skipped because the ticket turned that customer email off, apart from a person opted out", () => {
+    const line = emailSummary({ to: ["c@x.test"], reason: "customer-notice-muted", notice: "reply" }, true, en);
+    expect(line).toContain("Not sent: this customer email is turned off on the ticket (Replies from the team)");
+    expect(emailSummary({ to: ["c@x.test"], reason: "recipient-opted-out" }, true, en)).toContain("this person does not receive emails");
+  });
+
+  it("has every new audit text in both languages", () => {
+    for (const key of [
+      "auditLog.action.ticket-customer-notices-changed",
+      "auditLog.reason.customer-notice-muted",
+      "auditLog.feed.customerNoticesChanged",
+      "auditLog.field.muted",
+      "auditLog.field.customerNotices",
+      "auditLog.field.setBy",
+      "auditLog.field.notice",
+      "auditLog.field.readFrom",
+      "auditLog.field.pausedAt",
+    ]) {
+      expect(en(key)).not.toBe(key);
+      expect(es(key)).not.toBe(en(key));
+    }
+  });
+
+  it("no longer calls the outbound for tickets without a mailbox the default sender", () => {
+    expect(en("auditLog.action.email-sender-configured")).not.toMatch(/default sender/i);
+    expect(es("auditLog.entity.email-sender")).not.toMatch(/remitente predeterminado/i);
+  });
+});
+
+describe("a copy in Sent that could not be saved", () => {
+  const metadata = { to: "ana@client.test", subject: "Re: Printer", reason: "sent-copy-failed", error: "NO [TRYCREATE] Mailbox does not exist" };
+
+  it("is an email entry that says why, apart from a plain send", () => {
+    expect(isEmailAction("email-sent-copy-failed")).toBe(true);
+    expect(isEmailProblem("email-sent-copy-failed")).toBe(true);
+    expect(isEmailProblem("email-send-failed")).toBe(true);
+    expect(isEmailProblem("email-sent")).toBe(false);
+  });
+
+  it("names the IMAP server when the copy could not reach it", () => {
+    expect(emailSummary({ ...metadata, error: "connect ECONNREFUSED 10.0.0.5:993" }, true, en)).toContain("Cannot reach the IMAP server");
+  });
+
+  it("reads who it was for, what it was about, that it was sent and the server's words", () => {
+    expect(emailSummary(metadata, true, en)).toBe("To: ana@client.test · Re: Printer · Sent, but the copy could not be saved in the Sent folder: NO [TRYCREATE] Mailbox does not exist");
+    expect(emailSummary(metadata, true, es)).toBe("Para: ana@client.test · Re: Printer · Enviado, pero no se pudo guardar la copia en Enviados: NO [TRYCREATE] Mailbox does not exist");
+  });
+});
+
+describe("emailTemplateSummary", () => {
+  it("names the email, the address and the languages a save changed", () => {
+    const metadata = { kind: "received", address: "abuse@acme.com", changes: [{ lang: "en" }, { lang: "es" }] };
+    expect(emailTemplateSummary("email-template-updated", metadata, es)).toBe("Confirmación de recibido — abuse@acme.com — EN, ES");
+  });
+
+  it("leaves out the address of a workspace-wide template", () => {
+    expect(emailTemplateSummary("email-template-reset", { kind: "reply", address: null, changes: [{ lang: "en" }] }, en)).toBe("Team reply — EN");
+  });
+
+  it("says whether an address's own texts were turned on or off", () => {
+    expect(emailTemplateSummary("mailbox-own-templates-changed", { address: "abuse@acme.com", enabled: false }, en)).toBe("abuse@acme.com — Turned off");
+    expect(emailTemplateSummary("mailbox-own-templates-changed", { address: "abuse@acme.com", enabled: true }, es)).toBe("abuse@acme.com — Activados");
+  });
+
+  it("names the test email and who it went to", () => {
+    expect(emailTemplateSummary("email-template-test-sent", { kind: "satisfaction-survey", lang: "es", to: "me@acme.com", sent: true }, en))
+      .toBe("Satisfaction survey — ES — To: me@acme.com");
+  });
+
+  it("leaves other actions to the general summary", () => {
+    expect(emailTemplateSummary("ticket-created", { kind: "received" }, en)).toBeNull();
+  });
+});
+
+describe("email footer changes", () => {
+  it("reads the opening hours per language instead of the stored object", () => {
+    const metadata = {
+      before: { phone: null, website: null, hours: {} },
+      after: { phone: "+44 20 7946 0958", website: null, hours: { en: "Monday to Friday, 9:00 to 18:00", es: " " } },
+    };
+    expect(describeChanges(metadata, {}, es).map(formatChange)).toEqual([
+      "Teléfono: — → +44 20 7946 0958",
+      "Horario: — → EN: Monday to Friday, 9:00 to 18:00",
+    ]);
+  });
+});
+
+describe("ticketReferencesConvertedSummary", () => {
+  it("says how many tickets were converted and to which format", () => {
+    const metadata = { converted: 10, style: "sequential", prefix: "TK" };
+    expect(ticketReferencesConvertedSummary("workspace-ticket-references-converted", metadata, en)).toBe("10 tickets → Sequential · TK");
+    expect(ticketReferencesConvertedSummary("workspace-ticket-references-converted", { ...metadata, style: "random" }, es)).toBe("10 tickets → Aleatoria · TK");
+  });
+
+  it("leaves other entries, or one without a count, to the general summary", () => {
+    expect(ticketReferencesConvertedSummary("workspace-ticket-reference-updated", { converted: 3 }, en)).toBeNull();
+    expect(ticketReferencesConvertedSummary("workspace-ticket-references-converted", {}, en)).toBeNull();
   });
 });

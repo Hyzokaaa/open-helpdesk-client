@@ -18,3 +18,47 @@ describe("describeTicketActivity, followers", () => {
     expect(added({ target: "Leo Test (leo@acme.test)", role: "follower", reason: "transfer-request" })).toBe("addedParticipant Leo Test asFollower byTransferRequest");
   });
 });
+
+describe("describeTicketActivity, statuses", () => {
+  const tEnum = (_: string, value: string) => value.toUpperCase();
+  const names: Record<string, string> = { deploy: "Awaiting deployment" };
+  const changed = { action: "ticket-status-changed", metadata: { before: { status: "in-progress" }, after: { status: "in-progress" }, beforeStatusId: "progress", afterStatusId: "deploy" } };
+
+  it("names the workspace statuses the entry kept, and the rest by behaviour", () => {
+    expect(describeTicketActivity(changed, t, tEnum, (id) => names[id])).toBe("statusChanged IN-PROGRESS → Awaiting deployment");
+  });
+
+  it("reads an entry from before the workspace statuses by behaviour", () => {
+    const old = { action: "ticket-status-changed", metadata: { before: { status: "open" }, after: { status: "pending" } } };
+    expect(describeTicketActivity(old, t, tEnum, (id) => names[id])).toBe("statusChanged OPEN → PENDING");
+  });
+
+  it("names a status deleted since by the name the entry kept, and says the settings moved it", () => {
+    const moved = { action: "ticket-status-changed", metadata: {
+      before: { status: "in-progress" }, after: { status: "in-progress" },
+      beforeStatusId: "gone", afterStatusId: "deploy", beforeStatusName: "Testing", afterStatusName: "Old name", reason: "status-deleted",
+    } };
+    expect(describeTicketActivity(moved, t, tEnum, (id) => names[id])).toBe("statusChanged Testing → Awaiting deployment · status-deleted");
+  });
+
+  it("says when a customer's reply moved it, and leaves out reasons it does not know", () => {
+    const reply = { action: "ticket-status-changed", metadata: { before: { status: "waiting" }, after: { status: "in-progress" }, reason: "customer-reply" } };
+    expect(describeTicketActivity(reply, t, tEnum)).toBe("statusChanged WAITING → IN-PROGRESS · customer-reply");
+    const strict = (key: string) => (key.startsWith("auditLog.feed.statusReason.") ? key : t(key));
+    expect(describeTicketActivity({ ...reply, metadata: { ...reply.metadata, reason: "unknown" } }, strict, tEnum)).toBe("statusChanged WAITING → IN-PROGRESS");
+  });
+});
+
+describe("describeTicketActivity, customer emails", () => {
+  const changed = (before: unknown, after: unknown) =>
+    describeTicketActivity({ action: "ticket-customer-notices-changed", metadata: { before: { muted: before, setBy: { by: "mailbox", label: "a@x.test" } }, after: { muted: after, setBy: { by: "agent", label: "Ana" } } } }, t);
+
+  it("says which customer emails were off before and after, not who set them", () => {
+    expect(changed(["reply"], ["reply", "reopened"])).toBe("customerNoticesChanged: reply → reply, reopened");
+    expect(changed("all", [])).toBe("customerNoticesChanged: allCustomerEmails → —");
+  });
+
+  it("falls back to the plain sentence without before and after", () => {
+    expect(describeTicketActivity({ action: "ticket-customer-notices-changed", metadata: {} }, t)).toBe("customerNoticesChanged");
+  });
+});

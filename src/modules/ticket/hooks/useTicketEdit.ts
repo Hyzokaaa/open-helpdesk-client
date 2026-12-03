@@ -1,3 +1,4 @@
+import useTranslation from "@modules/app/i18n/useTranslation";
 import { useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import {
@@ -12,6 +13,8 @@ import { isSameRichText } from "../domain/normalize-rich-text";
 import type { Tag } from "@modules/tag/services/tag.service";
 import type { Department } from "@modules/department/services/department.service";
 import type { Organization } from "@modules/organization/services/organization.service";
+import type { TicketStatusDto } from "@modules/ticket-status/services/ticket-status.service";
+import { statusOf, ticketStatusLabel } from "@modules/ticket-status/domain/ticket-statuses";
 import type { CustomFieldDefinition } from "@modules/custom-field/domain/custom-field-types";
 
 export interface Draft {
@@ -20,7 +23,10 @@ export interface Draft {
   priority: string;
   categoryId: string | null;
   projectId: string | null;
+  /** The behaviour of the status chosen. */
   status: string;
+  /** The workspace status chosen. */
+  statusId: string;
   assigneeId: string | null;
   tagIds: string[];
   departmentId: string | null;
@@ -50,6 +56,8 @@ interface UseTicketEditOptions {
   t: (key: any) => string;
   tEnum: (prefix: string, value: string) => string;
   initialMode?: "view" | "edit";
+  /** The workspace's statuses: what the status chosen does, and its name in the summary of changes. */
+  statusesById: Map<string, TicketStatusDto>;
 }
 
 export default function useTicketEdit(options: UseTicketEditOptions) {
@@ -58,8 +66,9 @@ export default function useTicketEdit(options: UseTicketEditOptions) {
     wsCategories, wsProjects, workspaceTags, departments, organizations, customFieldDefs,
     getMemberName, fetchTicket, getDescriptionHtml,
     onDirtyChange, onClose, navigate, handlePlanLimitError,
-    t, tEnum, initialMode = "view",
+    t, tEnum, initialMode = "view", statusesById,
   } = options;
+  const { lang } = useTranslation();
 
   const [mode, setMode] = useState<"view" | "edit">(initialMode);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -68,13 +77,15 @@ export default function useTicketEdit(options: UseTicketEditOptions) {
   const [showChangesModal, setShowChangesModal] = useState(false);
   const [showDiscardModal, setShowDiscardModal] = useState(false);
   const [showCloseReasonModal, setShowCloseReasonModal] = useState(false);
+  /** The discarded status chosen, while its reason is asked. */
+  const [discardStatusId, setDiscardStatusId] = useState<string | null>(null);
 
   const isEditing = mode === "edit";
 
   const enterEdit = () => {
     if (!ticket) return;
     if (workspaceSlug && ticket.projectId) {
-      listCategories(workspaceSlug, ticket.projectId).then((cats) => {
+      listCategories(workspaceSlug, ticket.projectId, { lang }).then((cats) => {
         const inProject = cats.filter((c) => c.inProject);
         setEditCategories(inProject.length > 0 ? inProject : wsCategories);
       });
@@ -88,6 +99,7 @@ export default function useTicketEdit(options: UseTicketEditOptions) {
       categoryId: ticket.categoryId,
       projectId: ticket.projectId,
       status: ticket.status,
+      statusId: ticket.statusId,
       assigneeId: ticket.assigneeId,
       tagIds: [...ticket.tagIds],
       departmentId: ticket.departmentId,
@@ -113,6 +125,7 @@ export default function useTicketEdit(options: UseTicketEditOptions) {
       getMemberName,
       t: t as (key: string) => string,
       tEnum,
+      statusLabel: (s) => statusLabelOf(s),
     });
   };
 
@@ -175,8 +188,8 @@ export default function useTicketEdit(options: UseTicketEditOptions) {
         await updateTicket(workspaceSlug, ticketId, updates);
       }
 
-      if (draft.status !== ticket.status) {
-        await changeTicketStatus(workspaceSlug, ticketId, draft.status, draft.discardReason);
+      if (draft.statusId !== ticket.statusId) {
+        await changeTicketStatus(workspaceSlug, ticketId, { statusId: draft.statusId }, draft.discardReason);
       }
 
       if (draft.assigneeId !== ticket.assigneeId) {
@@ -195,12 +208,26 @@ export default function useTicketEdit(options: UseTicketEditOptions) {
     }
   };
 
-  const handleDraftStatusChange = (status: string) => {
-    if (status === "discarded") {
+  const statusLabelOf = (s: { status: string; statusId?: string }) =>
+    ticketStatusLabel(statusOf(s, statusesById), t as (key: string) => string, lang);
+
+  /** A discarded status asks why first; the draft takes it with the reason. */
+  const handleDraftStatusChange = (statusId: string) => {
+    const status = statusesById.get(statusId);
+    if (!status) return;
+    if (status.behaviour === "discarded") {
+      setDiscardStatusId(statusId);
       setShowCloseReasonModal(true);
       return;
     }
-    setDraft((d) => d ? { ...d, status, discardReason: undefined } : d);
+    setDraft((d) => d ? { ...d, status: status.behaviour, statusId, discardReason: undefined } : d);
+  };
+
+  const confirmDiscardReason = (reason: string) => {
+    setShowCloseReasonModal(false);
+    const statusId = discardStatusId;
+    setDiscardStatusId(null);
+    if (statusId) setDraft((d) => d ? { ...d, status: "discarded", statusId, discardReason: reason } : d);
   };
 
   const closeDiscardModal = () => setShowDiscardModal(false);
@@ -213,7 +240,7 @@ export default function useTicketEdit(options: UseTicketEditOptions) {
     isEditing,
     showChangesModal, setShowChangesModal,
     showDiscardModal, closeDiscardModal,
-    showCloseReasonModal, setShowCloseReasonModal,
+    showCloseReasonModal, setShowCloseReasonModal, confirmDiscardReason,
     enterEdit,
     cancelEdit,
     confirmDiscard,

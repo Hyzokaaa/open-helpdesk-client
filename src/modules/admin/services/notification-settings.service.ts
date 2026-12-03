@@ -4,6 +4,7 @@ export interface SystemNotificationSettings {
   upgradeEnabled: boolean;
   upgradeEmail: boolean;
   upgradeInApp: boolean;
+  upgradeMatrix: boolean;
 }
 
 export async function getNotificationSettings(): Promise<SystemNotificationSettings> {

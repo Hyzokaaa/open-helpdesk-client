@@ -1,6 +1,7 @@
 import type { InvitationEmailFailure } from "../domain/invitation-email";
 import { http } from "@modules/app/modules/http/domain/http";
 import { trackEvent } from "@modules/analytics/domain/analytics";
+import { setSiteLanguage } from "@modules/app/i18n/translations";
 
 export interface InvitationItem {
   id: string;
@@ -21,6 +22,8 @@ export interface InvitationDetail {
   status: string;
   expiresAt: string;
   accountExists: boolean;
+  /** The language the invitation page starts in, when the workspace picked one; missing on older servers */
+  defaultLanguage?: string | null;
 }
 
 export interface BatchInvitationResult {
@@ -97,6 +100,8 @@ export async function getInvitationByToken(
   const res = await http.get<InvitationDetail>(
     `/invitations/by-token/${token}`,
   );
+  // The page, and the account made from it, speak the workspace's language
+  if (res.data) setSiteLanguage(res.data.defaultLanguage);
   return res.data;
 }
 

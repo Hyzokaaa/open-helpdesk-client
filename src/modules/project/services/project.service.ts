@@ -1,3 +1,4 @@
+import { nameIn } from "@modules/app/i18n/localized-name";
 import { http } from "@modules/app/modules/http/domain/http";
 
 export interface Project {
@@ -16,10 +17,24 @@ export interface ProjectDetail {
 
 export interface TicketCategoryDto {
   id: string;
+  /** As written; once `localizeCategories` ran, the name in the reader's language. */
   name: string;
+  nameLanguage?: string | null;
+  /** What it is called in other languages: the built-in ones until renamed; none for one an admin wrote. */
+  translations?: Record<string, string>;
+  /** The name as written, kept by `localizeCategories` for whoever edits it. */
+  writtenName?: string;
   slug: string;
   color: string;
   inProject?: boolean | null;
+}
+
+/**
+ * The categories as a reader sees them: each name in their language when it has one there. The
+ * name as written stays in `writtenName`.
+ */
+export function localizeCategories(categories: TicketCategoryDto[], lang: string): TicketCategoryDto[] {
+  return categories.map((c) => ({ ...c, writtenName: c.writtenName ?? c.name, name: nameIn({ name: c.writtenName ?? c.name, translations: c.translations }, lang) }));
 }
 
 export async function listProjects(slug: string, options?: { silent?: boolean }): Promise<Project[]> {
@@ -60,10 +75,11 @@ export async function listProjectCategories(slug: string, projectId: string): Pr
 }
 
 // Workspace-level categories
-export async function listCategories(slug: string, projectId?: string, options?: { silent?: boolean }): Promise<TicketCategoryDto[]> {
+/** With `lang`, each name comes in that language when it has one there (see `localizeCategories`). */
+export async function listCategories(slug: string, projectId?: string, options?: { silent?: boolean; lang?: string }): Promise<TicketCategoryDto[]> {
   const params = projectId ? `?projectId=${projectId}` : "";
   const res = await http.get<TicketCategoryDto[]>(`/workspaces/${slug}/categories${params}`, options?.silent ? { headers: { 'X-Silent-Errors': 'true' } } : undefined);
-  return res.data;
+  return options?.lang ? localizeCategories(res.data, options.lang) : res.data;
 }
 
 export async function createCategory(slug: string, data: { name: string; slug: string; color?: string }): Promise<TicketCategoryDto> {

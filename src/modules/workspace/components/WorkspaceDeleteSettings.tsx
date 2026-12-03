@@ -37,7 +37,7 @@ export default function WorkspaceDeleteSettings({ slug, workspaceName, exportHre
   };
 
   return (
-    <div className="space-y-4">
+    <div data-setting="delete-workspace" className="space-y-4">
       {confirming && (
         <DeleteWorkspaceModal
           workspaceName={workspaceName}

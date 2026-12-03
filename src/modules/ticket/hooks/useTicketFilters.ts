@@ -3,8 +3,8 @@ import { TicketFilters } from "../services/ticket.service";
 import { LOCAL_STORAGE_KEY } from "@modules/app/domain/core/local-storage";
 import { readPageSize, savePageSize } from "@modules/app/domain/core/pagination";
 import {
-  EMPTY_SELECTION, KnownIds, TicketListSelection, pruneSelection, readSelection, saveSelection,
-  selectionFilterCount, statusesParam, toggleAllStatuses, toggleStatus, toggleValue,
+  EMPTY_SELECTION, KnownIds, StatusOption, TicketListSelection, pruneSelection, readSelection, saveSelection,
+  selectionFilterCount, statusParams, toggleAllStatuses, toggleStatus, toggleValue,
 } from "../domain/ticket-list-selection";
 
 /** The filters of the popover that hold a list of ids or values (all but the statuses). */
@@ -16,10 +16,10 @@ export interface UseTicketFiltersReturn {
   setFilters: React.Dispatch<React.SetStateAction<TicketFilters>>;
   /** The popover's filters, remembered per workspace in this browser. */
   selection: TicketListSelection;
-  toggleStatus: (status: string) => void;
+  toggleStatus: (statusId: string) => void;
   toggleAllStatuses: () => void;
   toggleIn: (field: SelectionListField, value: string) => void;
-  clearField: (field: SelectionListField | "statuses" | "reopened") => void;
+  clearField: (field: SelectionListField | "statusIds" | "reopened") => void;
   toggleReopened: () => void;
   /** Drops the remembered ids that no longer exist, once the workspace's lists have loaded. */
   pruneUnknown: (known: KnownIds) => void;
@@ -43,7 +43,13 @@ export interface UseTicketFiltersReturn {
  * The ticket list's filters, sort and page. Any change of project or filter goes back to the
  * first page, in the same update, so a narrower filter never lands on a page past its end.
  */
-export default function useTicketFilters(workspaceSlug: string | undefined, isReporter: boolean, initialPage = 1): UseTicketFiltersReturn {
+export default function useTicketFilters(
+  workspaceSlug: string | undefined,
+  isReporter: boolean,
+  initialPage = 1,
+  /** The workspace statuses the filter lists (see filterableStatuses); empty until loaded. */
+  statusOptions: StatusOption[] = [],
+): UseTicketFiltersReturn {
   const [viewMode, setViewMode] = useState<"left" | "right">("left");
   const [filters, setFilters] = useState<TicketFilters>(() => ({
     page: initialPage,
@@ -98,7 +104,7 @@ export default function useTicketFilters(workspaceSlug: string | undefined, isRe
   const selectionParams = useCallback((withStatuses: boolean): Partial<TicketFilters> => {
     const list = (values: string[]) => (values.length ? values : undefined);
     return {
-      statuses: withStatuses ? statusesParam(selection, isReporter) : undefined,
+      ...(withStatuses ? statusParams(selection, statusOptions, isReporter) : {}),
       priorities: list(selection.priorities),
       departmentIds: list(selection.departmentIds),
       organizationIds: list(selection.organizationIds),
@@ -106,16 +112,16 @@ export default function useTicketFilters(workspaceSlug: string | undefined, isRe
       tagIds: list(selection.tagIds),
       reopened: selection.reopened || undefined,
     };
-  }, [selection, isReporter]);
+  }, [selection, isReporter, statusOptions]);
 
   return {
     filters,
     setFilters,
     selection,
-    toggleStatus: (status) => update((s) => ({ ...s, statuses: toggleStatus(s, status, isReporter) })),
-    toggleAllStatuses: () => update((s) => ({ ...s, statuses: toggleAllStatuses(s, isReporter) })),
+    toggleStatus: (statusId) => update((s) => ({ ...s, statusIds: toggleStatus(s, statusId, statusOptions, isReporter) })),
+    toggleAllStatuses: () => update((s) => ({ ...s, statusIds: toggleAllStatuses(s, statusOptions, isReporter) })),
     toggleIn: (field, value) => update((s) => ({ ...s, [field]: toggleValue(s[field], value) })),
-    clearField: (field) => update((s) => ({ ...s, [field]: field === "statuses" ? null : field === "reopened" ? false : [] })),
+    clearField: (field) => update((s) => ({ ...s, [field]: field === "statusIds" ? null : field === "reopened" ? false : [] })),
     toggleReopened: () => update((s) => ({ ...s, reopened: !s.reopened })),
     pruneUnknown: useCallback((known: KnownIds) => update((s) => pruneSelection(s, known), true), [update]),
     selectionParams,

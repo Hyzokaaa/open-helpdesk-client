@@ -1,8 +1,9 @@
 import { ReactNode, useCallback, useContext, useEffect, useState } from "react";
-import { Link, useParams, useNavigate } from "react-router";
+import { Link, useParams, useNavigate, useSearchParams } from "react-router";
 import { toast } from "react-toastify";
 import WorkspaceAuditRetentionSettings from "@modules/audit-log/components/WorkspaceAuditRetentionSettings";
 import TicketReferenceSettings from "../components/TicketReferenceSettings";
+import TicketStatusSettings from "@modules/ticket-status/components/TicketStatusSettings";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import useUser from "@modules/user/hooks/useUser";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
@@ -16,9 +17,9 @@ import {
 } from "../services/workspace.service";
 import { PaletteContext } from "../context/PaletteProvider";
 import PalettePicker from "../components/PalettePicker";
-import MailboxSettings from "../components/MailboxSettings";
+import EmailAddressesSettings from "../components/email-addresses/EmailAddressesSettings";
+import EmailTemplatesSettings from "../components/email-templates/EmailTemplatesSettings";
 import WorkspaceEmailLanguageSettings from "../components/WorkspaceEmailLanguageSettings";
-import EmailSenderSettings from "../components/EmailSenderSettings";
 import SlaSettings from "../components/SlaSettings";
 import ApiKeySettings from "../components/ApiKeySettings";
 import WebhookSettings from "../components/WebhookSettings";
@@ -27,6 +28,14 @@ import CustomDomainSettings from "../components/CustomDomainSettings";
 import PortalAccessSettings, { PortalStateBadge } from "../components/PortalAccessSettings";
 import useConfig from "@modules/app/hooks/useConfig";
 import BrandingSettings from "../components/BrandingSettings";
+import AvatarStylePicker from "@modules/user/components/AvatarStylePicker";
+import TicketOpenModePicker from "@modules/ticket/components/TicketOpenModePicker";
+import ClosedTicketSettings from "../components/ClosedTicketSettings";
+import { TicketOpenModeContext } from "@modules/ticket/context/ticket-open-mode-context";
+import { isTicketOpenMode, type TicketOpenMode } from "@modules/ticket/domain/ticket-open-mode";
+import { AvatarStyleContext } from "@modules/user/context/avatar-style-context";
+import { isAvatarStyle, type AvatarStyle } from "@modules/user/domain/avatar-style";
+import { setWorkspaceAvatarStyle, setWorkspaceTicketOpenMode } from "../services/workspace.service";
 import WorkspaceAnalyticsSettings from "../components/WorkspaceAnalyticsSettings";
 import WorkspaceGeneralSettings from "../components/WorkspaceGeneralSettings";
 import WorkspaceDataMigrationSettings from "../components/WorkspaceDataMigrationSettings";
@@ -39,7 +48,7 @@ import useExtensions from "@modules/app/extensions/useExtensions";
 import useMediaQuery from "@modules/app/hooks/useMediaQuery";
 import { useLeaveGuard } from "@modules/app/hooks/useUnsavedChanges";
 import { P } from "../domain/permissions";
-import { SettingsGroupId, SettingsSectionId, visibleSettingsSections } from "../domain/settings-sections";
+import { SETTINGS_SECTIONS, SettingsGroupId, SettingsSectionId, movedSettingsSection, visibleSettingsSections } from "../domain/settings-sections";
 
 interface Props {
   /** Inside the admin panel: the workspace to show, and no URL of its own. */
@@ -47,36 +56,22 @@ interface Props {
   onClose?: () => void;
 }
 
-const SECTION_TITLES: Record<SettingsSectionId, string> = {
-  general: "workspaceSettings.general",
-  mailboxes: "mailbox.title",
-  "email-sender": "emailSender.title",
-  "email-language": "workspaceEmailLanguage.title",
-  "ticket-references": "ticketReference.title",
-  sla: "workspaceSettings.sla",
-  portal: "portalAccess.title",
-  branding: "settingsNav.branding",
-  "custom-domain": "customDomain.title",
-  "api-keys": "apiKeys.title",
-  webhooks: "webhooks.title",
-  matrix: "matrix.title",
-  analytics: "workspaceAnalytics.title",
-  "audit-retention": "auditRetention.title",
-  "data-migration": "workspaceSettings.dataMigration",
-  delete: "settingsNav.delete",
-};
-
 export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Props = {}) {
   const params = useParams();
   const embedded = !!workspaceSlugProp;
   const workspaceSlug = workspaceSlugProp || params.workspaceSlug;
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const confirmLeave = useLeaveGuard();
   const { user } = useUser();
-  const { appUrl } = useConfig();
+  const { appUrl, avatarStyle: installationAvatarStyle, ticketOpenMode: installationTicketOpenMode } = useConfig();
   const { t } = useTranslation();
   const { can } = usePermissions(workspaceSlug);
   const { setPalette } = useContext(PaletteContext);
+  const { setWorkspaceStyle } = useContext(AvatarStyleContext);
+  const [savingAvatarStyle, setSavingAvatarStyle] = useState(false);
+  const { setWorkspaceMode } = useContext(TicketOpenModeContext);
+  const [savingTicketOpenMode, setSavingTicketOpenMode] = useState(false);
   const { handlePlanLimitError, isFeatureLocked } = useExtensions();
   // The admin panel is narrow: there the list and the section take turns, as on a phone
   const wide = useMediaQuery("(min-width: 768px)") && !embedded;
@@ -100,14 +95,19 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
   }, [workspaceSlug]);
 
   const base = `/dashboard/workspaces/${workspaceSlug}/settings`;
-  const requested = embedded ? embeddedSection : params.section;
+  // An old link (bookmark, email, another page) to a section that moved: its new address
+  const moved = embedded ? null : movedSettingsSection(params.section);
+  useEffect(() => {
+    if (moved) navigate(`${base}/${moved.to}`, { replace: true });
+  }, [moved?.to, base]);
+  const requested = embedded ? embeddedSection : moved?.to ?? params.section;
   const access = {
     isSystemAdmin: user?.isSystemAdmin ?? false,
     isOwner: workspace?.isOwner ?? false,
     canManageSettings: can(P.WORKSPACE_SETTINGS_MANAGE),
     canManageAnalytics: can(P.WORKSPACE_ANALYTICS_MANAGE),
   };
-  const sectionTitle = useCallback((id: SettingsSectionId) => t(SECTION_TITLES[id] as any), [t]);
+  const sectionTitle = useCallback((id: SettingsSectionId) => t(SETTINGS_SECTIONS.find((s) => s.id === id)!.title), [t]);
 
   if (loading) return <div className="flex justify-center py-12"><Spinner width={24} /></div>;
   if (!workspace) return null;
@@ -131,6 +131,51 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
       } else if (!err?.handled) {
         toast.error(t("workspaceSettings.updateError"));
       }
+    }
+  };
+
+  /** Where the workspace's tickets open: saved on the click, like the avatars. */
+  const handleTicketOpenModeChange = async (mode: TicketOpenMode | null) => {
+    if (!workspace) return;
+    const previous = isTicketOpenMode(workspace.ticketOpenMode) ? workspace.ticketOpenMode : null;
+    if (mode === previous) return;
+    setWorkspace({ ...workspace, ticketOpenMode: mode });
+    setWorkspaceMode(mode);
+    setSavingTicketOpenMode(true);
+    try {
+      const saved = await setWorkspaceTicketOpenMode(workspace.slug, mode);
+      const next = isTicketOpenMode(saved) ? saved : null;
+      setWorkspace({ ...workspace, ticketOpenMode: next });
+      setWorkspaceMode(next);
+      toast.success(t("ticketOpenMode.saved"));
+    } catch (err: any) {
+      setWorkspace({ ...workspace, ticketOpenMode: previous });
+      setWorkspaceMode(previous);
+      if (!err?.handled) toast.error(t("ticketOpenMode.saveError"));
+    } finally {
+      setSavingTicketOpenMode(false);
+    }
+  };
+
+  /** Saved on the click, like the palette; the whole app redraws without reloading. */
+  const handleAvatarStyleChange = async (style: AvatarStyle | null) => {
+    // Shown at once; put back if the server refuses it
+    const previous = isAvatarStyle(workspace.avatarStyle) ? workspace.avatarStyle : null;
+    setWorkspace({ ...workspace, avatarStyle: style });
+    setWorkspaceStyle(style);
+    setSavingAvatarStyle(true);
+    try {
+      const saved = await setWorkspaceAvatarStyle(workspace.slug, style);
+      const next = isAvatarStyle(saved) ? saved : null;
+      setWorkspace({ ...workspace, avatarStyle: next });
+      setWorkspaceStyle(next);
+      toast.success(t("avatarStyle.saved"));
+    } catch (err: any) {
+      setWorkspace({ ...workspace, avatarStyle: previous });
+      setWorkspaceStyle(previous);
+      if (!err?.handled) toast.error(t("avatarStyle.saveError"));
+    } finally {
+      setSavingAvatarStyle(false);
     }
   };
 
@@ -180,6 +225,7 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
     switch (id) {
       case "general":
         return (
+          <div className="space-y-8">
           <WorkspaceGeneralSettings
             key={importRound}
             workspace={workspace}
@@ -190,11 +236,22 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
               ? <Link to={membersPath} onClick={(e) => followLink(e, membersPath)} className="text-primary hover:underline">{t("settingsNav.manageMembers")} →</Link>
               : null}
           />
+          {/* Its language: who manages the settings changes it */}
+          {access.canManageSettings && (
+            <div className="border-t border-border-card pt-6">
+              <WorkspaceEmailLanguageSettings slug={slug} initial={workspace.defaultLanguage ?? null} initialChosen={workspace.defaultLanguageChosen ?? false} />
+            </div>
+          )}
+          </div>
         );
-      case "mailboxes":
+      case "email":
         return (
           <div className="space-y-4">
-            <MailboxSettings slug={slug} />
+            <EmailAddressesSettings
+              slug={slug}
+              initialSheet={searchParams.get("sheet") === "default-sender" ? "default-sender" : undefined}
+              onInitialSheetClosed={() => setSearchParams((params) => { params.delete("sheet"); return params; }, { replace: true })}
+            />
             {!embedded && (
               <p className="text-xs text-muted border-t border-border-card pt-3">
                 {t("settingsNav.emailRulesHint")}{" "}
@@ -203,12 +260,34 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
             )}
           </div>
         );
-      case "email-sender":
-        return <EmailSenderSettings slug={slug} />;
-      case "email-language":
-        return <WorkspaceEmailLanguageSettings slug={slug} initial={workspace.defaultLanguage ?? null} />;
+      case "email-templates":
+        return <EmailTemplatesSettings slug={slug} />;
+      case "ticket-view":
+        return (
+          <div data-setting="ticket-open-mode">
+            <h3 className="text-sm font-body-semibold text-heading mb-1">{t("ticketOpenMode.title")}</h3>
+            <p className="text-exs text-muted mb-3">{t("ticketOpenMode.workspaceHint")}</p>
+            <TicketOpenModePicker
+              value={isTicketOpenMode(workspace.ticketOpenMode) ? workspace.ticketOpenMode : null}
+              inherited={{ mode: installationTicketOpenMode, label: t("ticketOpenMode.installation").replace("{mode}", t(`ticketOpenMode.${installationTicketOpenMode}`)) }}
+              disabled={savingTicketOpenMode}
+              onChange={handleTicketOpenModeChange}
+            />
+          </div>
+        );
       case "ticket-references":
         return <TicketReferenceSettings slug={slug} workspaceName={workspace.name} />;
+      case "ticket-statuses":
+        return <TicketStatusSettings slug={slug} />;
+      case "closed-tickets":
+        return (
+          <ClosedTicketSettings
+            key={importRound}
+            slug={slug}
+            initialDays={workspace.reopenWindowDays ?? 14}
+            onSaved={(days) => setWorkspace({ ...workspace, reopenWindowDays: days })}
+          />
+        );
       case "sla":
         return <SlaSettings key={importRound} slug={slug} />;
       case "portal":
@@ -223,9 +302,19 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
       case "branding":
         return (
           <div className="space-y-6">
-            <div>
+            <div data-setting="palette">
               <h3 className="text-sm font-body-semibold text-heading mb-2">{t("workspaceSettings.palette")}</h3>
               <PalettePicker value={workspace.palette} onChange={handlePaletteChange} customLocked={customPaletteLocked} />
+            </div>
+            <div data-setting="avatars" className="border-t border-border-card pt-5">
+              <h3 className="text-sm font-body-semibold text-heading mb-1">{t("avatarStyle.title")}</h3>
+              <p className="text-exs text-muted mb-3">{t("avatarStyle.workspaceHint")}</p>
+              <AvatarStylePicker
+                value={isAvatarStyle(workspace.avatarStyle) ? workspace.avatarStyle : null}
+                installationStyle={installationAvatarStyle}
+                disabled={savingAvatarStyle}
+                onChange={handleAvatarStyleChange}
+              />
             </div>
             <div className="border-t border-border-card pt-5">
               <h3 className="text-sm font-body-semibold text-heading mb-2">{t("branding.title")}</h3>
@@ -288,7 +377,7 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
     }
   };
 
-  const groups: MenuGroup[] = (["workspace", "email", "tickets", "portal", "integrations", "data", "danger"] as SettingsGroupId[]).map((id) => ({
+  const groups: MenuGroup[] = (["workspace", "channels", "tickets", "portal", "integrations", "data", "danger"] as SettingsGroupId[]).map((id) => ({
     id,
     // General stands on its own at the top: the app sidebar already says this is the workspace
     title: id === "workspace" || id === "danger" ? undefined : t(`settingsNav.group.${id}` as any),

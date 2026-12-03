@@ -18,6 +18,7 @@ import {
   checkMatrixRoom,
   connectMatrixBot,
   disconnectMatrixBot,
+  resolveMatrixServer,
   getMatrixRoomStatus,
   getMatrixSettings,
   pauseMatrixRoom,
@@ -65,7 +66,7 @@ export default function MatrixSettings({ slug, workspaceName }: Props) {
     <div className="space-y-5">
       <p className="text-xs text-muted">{t("matrix.description")}</p>
 
-      <section className="space-y-2">
+      <section data-setting="matrix-bot" className="space-y-2">
         <h3 className="text-sm font-body-semibold text-heading">{t("matrix.bot")}</h3>
         {settings.ownBot ? (
           <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-border-card bg-surface">
@@ -102,6 +103,7 @@ export default function MatrixSettings({ slug, workspaceName }: Props) {
           <MatrixBotForm
             key={settings.ownBot?.userId ?? "new"}
             connect={(body) => connectMatrixBot(slug, body)}
+            resolveServer={(userId) => resolveMatrixServer(slug, userId)}
             current={settings.ownBot && { ...settings.ownBot, label: t("matrix.ownBot") }}
             onConnected={() => { setEditingBot(false); reload(); }}
             onCancel={bot ? () => setEditingBot(false) : undefined}
@@ -210,7 +212,7 @@ function MatrixRoomList({ slug, workspaceName, botUserId, settings, onChange }: 
     : t(found.members === 1 ? "matrix.roomMembersOne" : "matrix.roomMembers").replace("{count}", String(found.members));
 
   return (
-    <section className="border-t border-border-card pt-5">
+    <section data-setting="matrix-rooms" className="border-t border-border-card pt-5">
       <div className="flex items-center justify-between gap-3 mb-3">
         <h3 className="text-sm font-body-semibold text-heading">{t("matrix.rooms")}</h3>
         <Button size="xs" color="light" onClick={() => setEditing("new")} disabled={!botUserId}>{t("matrix.addRoom")}</Button>
@@ -270,7 +272,7 @@ function MatrixRoomList({ slug, workspaceName, botUserId, settings, onChange }: 
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
                     )}
                   </button>
-                  <ActionMenu
+                  <ActionMenu label={t("common.moreActions")}
                     items={[
                       { label: t("common.edit"), onClick: () => setEditing(room) },
                       { label: t("matrix.test"), onClick: () => test(room) },
@@ -292,7 +294,7 @@ function MatrixRoomList({ slug, workspaceName, botUserId, settings, onChange }: 
       )}
 
       {editing && botUserId && (
-        <Sheet onClose={closeSheet}>
+        <Sheet closeLabel={t("common.close")} onClose={closeSheet}>
           <MatrixRoomForm
             slug={slug}
             workspaceName={workspaceName}

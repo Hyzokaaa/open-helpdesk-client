@@ -1,6 +1,8 @@
 import { createContext } from "react";
 import { APP_NAME, APP_SUBTITLE } from "../domain/constants/env";
 import type { AnalyticsConfig } from "@modules/analytics/domain/analytics-config";
+import { DEFAULT_AVATAR_STYLE, type AvatarStyle } from "@modules/user/domain/avatar-style";
+import { DEFAULT_TICKET_OPEN_MODE, type TicketOpenMode } from "@modules/ticket/domain/ticket-open-mode";
 
 export interface DomainWorkspace {
   slug: string;
@@ -15,6 +17,8 @@ export interface DomainWorkspace {
   publicKbEnabled?: boolean;
   /** Whether the installation hands sessions over to this domain (#37); missing on older servers (yes) */
   sessionHandoff?: boolean;
+  /** The language its sign-in page and portal start in, when an admin picked one; missing on older servers */
+  defaultLanguage?: string | null;
 }
 
 export interface ConfigContextProps {
@@ -43,6 +47,14 @@ export interface ConfigContextProps {
   brandSubtitle: string;
   brandLogo: string | null;
   brandIcon: string | null;
+  /** The installation's avatar style (workspaces may pick their own). */
+  avatarStyle: AvatarStyle;
+  /** Takes the installation's style just saved in this tab, without reloading */
+  setInstallationAvatarStyle: (style: AvatarStyle) => void;
+  /** Where tickets open in the installation (workspaces and people may choose otherwise). */
+  ticketOpenMode: TicketOpenMode;
+  /** Takes the installation's choice just saved in this tab, without reloading */
+  setInstallationTicketOpenMode: (mode: TicketOpenMode) => void;
 }
 
 export const ConfigContext = createContext<ConfigContextProps>({
@@ -66,4 +78,8 @@ export const ConfigContext = createContext<ConfigContextProps>({
   brandSubtitle: APP_SUBTITLE,
   brandLogo: null,
   brandIcon: null,
+  avatarStyle: DEFAULT_AVATAR_STYLE,
+  setInstallationAvatarStyle: () => {},
+  ticketOpenMode: DEFAULT_TICKET_OPEN_MODE,
+  setInstallationTicketOpenMode: () => {},
 });

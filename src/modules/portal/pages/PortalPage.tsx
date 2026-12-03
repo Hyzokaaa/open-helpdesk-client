@@ -17,18 +17,12 @@ import {
   PaletteDefinition,
 } from "@modules/workspace/domain/palettes";
 import { needsDarkText } from "@modules/workspace/domain/color-scale";
-import { LOCAL_STORAGE_KEY, LocalStorage } from "@modules/app/domain/core/local-storage";
-import translations from "@modules/app/i18n/translations";
+import { portalText } from "../domain/portal-language";
 import LanguageToggle from "@modules/app/components/LanguageToggle";
 import usePortalSlug, { usePortalBasePath } from "../hooks/usePortalSlug";
 import usePortalAccess from "../hooks/usePortalAccess";
 
-function t(key: string): string {
-  const lang = LocalStorage.get(LOCAL_STORAGE_KEY.LANGUAGE) || navigator.language?.slice(0, 2) || "en";
-  const entry = (translations as Record<string, Record<string, string>>)[key];
-  if (!entry) return key;
-  return entry[lang] || entry["en"] || key;
-}
+const t = portalText;
 
 function applyPortalPalette(def: PaletteDefinition) {
   const root = document.documentElement;

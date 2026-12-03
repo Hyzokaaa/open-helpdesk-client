@@ -9,15 +9,21 @@ import {
   getPreferences,
   markAsRead,
   markAllAsRead,
+  markAsUnread,
+  NOTIFICATIONS_READ_CHANGED,
 } from "../services/notification.service";
+import NotificationReadToggle from "./NotificationReadToggle";
 import useTranslation from "@modules/app/i18n/useTranslation";
-import useFormatDate from "@modules/app/hooks/useFormatDate";
+import useNotificationDays from "../hooks/useNotificationDays";
+import useNotificationScope from "../hooks/useNotificationScope";
 import NotificationIcon from "./NotificationIcon";
 
 export default function NotificationBell() {
   const navigate = useNavigate();
   const { t, lang } = useTranslation();
-  const formatDate = useFormatDate();
+  const days = useNotificationDays();
+  // On a custom domain, only its own workspaces' notifications
+  const scope = useNotificationScope();
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [open, setOpen] = useState(false);
@@ -27,28 +33,36 @@ export default function NotificationBell() {
 
   const fetchCount = useCallback(async () => {
     try {
-      const count = await getUnreadCount();
+      if (!scope.ready) return;
+      const count = await getUnreadCount(scope.workspaces);
       setUnreadCount(count);
     } catch {
       // silent
     }
-  }, []);
+  }, [scope.ready, scope.workspaces]);
 
   const fetchNotifications = useCallback(async () => {
     try {
-      const res = await getNotifications(bellUnreadOnly.current);
+      if (!scope.ready) return;
+      const res = await getNotifications(bellUnreadOnly.current, null, scope.workspaces);
       setNotifications(res.notifications);
       setUnreadCount(res.unreadCount);
     } catch {
       // silent
     }
-  }, []);
+  }, [scope.ready, scope.workspaces]);
 
   // Poll unread count every 30s
   useEffect(() => {
     fetchCount();
     const interval = setInterval(fetchCount, 30000);
     return () => clearInterval(interval);
+  }, [fetchCount]);
+
+  // Read or unread anywhere else (the page): the count catches up at once, not at the next poll
+  useEffect(() => {
+    window.addEventListener(NOTIFICATIONS_READ_CHANGED, fetchCount);
+    return () => window.removeEventListener(NOTIFICATIONS_READ_CHANGED, fetchCount);
   }, [fetchCount]);
 
   // Reload prefs + notifications when dropdown opens
@@ -85,8 +99,14 @@ export default function NotificationBell() {
     if (target) navigate(target);
   };
 
+  const toggleRead = async (n: Notification) => {
+    if (n.isRead) await markAsUnread(n.id);
+    else await markAsRead(n.id);
+    setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, isRead: !n.isRead } : x)));
+  };
+
   const handleMarkAllRead = async () => {
-    await markAllAsRead();
+    await markAllAsRead(scope.workspaces);
     setUnreadCount(0);
     setNotifications((prev) => prev.map((x) => ({ ...x, isRead: true })));
   };
@@ -144,16 +164,24 @@ export default function NotificationBell() {
                 {t("notifications.empty")}
               </p>
             ) : (
-              notifications.map((n) => (
-                <button
+              days.groups(notifications).map((group) => (
+                <section key={group.day} aria-label={days.heading(group.day)}>
+                {group.day && (
+                  <h3 className="px-4 py-1.5 text-[10px] font-body-semibold text-subtle uppercase tracking-wide bg-surface-hover border-b border-border-row">
+                    {days.heading(group.day)}
+                  </h3>
+                )}
+                {group.items.map((n) => (
+                <div
                   key={n.id}
-                  onClick={() => handleClick(n)}
                   className={clsx(
-                    "w-full text-left px-4 py-3 flex gap-3 items-start transition-colors cursor-pointer border-b border-border-row",
-                    n.isRead
-                      ? "hover:bg-surface-hover"
-                      : "bg-surface-active hover:bg-surface-hover",
+                    "group flex items-start gap-2 pr-3 transition-colors border-b border-border-row",
+                    n.isRead ? "hover:bg-surface-hover" : "bg-surface-active hover:bg-surface-hover",
                   )}
+                >
+                <button
+                  onClick={() => handleClick(n)}
+                  className="flex-1 min-w-0 text-left pl-4 py-3 flex gap-3 items-start cursor-pointer"
                 >
                   <NotificationIcon type={n.type} />
                   <div className="flex-1 min-w-0">
@@ -169,13 +197,16 @@ export default function NotificationBell() {
                       {n.title}
                     </p>
                     <p className="text-exs text-subtle mt-0.5">
-                      {n.createdAt ? formatDate(n.createdAt) : ""}
+                      {n.createdAt ? days.time(n.createdAt) : ""}
                     </p>
                   </div>
-                  {!n.isRead && (
-                    <span className="w-2 h-2 rounded-full bg-primary shrink-0 mt-1.5" />
-                  )}
                 </button>
+                <div className="py-3">
+                  <NotificationReadToggle isRead={n.isRead} title={n.title} onToggle={() => toggleRead(n)} />
+                </div>
+                </div>
+                ))}
+                </section>
               ))
             )}
           </div>

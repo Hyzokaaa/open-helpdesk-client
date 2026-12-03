@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate } from "react-router";
+import { Navigate, useNavigate } from "react-router";
 import { toast } from "react-toastify";
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy } from "@dnd-kit/sortable";
@@ -20,7 +20,7 @@ import {
   createUser,
   toggleSystemAdmin,
   toggleUserActive,
-  updateUserProfile,
+  setUserEmailsDisabled,
 } from "../services/admin.service";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { isPasswordAcceptable } from "@modules/user/domain/password-policy";
@@ -48,10 +48,8 @@ export default function AdminUsersPage() {
 
   const [confirmToggleAdmin, setConfirmToggleAdmin] = useState<UserItem | null>(null);
   const [confirmToggleActive, setConfirmToggleActive] = useState<UserItem | null>(null);
-  const [editingUser, setEditingUser] = useState<UserItem | null>(null);
-  const [editFirstName, setEditFirstName] = useState("");
-  const [editLastName, setEditLastName] = useState("");
-  const [editEmail, setEditEmail] = useState("");
+  const [confirmStopEmails, setConfirmStopEmails] = useState<UserItem | null>(null);
+  const navigate = useNavigate();
 
   const activeAdminCount = users.filter(u => u.isSystemAdmin && u.isActive).length;
 
@@ -116,29 +114,6 @@ export default function AdminUsersPage() {
     } catch (err: any) { toast.error(err?.message || t("admin.updateAdminError")); }
   };
 
-  const handleEditUser = (u: UserItem) => {
-    setEditingUser(u);
-    setEditFirstName(u.firstName);
-    setEditLastName(u.lastName);
-    setEditEmail(u.email);
-  };
-
-  const handleSaveUserProfile = async () => {
-    if (!editingUser) return;
-    try {
-      await updateUserProfile(editingUser.id, {
-        firstName: editFirstName,
-        lastName: editLastName,
-        email: editEmail,
-      });
-      setEditingUser(null);
-      fetchData();
-      toast.success(t("admin.profileUpdated"));
-    } catch (err: any) {
-      const msg = err?.response?.data?.message || err?.message || t("admin.updateProfileError");
-      toast.error(msg);
-    }
-  };
 
   const handleToggleActive = async (target: UserItem) => {
     try {
@@ -146,6 +121,14 @@ export default function AdminUsersPage() {
       setConfirmToggleActive(null);
       fetchData();
     } catch (err: any) { toast.error(err?.message || t("admin.updateStatusError")); }
+  };
+
+  const handleToggleEmails = async (target: UserItem) => {
+    try {
+      const { emailsDisabled } = await setUserEmailsDisabled(target.id, !target.emailsDisabled);
+      setConfirmStopEmails(null);
+      setUsers((all) => all.map((u) => (u.id === target.id ? { ...u, emailsDisabled } : u)));
+    } catch (err: any) { toast.error(err?.message || t("admin.emailsError")); }
   };
 
   if (loading) return <div className="flex justify-center py-12"><Spinner width={24} /></div>;
@@ -160,6 +143,17 @@ export default function AdminUsersPage() {
           danger={confirmToggleAdmin.isSystemAdmin}
           onConfirm={() => handleToggleAdmin(confirmToggleAdmin)}
           onCancel={() => setConfirmToggleAdmin(null)}
+        />
+      )}
+
+      {confirmStopEmails && (
+        <ConfirmModal
+          title={`${t("admin.stopEmails")} · ${confirmStopEmails.firstName} ${confirmStopEmails.lastName}`.trim()}
+          message={t("admin.noEmailsHint")}
+          confirmLabel={t("admin.stopEmails")}
+          danger
+          onConfirm={() => handleToggleEmails(confirmStopEmails)}
+          onCancel={() => setConfirmStopEmails(null)}
         />
       )}
 
@@ -182,7 +176,7 @@ export default function AdminUsersPage() {
       </div>
 
       {showCreateUser && (
-        <Sheet onClose={() => setShowCreateUser(false)}>
+        <Sheet closeLabel={t("common.close")} onClose={() => setShowCreateUser(false)}>
           <h3 className="text-lg font-body-bold text-heading mb-4">{t("admin.newUser")}</h3>
           <form onSubmit={handleCreateUser}>
             <div className="flex gap-4">
@@ -243,7 +237,7 @@ export default function AdminUsersPage() {
                     {col.key === "name" && (
                       <div className="flex items-center gap-2.5 min-w-0">
                         <UserAvatar avatarUrl={u.avatarUrl} userId={u.id} firstName={u.firstName} lastName={u.lastName} size="sm" />
-                        <span className="text-sm font-body-semibold text-heading block truncate">{u.firstName} {u.lastName}</span>
+                        <a href={`/dashboard/admin/users/${u.id}`} onClick={(e) => { if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); navigate(`/dashboard/admin/users/${u.id}`); }} className="text-sm font-body-semibold text-heading block truncate hover:text-primary hover:underline">{u.firstName} {u.lastName}</a>
                       </div>
                     )}
                     {col.key === "email" && (
@@ -255,9 +249,14 @@ export default function AdminUsersPage() {
                         : <StatusBadge label={t("admin.user")} color="gray" size="xs" />
                     )}
                     {col.key === "status" && (
-                      u.isActive
-                        ? <StatusBadge label={t("admin.active")} color="green" size="xs" />
-                        : <StatusBadge label={t("admin.inactive")} color="gray" size="xs" />
+                      <div className="flex flex-wrap gap-1">
+                        {u.isActive
+                          ? <StatusBadge label={t("admin.active")} color="green" size="xs" />
+                          : <StatusBadge label={t("admin.inactive")} color="gray" size="xs" />}
+                        {u.emailsDisabled && (
+                          <span title={t("admin.noEmailsHint")}><StatusBadge label={t("admin.noEmails")} color="orange" size="xs" /></span>
+                        )}
+                      </div>
                     )}
                     {col.key === "signupOrigin" && (
                       <SignupOrigin method={u.signupMethod} source={u.signupSource} createdAt={u.createdAt} />
@@ -268,7 +267,7 @@ export default function AdminUsersPage() {
                   {(() => {
                     const isLastAdmin = u.isSystemAdmin && u.isActive && activeAdminCount <= 1;
                     const items = [
-                      { label: t("admin.editProfile"), onClick: () => handleEditUser(u) },
+                      { label: t("memberEdit.edit"), onClick: () => navigate(`/dashboard/admin/users/${u.id}`) },
                       ...(!isLastAdmin ? [{
                         label: u.isSystemAdmin ? t("admin.removeAdmin") : t("admin.makeAdmin"),
                         onClick: () => setConfirmToggleAdmin(u),
@@ -278,8 +277,12 @@ export default function AdminUsersPage() {
                         onClick: () => setConfirmToggleActive(u),
                         danger: u.isActive,
                       }] : []),
+                      {
+                        label: u.emailsDisabled ? t("admin.resumeEmails") : t("admin.stopEmails"),
+                        onClick: () => (u.emailsDisabled ? handleToggleEmails(u) : setConfirmStopEmails(u)),
+                      },
                     ];
-                    return items.length > 0 ? <ActionMenu items={items} /> : null;
+                    return items.length > 0 ? <ActionMenu label={t("common.moreActions")} items={items} /> : null;
                   })()}
                 </td>
               </tr>
@@ -288,26 +291,6 @@ export default function AdminUsersPage() {
         </table>
       </div>
       </DndContext>
-      {editingUser && (
-        <Sheet onClose={() => setEditingUser(null)}>
-          <h3 className="text-lg font-body-bold text-heading mb-4">{t("admin.editProfile")}</h3>
-          <div className="flex gap-3 mb-3">
-            <FormInput label={t("admin.firstName")} className="flex-1">
-              <Input value={editFirstName} onChange={setEditFirstName} />
-            </FormInput>
-            <FormInput label={t("admin.lastName")} className="flex-1">
-              <Input value={editLastName} onChange={setEditLastName} />
-            </FormInput>
-          </div>
-          <FormInput label={t("admin.email")} className="mb-4">
-            <Input type="email" value={editEmail} onChange={setEditEmail} />
-          </FormInput>
-          <div className="flex gap-2 justify-end">
-            <Button size="sm" color="light" onClick={() => setEditingUser(null)}>{t("admin.cancel")}</Button>
-            <Button size="sm" onClick={handleSaveUserProfile}>{t("members.save")}</Button>
-          </div>
-        </Sheet>
-      )}
     </div>
   );
 }

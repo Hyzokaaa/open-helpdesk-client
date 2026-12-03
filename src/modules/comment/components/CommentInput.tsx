@@ -15,13 +15,18 @@ import useStagedUploads, { StageFile } from "@modules/attachment/hooks/useStaged
 import StagedFileList from "@modules/attachment/components/StagedFileList";
 import { htmlToText } from "@modules/shared/domain/rich-text";
 import useUser from "@modules/user/hooks/useUser";
+import UserAvatar from "@modules/user/components/UserAvatar";
 import NotMemberHint from "@modules/workspace/components/NotMemberHint";
 import { mentionCandidates } from "../domain/mention-candidates";
+import type { TicketStatusDto } from "@modules/ticket-status/services/ticket-status.service";
+import { statusColorHex, ticketStatusLabel } from "@modules/ticket-status/domain/ticket-statuses";
 
 // ── Props ─────────────────────────────────────────────────────
 
 /** Resolves to false when sending failed, so the text and the files stay for another try. */
 type SubmitComment = (content: string, uploadTokens: string[]) => void | Promise<boolean | void>;
+/** Sends it as a workspace status: the ticket moves to it once the comment is in. */
+type SubmitCommentAs = (content: string, uploadTokens: string[], statusId: string) => Promise<boolean | void>;
 
 const noStaging: StageFile = () => Promise.reject(new Error("Attachments are not enabled"));
 
@@ -29,21 +34,29 @@ interface Props {
   members: WorkspaceMember[];
   loading: boolean;
   onSubmit: SubmitComment;
-  onSubmitAndResolve?: SubmitComment;
+  /** With sendAsStatuses, the caret beside Send offers sending it as one of them. */
+  onSubmitAs?: SubmitCommentAs;
   /** Enables attaching files: they upload as they are added and go with the comment when it is sent. */
   onStageFile?: StageFile;
-  canResolve?: boolean;
+  /** The statuses it can be sent as (see statusesFor); none, Send alone. */
+  sendAsStatuses?: TicketStatusDto[];
   cannedResponses?: CannedResponse[];
   /** Off for members who cannot list the workspace members: "@" is then plain text, no popup. */
   allowMentions?: boolean;
   /** The ticket's people, most involved first: the "@" popup offers them first, and customers only from here. */
   ticketUserIds?: string[];
+  /** Kept at the bottom of the screen as a thin bar that opens on click, with a full-screen mode for long replies. */
+  docked?: boolean;
+  /** A short warning shown over the editor, such as a contact who gets no emails. */
+  notice?: string | null;
+  /** A second, quieter line under the notice, such as where it comes from. */
+  noticeDetail?: string | null;
 }
 
 // ── Component ─────────────────────────────────────────────────
 
-export default function CommentInput({ members, loading, onSubmit, onSubmitAndResolve, onStageFile, canResolve = false, cannedResponses = [], allowMentions = true, ticketUserIds = [] }: Props) {
-  const { t } = useTranslation();
+export default function CommentInput({ members, loading, onSubmit, onSubmitAs, onStageFile, sendAsStatuses = [], cannedResponses = [], allowMentions = true, ticketUserIds = [], docked = false, notice = null, noticeDetail = null }: Props) {
+  const { t, lang } = useTranslation();
   const staged = useStagedUploads(onStageFile ?? noStaging);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The editor's paste handler is created once, so it reaches the current list through a ref
@@ -316,6 +329,11 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAndRe
     return editor.isEmpty;
   }, [editor]);
 
+  // Docked: closed it is a thin bar; expanded it fills the screen
+  const [open, setOpen] = useState(!docked);
+  const [expanded, setExpanded] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
   const send = useCallback(async (submit: SubmitComment | undefined) => {
     const content = getContent();
     if (!content || !submit || staged.uploading) return;
@@ -324,10 +342,15 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAndRe
     if (sent === false) return;
     editor?.commands.clearContent();
     staged.clear();
-  }, [editor, getContent, staged]);
+    if (docked) { setOpen(false); setExpanded(false); }
+  }, [editor, getContent, staged, docked]);
 
   const handleSubmit = useCallback(() => send(onSubmit), [send, onSubmit]);
-  const handleSubmitAndResolve = useCallback(() => send(onSubmitAndResolve), [send, onSubmitAndResolve]);
+  const handleSubmitAs = useCallback(
+    (statusId: string) => send(onSubmitAs && ((content, tokens) => onSubmitAs(content, tokens, statusId))),
+    [send, onSubmitAs],
+  );
+  const canSendAs = !!onSubmitAs && sendAsStatuses.length > 0;
 
   // Keep submitRef in sync with handleSubmit
   useEffect(() => { submitRef.current = handleSubmit; }, [handleSubmit]);
@@ -370,6 +393,34 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAndRe
     };
   }, [editor]);
 
+  // ── Docked bar ────────────────────────────────────────────
+
+  const openEditor = useCallback(() => {
+    setOpen(true);
+    requestAnimationFrame(() => editor?.commands.focus("end"));
+  }, [editor]);
+
+  // A click elsewhere folds it back into the bar, but only while nothing is written or attached
+  const hasFiles = staged.files.length > 0;
+  useEffect(() => {
+    if (!docked || !open || expanded || !editor) return;
+    const handle = (e: MouseEvent) => {
+      if (rootRef.current?.contains(e.target as Node)) return;
+      if (editor.isEmpty && !hasFiles) setOpen(false);
+    };
+    document.addEventListener("mousedown", handle);
+    return () => document.removeEventListener("mousedown", handle);
+  }, [docked, open, expanded, editor, hasFiles]);
+
+  // Escape leaves full screen, unless a popup in the editor is the one being closed
+  const popupOpen = mentionQuery !== null || showCanned;
+  useEffect(() => {
+    if (!expanded || popupOpen) return;
+    const handle = (e: KeyboardEvent) => { if (e.key === "Escape") setExpanded(false); };
+    document.addEventListener("keydown", handle);
+    return () => document.removeEventListener("keydown", handle);
+  }, [expanded, popupOpen]);
+
   if (!editor) return null;
 
   // ── Toolbar button ────────────────────────────────────────
@@ -397,11 +448,61 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAndRe
       <DropZone bare capturePaste={false} onFiles={staged.add} dropHint={t("drop.hint")}>{node}</DropZone>
     ) : node;
 
+  const expandIcon = (
+    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" aria-hidden="true">
+      {expanded
+        ? <path strokeLinecap="round" strokeLinejoin="round" d="M9 9V4.5M9 9H4.5M9 9 3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5 5.25 5.25" />
+        : <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />}
+    </svg>
+  );
+  const expandLabel = expanded ? t("ticketDetail.shrinkEditor") : t("ticketDetail.expandEditor");
+
   return (
-    <div>
+    <div
+      ref={rootRef}
+      className={clsx(docked && "sticky bottom-0 z-20 pt-3 pb-4 bg-gradient-to-t from-page from-80% to-transparent")}
+    >
+      {docked && !open && (
+        <div className="flex items-center gap-2 bg-surface border border-border-input rounded-lg shadow-md px-3 py-2">
+          {user && <UserAvatar avatarUrl={user.avatarUrl} userId={user.id} firstName={user.firstName} lastName={user.lastName} size="xs" />}
+          <button type="button" onClick={openEditor} className="flex-1 text-left text-sm text-subtle py-1 cursor-text">
+            {t("ticketDetail.writeComment")}
+          </button>
+          <button
+            type="button"
+            title={expandLabel}
+            aria-label={expandLabel}
+            onClick={() => { setExpanded(true); openEditor(); }}
+            className="p-1.5 rounded text-muted hover:bg-surface-hover hover:text-body cursor-pointer"
+          >
+            {expandIcon}
+          </button>
+        </div>
+      )}
+
+      {/* Full screen: a backdrop, and a click on it goes back to the normal size */}
+      <div
+        className={clsx(expanded && "fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4")}
+        onMouseDown={(e) => { if (expanded && e.target === e.currentTarget) setExpanded(false); }}
+      >
+      <div
+        role={expanded ? "dialog" : undefined}
+        aria-modal={expanded || undefined}
+        aria-label={expanded ? t("ticketDetail.addComment") : undefined}
+        className={clsx(
+          docked && !open && "hidden",
+          expanded && "w-full max-w-4xl bg-surface rounded-card shadow-xl p-4 [&_.comment-editor]:!min-h-[65dvh] [&_.comment-editor]:!max-h-[65dvh]",
+        )}
+      >
+      {notice && (
+        <p className="mb-2 rounded-md bg-amber-50 border border-amber-200 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-300">
+          {notice}
+          {noticeDetail && <span className="block text-exs opacity-80 mt-0.5 break-words">{noticeDetail}</span>}
+        </p>
+      )}
       {/* Editor with toolbar */}
       {withDropZone(
-      <div className="relative border border-border-input rounded-lg bg-surface" ref={editorContainerRef}>
+      <div className={clsx("relative border border-border-input rounded-lg bg-surface", docked && !expanded && "shadow-md")} ref={editorContainerRef}>
         {mentionQuery !== null && (filteredMembers.length > 0 || typingOwnName) && mentionPos && (
           <div
             className="absolute bg-surface border border-border-input rounded-lg shadow-lg w-64 max-h-40 overflow-auto z-50"
@@ -485,6 +586,11 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAndRe
           <TBtn title="Numbered List" isActive={active.orderedList} onAction={() => editor.chain().focus().toggleOrderedList().run()}>
             1. List
           </TBtn>
+          {docked && (
+            <span className="ml-auto">
+              <TBtn title={expandLabel} onAction={() => setExpanded(!expanded)}>{expandIcon}</TBtn>
+            </span>
+          )}
         </div>
 
         <EditorContent editor={editor} />
@@ -533,13 +639,15 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAndRe
               loading={loading}
               onClick={handleSubmit}
               disabled={editorIsEmpty() || staged.uploading}
-              className={canResolve ? "!rounded-r-none !border-r-0" : ""}
+              className={canSendAs ? "!rounded-r-none !border-r-0" : ""}
             >
               {t("ticketDetail.send")}
             </Button>
-            {canResolve && (
+            {canSendAs && (
               <button
                 type="button"
+                aria-label={t("ticketDetail.sendAs")}
+                aria-expanded={showSendMenu}
                 onClick={() => !editorIsEmpty() && !staged.uploading && setShowSendMenu(!showSendMenu)}
                 className={clsx(
                   "flex items-center px-1.5 text-white rounded-r-button transition-colors",
@@ -552,21 +660,27 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAndRe
               </button>
             )}
           </div>
-          {showSendMenu && (
-            <div className="absolute top-full mt-1 right-0 z-50">
-              <button
-                type="button"
-                onClick={handleSubmitAndResolve}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-body-semibold text-white bg-primary hover:bg-primary-hover rounded-button cursor-pointer transition-colors shadow-lg whitespace-nowrap"
-              >
-                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                </svg>
-                {t("ticketDetail.sendAndResolve")}
-              </button>
+          {showSendMenu && canSendAs && (
+            // Above the button: the box sits at the bottom of the screen, and the list can be long
+            <div role="menu" className="absolute bottom-full mb-1 right-0 z-50 w-64 max-h-72 overflow-y-auto rounded-lg border border-border-input bg-surface shadow-lg py-1">
+              <p className="px-3 pt-1 pb-1.5 text-exs font-body-semibold uppercase tracking-wide text-muted">{t("ticketDetail.sendAs")}</p>
+              {sendAsStatuses.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => handleSubmitAs(s.id)}
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-sm text-body hover:bg-surface-hover cursor-pointer"
+                >
+                  <span aria-hidden className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: statusColorHex(s.color) }} />
+                  <span className="min-w-0 break-words">{ticketStatusLabel(s, t as (key: string) => string, lang)}</span>
+                </button>
+              ))}
             </div>
           )}
         </div>
+      </div>
+      </div>
       </div>
     </div>
   );

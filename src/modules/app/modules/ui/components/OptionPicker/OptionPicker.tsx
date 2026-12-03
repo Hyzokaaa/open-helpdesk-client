@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { FLOATING_LAYER_ATTRIBUTE } from "../Sheet/floating-layer";
 
 export interface PickerOption<T extends string> {
   value: T;
@@ -36,10 +37,20 @@ export default function OptionPicker<T extends string>({ label, value, options, 
       if (buttonRef.current?.contains(e.target as Node) || menuRef.current?.contains(e.target as Node)) return;
       setOpen(false);
     };
+    // Escape closes the list, not the sheet or dialog it is in, and gives the focus back to its button
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
     document.addEventListener("mousedown", handle);
+    document.addEventListener("keydown", onKey, true);
     window.addEventListener("scroll", updatePosition, true);
     return () => {
       document.removeEventListener("mousedown", handle);
+      document.removeEventListener("keydown", onKey, true);
       window.removeEventListener("scroll", updatePosition, true);
     };
   }, [open, updatePosition]);
@@ -50,6 +61,8 @@ export default function OptionPicker<T extends string>({ label, value, options, 
       <button
         ref={buttonRef}
         type="button"
+        aria-expanded={open}
+        aria-haspopup="true"
         onClick={() => setOpen((o) => !o)}
         className="w-full text-left bg-surface border border-border-card rounded px-3 py-2 cursor-pointer hover:bg-surface-hover transition-colors relative"
       >
@@ -62,6 +75,10 @@ export default function OptionPicker<T extends string>({ label, value, options, 
       {open && createPortal(
         <div
           ref={menuRef}
+          role="group"
+          aria-label={label}
+          // Portalled to the body but part of what opened it: a sheet keeps treating the focus here as inside
+          {...{ [FLOATING_LAYER_ATTRIBUTE]: "" }}
           className="bg-surface border border-border-card rounded-lg shadow-lg overflow-hidden"
           style={{ position: "fixed", top: pos.top, left: pos.left, width: pos.width, zIndex: 9999 }}
         >
@@ -70,7 +87,8 @@ export default function OptionPicker<T extends string>({ label, value, options, 
               key={option.value}
               type="button"
               disabled={option.disabled}
-              onClick={() => { onChange(option.value); setOpen(false); }}
+              aria-pressed={option.value === value}
+              onClick={() => { onChange(option.value); setOpen(false); buttonRef.current?.focus(); }}
               className={`w-full text-left px-3 py-2.5 transition-colors disabled:opacity-50 disabled:cursor-default ${
                 option.value === value ? "bg-primary/5 border-l-2 border-primary" : "enabled:hover:bg-surface-hover border-l-2 border-transparent enabled:cursor-pointer"
               }`}

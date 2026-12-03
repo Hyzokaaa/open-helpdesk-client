@@ -86,7 +86,7 @@ export default function TicketFollowersCard({
   return (
     <Card className="p-4">
       <div className="flex items-center justify-between mb-2">
-        <p className="text-xs text-subtle font-body-medium">
+        <p className="text-xs text-muted font-body-bold uppercase tracking-wider">
           {t("ticketDetail.followers")} ({participants.length})
         </p>
         {canManageFollowers && candidates.length > 0 && (

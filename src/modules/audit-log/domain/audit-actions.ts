@@ -23,9 +23,13 @@ const SECURITY_ACTIONS = new Set([
   "payment-webhook-rejected",
 ]);
 
+const TICKET_STATUS_SETTINGS_ACTION = /^ticket-status(es)?-(created|updated|reordered|deactivated|activated|deleted)$/;
+
 /** The group an action is listed under in the filters. */
 export function actionGroup(action: string): string {
   if (SECURITY_ACTIONS.has(action)) return "Security";
+  // The workspace's own statuses are configuration; a ticket changing status stays with the tickets
+  if (TICKET_STATUS_SETTINGS_ACTION.test(action)) return "Config";
   if (/^(ticket|comment|transfer-request|attachment|participant|portal|csat)-/.test(action)) return "Ticket";
   if (/^(member|invitation|organization-member)-/.test(action) || action === "workspace-members-imported") return "Members";
   if (/^user-/.test(action)) return "User";

@@ -21,8 +21,13 @@ export default function TicketNumbersGuide({ lang }: GuideProps) {
             El último es un carácter de control que detecta errores al escribirla.
           </li>
           <li>
-            Cada ticket conserva la referencia con la que se creó: un cambio de formato o de prefijo solo afecta a los tickets
-            nuevos. Aun así, el espacio de trabajo puede convertir los existentes, y entonces cambian: no guardes la referencia
+            Si el espacio de trabajo lo activa, la referencia de la organización del ticket va tras el prefijo
+            (<C>TK-ACME-000042</C>, <C>TK-ACME-7QX4M2K</C>). Los tickets sin organización, o cuya organización no tiene
+            referencia, mantienen la forma de siempre, así que en un mismo espacio de trabajo conviven las dos.
+          </li>
+          <li>
+            Cada ticket conserva la referencia con la que se creó: un cambio de formato, de prefijo o de la referencia de su
+            organización solo afecta a los tickets nuevos. Aun así, el espacio de trabajo puede convertir los existentes, y entonces cambian: no guardes la referencia
             como identificador, guarda el <C>id</C>.
           </li>
           <li>Los endpoints que reciben un ticket por la ruta esperan el <C>id</C>, no la referencia.</li>
@@ -31,8 +36,16 @@ export default function TicketNumbersGuide({ lang }: GuideProps) {
         <H2>Buscar por referencia</H2>
         <P>
           El filtro <C>search</C> de <C>GET /api/v1/tickets</C> acepta la referencia de un ticket tal como se muestra, con o
-          sin el prefijo actual y sin distinguir mayúsculas, también la secuencial (<C>TK-000042</C>, <C>42</C>). Úsalo para
+          sin el prefijo actual y sin distinguir mayúsculas, con o sin la organización, también la secuencial (<C>TK-000042</C>,{" "}
+          <C>TK-ACME-000042</C>, <C>42</C>). Úsalo para
           pasar de una referencia que te da una persona al <C>id</C> del ticket.
+        </P>
+
+        <H2>Organizaciones</H2>
+        <P>
+          Con el permiso <C>organizations:read</C>, <C>GET /api/v1/organizations?reference=ACME</C> devuelve la organización
+          con esa referencia (y <C>GET /api/v1/organizations/{"{id}"}</C>, una por su <C>id</C>). Para listar sus tickets,
+          usa <C>GET /api/v1/tickets?organizationReference=ACME</C> o <C>organizationId</C>.
         </P>
       </>
     );
@@ -56,7 +69,13 @@ export default function TicketNumbersGuide({ lang }: GuideProps) {
           their order. The last one is a check character that catches typing mistakes.
         </li>
         <li>
-          Each ticket keeps the reference it was created with: a change of format or prefix only affects new tickets. The
+          When the workspace turns it on, the reference of the ticket's organization goes after the prefix
+          (<C>TK-ACME-000042</C>, <C>TK-ACME-7QX4M2K</C>). Tickets without an organization, or whose organization has no
+          reference, keep the usual form, so both live side by side in one workspace.
+        </li>
+        <li>
+          Each ticket keeps the reference it was created with: a change of format, prefix or its organization's reference
+          only affects new tickets. The
           workspace can still convert the existing ones, and then they change: do not store the reference as an identifier,
           store the <C>id</C>.
         </li>
@@ -66,8 +85,16 @@ export default function TicketNumbersGuide({ lang }: GuideProps) {
       <H2>Finding a ticket by reference</H2>
       <P>
         The <C>search</C> filter of <C>GET /api/v1/tickets</C> accepts a ticket's reference as shown, with or without the
-        current prefix and in any case, and also the sequential one (<C>TK-000042</C>, <C>42</C>). Use it to go from a
+        current prefix and in any case, with or without the organization, and also the sequential one (<C>TK-000042</C>,{" "}
+        <C>TK-ACME-000042</C>, <C>42</C>). Use it to go from a
         reference a person gives you to the ticket's <C>id</C>.
+      </P>
+
+      <H2>Organizations</H2>
+      <P>
+        With the <C>organizations:read</C> scope, <C>GET /api/v1/organizations?reference=ACME</C> returns the organization with
+        that reference (and <C>GET /api/v1/organizations/{"{id}"}</C> one by its <C>id</C>). To list its tickets, use{" "}
+        <C>GET /api/v1/tickets?organizationReference=ACME</C> or <C>organizationId</C>.
       </P>
     </>
   );

@@ -120,7 +120,7 @@ export default function WorkspaceTagsPage() {
       )}
 
       {showSheet && (
-        <Sheet onClose={() => setShowSheet(false)}>
+        <Sheet closeLabel={t("common.close")} onClose={() => setShowSheet(false)}>
           <h2 className="text-lg font-body-bold text-heading mb-6">
             {t("tags.new")}
           </h2>

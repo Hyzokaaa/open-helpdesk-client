@@ -3,7 +3,7 @@
  * order is the order of the `overwrite` param.
  */
 export const IMPORT_SETTINGS = [
-  "palette", "sla", "description", "branding", "name", "emailSender", "customDomain", "analytics", "ticketReference",
+  "palette", "sla", "description", "branding", "name", "emailSender", "customDomain", "analytics", "ticketReference", "emailTemplates",
 ] as const;
 export type ImportSetting = (typeof IMPORT_SETTINGS)[number];
 
@@ -21,7 +21,7 @@ export const EXPORT_PASSWORD_MAX = 256;
 /** Counters of an ImportResult, in display order. The *Skipped counters are reported apart, as warnings. */
 export const IMPORT_RESULT_COUNTERS = [
   "ticketsImported", "commentsImported", "usersCreated", "membersAdded", "categoriesImported", "tagsImported",
-  "organizationsImported", "departmentsImported", "projectsImported", "descriptionEditsImported",
+  "ticketStatusesImported", "organizationsImported", "departmentsImported", "projectsImported", "descriptionEditsImported",
   "commentEditsImported", "attachmentsImported", "participantsImported", "cannedResponsesImported",
   "customFieldsImported", "csatResponsesImported", "kbCategoriesImported", "kbArticlesImported", "auditLogImported",
   "mailboxesImported", "emailRulesImported", "webhooksImported",
@@ -29,7 +29,7 @@ export const IMPORT_RESULT_COUNTERS = [
 export type ImportResultCounter = (typeof IMPORT_RESULT_COUNTERS)[number];
 
 /** Counters of an ImportResult that mean something was left out; shown as warnings. */
-export const IMPORT_RESULT_WARNINGS = ["commentsSkipped", "attachmentsSkipped"] as const;
+export const IMPORT_RESULT_WARNINGS = ["commentsSkipped", "attachmentsSkipped", "ticketStatusesSkipped"] as const;
 export type ImportResultWarning = (typeof IMPORT_RESULT_WARNINGS)[number];
 
 /** Incoming branding: texts, and whether the export carries a logo and an icon file. */
@@ -77,6 +77,8 @@ export interface ImportPreview {
     analytics?: ImportAnalytics | null;
     /** How the source shows its ticket references (files from 1.20). */
     ticketReference?: { style: string; prefix: string } | null;
+    /** The customer emails the file words, the addresses with their own texts and whether it has a footer (files from 1.41). */
+    emailTemplates?: { emails: number; addresses: number; footer: boolean } | null;
   };
   /** Whether the export carries mailbox and sender passwords and webhook secrets */
   credentialsIncluded?: boolean;
@@ -140,6 +142,7 @@ export function offeredSettings(settings: ImportPreview["settings"] | undefined)
     if (key === "customDomain") return nonEmpty(settings.customDomain);
     if (key === "analytics") return !!settings.analytics;
     if (key === "ticketReference") return !!settings.ticketReference;
+    if (key === "emailTemplates") return !!settings.emailTemplates;
     const b = settings.branding;
     return !!b && (nonEmpty(b.appName) || nonEmpty(b.appSubtitle) || b.logo === true || b.icon === true);
   });

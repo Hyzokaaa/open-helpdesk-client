@@ -1,5 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router";
+import { TicketOpenModeContext, useTicketOpenMode } from "../context/ticket-open-mode-context";
 import { toast } from "react-toastify";
 import clsx from "clsx";
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
@@ -31,12 +32,11 @@ import ReopenTicketModal from "../components/ReopenTicketModal";
 import { canReopenTicket, statusesFrom } from "../domain/ticket-reopen";
 import {
   PRIORITY_COLORS,
-  STATUS_COLORS,
   STATUSES,
   PICKUP_STATUSES,
   PRIORITIES,
 } from "../domain/ticket-enums";
-import { FILTER_MINE, FILTER_NONE, isDefaultStatuses, statusesParam } from "../domain/ticket-list-selection";
+import { FILTER_MINE, FILTER_NONE, defaultBehaviours, isDefaultStatuses, shownStatusIds } from "../domain/ticket-list-selection";
 import { canDiscardFromQueue, canMoveTicketStatus } from "../domain/can-move-ticket-status";
 import { listCategories, listProjects, type TicketCategoryDto, type Project } from "@modules/project/services/project.service";
 import { PaginatedResult } from "@modules/shared/domain/pagination-result";
@@ -51,6 +51,9 @@ import TicketMemberPickerModal from "../components/TicketMemberPickerModal";
 import { listMembers, type WorkspaceMember } from "@modules/workspace/services/workspace.service";
 import TicketBoard from "../components/TicketBoard";
 import TicketStatusModal from "../components/TicketStatusModal";
+import TicketStatusBadge from "@modules/ticket-status/components/TicketStatusBadge";
+import { useTicketStatuses } from "@modules/ticket-status/hooks/useTicketStatuses";
+import { defaultStatusOf, filterableStatuses, statusOf, statusesFor, ticketStatusLabel } from "@modules/ticket-status/domain/ticket-statuses";
 import TicketDiscardReasonModal from "../components/TicketDiscardReasonModal";
 import useWebSocket from "@modules/shared/hooks/useWebSocket";
 import useTicketFilters from "../hooks/useTicketFilters";
@@ -90,9 +93,31 @@ const BASE_COLUMNS: Column[] = [
 
 export default function TicketsPage() {
   const { workspaceSlug } = useParams();
-  const { t, tEnum } = useTranslation();
+  const navigate = useNavigate();
+  const ticketOpenMode = useTicketOpenMode();
+  const { loadedFor: ticketOpenModeFor } = useContext(TicketOpenModeContext);
+  const ticketPath = (id: string) => `/dashboard/workspaces/${workspaceSlug}/tickets/${id}`;
+  /**
+   * Opens a ticket where this person opens them: in the panel over the list, or on its page. With
+   * Ctrl/Cmd or the middle button, its page in a new tab, as a link would.
+   */
+  const openTicket = (id: string, mode: "view" | "edit" = "view", e?: MouseEvent) => {
+    if (e && (e.ctrlKey || e.metaKey || e.button === 1)) {
+      window.open(ticketPath(id), "_blank", "noopener");
+      return;
+    }
+    if (ticketOpenMode === "page") {
+      navigate(ticketPath(id), mode === "edit" ? { state: { ticketMode: "edit" } } : undefined);
+      return;
+    }
+    setSelectedTicketId(id);
+    setTicketMode(mode);
+  };
+  const { t, tEnum, lang } = useTranslation();
   const { user } = useUser();
   const { can, loading: permLoading } = usePermissions(workspaceSlug);
+  const ticketStatuses = useTicketStatuses(workspaceSlug);
+  const statusOptions = useMemo(() => filterableStatuses(ticketStatuses.statuses), [ticketStatuses.statuses]);
   const isReporter = !permLoading && !can(P.TICKET_VIEW) && !can(P.TICKET_CHANGE_STATUS);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -101,7 +126,20 @@ export default function TicketsPage() {
     filterProjectId, setFilterProjectId,
     setPage, setLimit, viewMode, setViewMode, isBoard,
     toggleSort, activeFilterCount, clearAllFilters,
-  } = useTicketFilters(workspaceSlug, isReporter, parsePageParam(searchParams.get("page")));
+  } = useTicketFilters(workspaceSlug, isReporter, parsePageParam(searchParams.get("page")), statusOptions);
+
+  // A status deleted since it was chosen leaves the filter
+  useEffect(() => {
+    if (statusOptions.length > 0) pruneUnknown({ statusIds: statusOptions.map((s) => s.id) });
+  }, [statusOptions, pruneUnknown]);
+
+  /** The status chip: the role's behaviours by default, else the statuses ticked, or "All". */
+  const statusChipText = (() => {
+    if (isDefaultStatuses(selection)) return isReporter ? t("tickets.all") : defaultBehaviours(false).map((b) => tEnum("status", b)).join(", ");
+    const shown = shownStatusIds(selection, statusOptions, isReporter);
+    if (statusOptions.length > 0 && shown.length === statusOptions.length) return t("tickets.all");
+    return shown.map((id) => ticketStatusLabel(ticketStatuses.byId.get(id)!, t as (key: string) => string, lang)).join(", ");
+  })();
   const tableTopRef = useRef<HTMLDivElement>(null);
 
   const {
@@ -138,7 +176,8 @@ export default function TicketsPage() {
   const [assignTarget, setAssignTarget] = useState<string | null>(null);
   const [assignMode, setAssignMode] = useState<"assign" | "transfer">("assign");
   const [pickupTarget, setPickupTarget] = useState<TicketListItem | null>(null);
-  const [pickupStatus, setPickupStatus] = useState<string>(PICKUP_STATUSES[0]);
+  /** The workspace status a pickup goes to; it starts on the default of the first pickup behaviour. */
+  const [pickupStatus, setPickupStatus] = useState<string>("");
   // Discarding straight from the queue has its own state, apart from the change-status flow, so
   // backing out of it closes it instead of falling back to the status picker.
   const [discardTarget, setDiscardTarget] = useState<TicketListItem | null>(null);
@@ -156,15 +195,20 @@ export default function TicketsPage() {
     } catch { toast.error(t("reopen.error")); }
   };
 
+  // A link that opens a ticket (a notification's): once the workspace's choice is known, so the
+  // ticket opens where this person opens them
   useEffect(() => {
     const openId = searchParams.get("open");
-    if (openId) {
-      setSelectedTicketId(openId);
-      setTicketMode("view");
-      // Only "open" goes: the page stays in the address
-      setSearchParams((prev) => { const next = new URLSearchParams(prev); next.delete("open"); return next; }, { replace: true });
+    if (!openId || ticketOpenModeFor !== workspaceSlug) return;
+    if (ticketOpenMode === "page") {
+      navigate(ticketPath(openId), { replace: true });
+      return;
     }
-  }, [searchParams, setSearchParams]);
+    setSelectedTicketId(openId);
+    setTicketMode("view");
+    // Only "open" goes: the page stays in the address
+    setSearchParams((prev) => { const next = new URLSearchParams(prev); next.delete("open"); return next; }, { replace: true });
+  }, [searchParams, setSearchParams, ticketOpenModeFor, workspaceSlug, ticketOpenMode]);
 
   // The page is in the address (?page=), replaced rather than pushed so Back leaves the list
   useEffect(() => {
@@ -206,6 +250,7 @@ export default function TicketsPage() {
     selectOnly: (ids) => setSelectedIds(new Set(ids)),
     onRefresh: fetchTickets,
     t,
+    statusesById: ticketStatuses.byId,
   });
 
   const handleCreateClose = useCallback(() => {
@@ -230,7 +275,7 @@ export default function TicketsPage() {
     if (can(P.DEPARTMENT_VIEW)) listDepartments(workspaceSlug).then((r) => { setDepartments(r); pruneUnknown({ departmentIds: ids(r) }); }).catch(() => {});
     if (can(P.ORGANIZATION_VIEW)) listOrganizations(workspaceSlug).then((r) => { setOrgs(r); pruneUnknown({ organizationIds: ids(r) }); }).catch(() => {});
     if (can(P.WORKSPACE_MEMBERS_VIEW)) listMembers(workspaceSlug).then(setMembers).catch(() => {});
-    listCategories(workspaceSlug).then((r) => { setCategories(r); pruneUnknown({ categoryIds: ids(r) }); }).catch(() => {});
+    listCategories(workspaceSlug, undefined, { lang }).then((r) => { setCategories(r); pruneUnknown({ categoryIds: ids(r) }); }).catch(() => {});
     if (can(P.PROJECT_VIEW)) listProjects(workspaceSlug).then(setProjects).catch(() => {});
   }, [workspaceSlug, permLoading]);
   // A system admin joining the workspace now shows up as an assignee
@@ -306,6 +351,7 @@ export default function TicketsPage() {
           selection={selection}
           toggleStatus={toggleStatus}
           toggleAllStatuses={toggleAllStatuses}
+          statusOptions={statusOptions}
           toggleIn={toggleIn}
           clearField={clearField}
           toggleReopened={toggleReopened}
@@ -325,8 +371,8 @@ export default function TicketsPage() {
         <div className="flex flex-wrap items-center gap-1.5 mb-3">
           {!isBoard && (
             <FilterChip
-              label={`${t("tickets.col.status")}: ${statusesParam(selection, isReporter)?.map((s) => tEnum("status", s)).join(", ") ?? t("tickets.all")}`}
-              onRemove={isDefaultStatuses(selection, isReporter) ? undefined : () => clearField("statuses")}
+              label={`${t("tickets.col.status")}: ${statusChipText}`}
+              onRemove={isDefaultStatuses(selection) ? undefined : () => clearField("statusIds")}
             />
           )}
           {selection.priorities.length > 0 && (
@@ -369,7 +415,7 @@ export default function TicketsPage() {
             tags={tags}
             members={members}
             categories={categories}
-            onTicketClick={(id) => { setSelectedTicketId(id); setTicketMode("view"); }}
+            onTicketClick={(id) => openTicket(id)}
             canChangeStatus={can(P.TICKET_CHANGE_STATUS)}
             canMoveToOpen={can(P.TICKET_ASSIGN)}
             canViewAll={can(P.TICKET_VIEW)}
@@ -457,7 +503,8 @@ export default function TicketsPage() {
                   <tr
                     key={ticket.id}
                     className="border-b border-border-row hover:bg-surface-hover/50 cursor-pointer transition-colors"
-                    onClick={() => { setSelectedTicketId(ticket.id); setTicketMode("view"); }}
+                    onClick={(e) => openTicket(ticket.id, "view", e)}
+                    onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); openTicket(ticket.id, "view", e); } }}
                   >
                     {!isReporter && (
                       <td className="pl-4 pr-1 py-3 w-10" onClick={(e) => e.stopPropagation()}>
@@ -508,7 +555,7 @@ export default function TicketsPage() {
                           return <StatusBadge label={cat?.name ?? "—"} color={(cat?.color as any) || "gray"} size="xs" />;
                         })()}
                         {col.key === "priority" && <StatusBadge label={tEnum("priority", ticket.priority)} color={PRIORITY_COLORS[ticket.priority] || "gray"} size="xs" />}
-                        {col.key === "status" && <StatusBadge label={tEnum("status", ticket.status)} color={STATUS_COLORS[ticket.status] || "gray"} size="xs" />}
+                        {col.key === "status" && <TicketStatusBadge status={statusOf(ticket, ticketStatuses.byId)} size="xs" />}
                         {col.key === "tags" && (() => {
                           // One line, so every row keeps the same height: the first few, then "+N" with the rest on hover
                           const rowTags = ticket.tagIds.map((id) => tagMap.get(id)).filter((tag): tag is Tag => !!tag);
@@ -533,22 +580,22 @@ export default function TicketsPage() {
                       </td>
                     ))}
                     <td className="px-2 py-3 sticky right-0 bg-surface">
-                      <ActionMenu items={(() => {
+                      <ActionMenu label={t("common.moreActions")} items={(() => {
                         const hasDirectAccess = ticket.assigneeId === user?.id || ticket.reporterId === user?.id || ticket.status === "open" || can(P.TICKET_VIEW);
                         const isAssigneeOrCreator = ticket.assigneeId === user?.id || ticket.reporterId === user?.id;
                         const isOpen = ticket.status === "open";
                         const isClosed = ticket.status === "resolved" || ticket.status === "discarded";
                         const items = [
-                          { label: t("tickets.view"), onClick: () => { setSelectedTicketId(ticket.id); setTicketMode("view"); } },
-                          ...(!isReporter && hasDirectAccess ? [{ label: t("tickets.edit"), onClick: () => { setSelectedTicketId(ticket.id); setTicketMode("edit"); } }] : []),
+                          { label: t("tickets.view"), onClick: () => openTicket(ticket.id) },
+                          ...(!isReporter && hasDirectAccess ? [{ label: t("tickets.edit"), onClick: () => openTicket(ticket.id, "edit") }] : []),
                           // Agents only on tickets assigned to them; an open one is picked up instead
-                          ...(can(P.TICKET_CHANGE_STATUS) && canMoveTicketStatus(ticket, user?.id, can) ? [{ label: t("tickets.changeStatus"), onClick: () => { bulk.setChangeStatusTicket(ticket); bulk.setSelectedStatus(ticket.status); } }] : []),
+                          ...(can(P.TICKET_CHANGE_STATUS) && canMoveTicketStatus(ticket, user?.id, can) ? [{ label: t("tickets.changeStatus"), onClick: () => { bulk.setChangeStatusTicket(ticket); bulk.setSelectedStatus(ticket.statusId); } }] : []),
                           // Closed: back to work only by reopening, with a reason
                           ...(hasDirectAccess && canReopenTicket(ticket, can) ? [{ label: t("reopen.actionEllipsis"), onClick: () => openReopen(ticket.id) }] : []),
                           // Admin/Supervisor: Assign (any ticket, any state except closed)
                           ...(can(P.TICKET_ASSIGN) && !isClosed ? [{ label: t("tickets.assign"), onClick: () => { setAssignTicketId(ticket.id); setAssignTarget(ticket.assigneeId); setAssignMode("assign"); } }] : []),
                           // Pickup into a chosen status (only open tickets); it assigns the ticket to whoever picks it up
-                          ...(can(P.TICKET_PICKUP) && isOpen ? [{ label: t("tickets.pickup"), onClick: () => { setPickupTarget(ticket); setPickupStatus(PICKUP_STATUSES[0]); } }] : []),
+                          ...(can(P.TICKET_PICKUP) && isOpen ? [{ label: t("tickets.pickup"), onClick: () => { setPickupTarget(ticket); setPickupStatus(defaultStatusOf(ticketStatuses.statuses, PICKUP_STATUSES[0])?.id ?? ""); } }] : []),
                           // Agent: discard an open ticket straight from the queue (spam, duplicates)
                           ...(canDiscardFromQueue(ticket, user?.id, can) ? [{ label: t("tickets.discard"), danger: true, onClick: () => setDiscardTarget(ticket) }] : []),
                           // Agent: Transfer (only if assignee or creator, not closed)
@@ -585,8 +632,8 @@ export default function TicketsPage() {
         <TicketStatusModal
           subtitle={bulk.changeStatusTicket.name}
           selected={bulk.selectedStatus}
-          currentStatus={bulk.changeStatusTicket.status}
-          statuses={statusesFrom(bulk.changeStatusTicket.status)}
+          currentId={bulk.changeStatusTicket.statusId}
+          statuses={statusesFor(ticketStatuses.statuses, statusesFrom(bulk.changeStatusTicket.status), bulk.changeStatusTicket.statusId)}
           assigneeId={bulk.changeStatusTicket.assigneeId}
           onReopen={canReopenTicket(bulk.changeStatusTicket, can) ? () => { const id = bulk.changeStatusTicket!.id; bulk.setChangeStatusTicket(null); bulk.setSelectedStatus(""); openReopen(id); } : undefined}
           onSelect={bulk.setSelectedStatus}
@@ -602,6 +649,7 @@ export default function TicketsPage() {
           ticket={reopenTarget}
           members={members}
           canChooseAssignee={can(P.TICKET_ASSIGN)}
+          statuses={ticketStatuses.statuses}
           droppedOn={reopenDroppedOn}
           onCancel={() => { setReopenTarget(null); setBoardKey((k) => k + 1); }}
           onConfirm={async (data) => {
@@ -622,11 +670,11 @@ export default function TicketsPage() {
           title={t("tickets.pickup")}
           subtitle={pickupTarget.name}
           selected={pickupStatus}
-          statuses={PICKUP_STATUSES}
+          statuses={statusesFor(ticketStatuses.statuses, PICKUP_STATUSES)}
           onSelect={setPickupStatus}
           onConfirm={async () => {
             try {
-              await pickupTicket(workspaceSlug!, pickupTarget.id, pickupStatus);
+              await pickupTicket(workspaceSlug!, pickupTarget.id, { statusId: pickupStatus });
               toast.success(t("tickets.pickedUp"));
               fetchTickets();
               setBoardKey((k) => k + 1);
@@ -663,7 +711,7 @@ export default function TicketsPage() {
 
       {/* Single ticket discard reason modal */}
       {bulk.showDiscardReason && bulk.changeStatusTicket && (
-        <Sheet size="sm" onClose={() => { bulk.setShowDiscardReason(false); bulk.setDiscardReason(""); }}>
+        <Sheet closeLabel={t("common.close")} size="sm" onClose={() => { bulk.setShowDiscardReason(false); bulk.setDiscardReason(""); }}>
           <h3 className="text-base font-body-bold text-heading mb-1">{t("ticketDetail.discardReasonTitle")}</h3>
           <p className="text-sm text-muted mb-4">{t("ticketDetail.discardReasonMessage")}</p>
           <div className="flex flex-col gap-2">
@@ -697,26 +745,21 @@ export default function TicketsPage() {
 
       {/* Bulk status change modal */}
       {bulk.bulkStatusModal && !bulk.bulkDiscardReason && (
-        <Sheet size="sm" onClose={() => { bulk.setBulkStatusModal(false); bulk.setBulkSelectedStatus(""); }}>
-          <h3 className="text-base font-body-bold text-heading mb-1">{t("tickets.changeStatus")}</h3>
-          <p className="text-sm text-muted mb-4">{selectedIds.size} {t("tickets.ticketCount")}</p>
-          <div className="flex flex-col gap-1.5 mb-6">
-            {STATUSES.map((s) => (
-              <button key={s} onClick={() => bulk.setBulkSelectedStatus(s)} className={`w-full text-left px-3 py-2 rounded-lg text-sm font-body-medium transition-colors cursor-pointer ${bulk.bulkSelectedStatus === s ? "bg-surface-active text-primary border border-primary/30" : "text-secondary-text hover:bg-surface-hover border border-transparent"}`}>
-                {tEnum("status", s)}
-              </button>
-            ))}
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button size="sm" color="light" onClick={() => { bulk.setBulkStatusModal(false); bulk.setBulkSelectedStatus(""); }}>{t("ticketDetail.cancel")}</Button>
-            <Button size="sm" color="primary" disabled={!bulk.bulkSelectedStatus} onClick={() => bulk.handleBulkStatusChange()}>{t("ticketDetail.confirmSave")}</Button>
-          </div>
-        </Sheet>
+        <TicketStatusModal
+          subtitle={`${selectedIds.size} ${t("tickets.ticketCount")}`}
+          selected={bulk.bulkSelectedStatus}
+          statuses={statusesFor(ticketStatuses.statuses, STATUSES)}
+          onSelect={bulk.setBulkSelectedStatus}
+          onConfirm={() => bulk.handleBulkStatusChange()}
+          onClose={() => { bulk.setBulkStatusModal(false); bulk.setBulkSelectedStatus(""); }}
+          t={t}
+          tEnum={tEnum}
+        />
       )}
 
       {/* Bulk discard reason modal */}
       {bulk.bulkDiscardReason && (
-        <Sheet size="sm" onClose={() => bulk.setBulkDiscardReason(false)}>
+        <Sheet closeLabel={t("common.close")} size="sm" onClose={() => bulk.setBulkDiscardReason(false)}>
           <h3 className="text-base font-body-bold text-heading mb-1">{t("ticketDetail.discardReasonTitle")}</h3>
           <p className="text-sm text-muted mb-4">{t("ticketDetail.discardReasonMessage")}</p>
           <div className="flex flex-col gap-2">
@@ -799,12 +842,12 @@ export default function TicketsPage() {
       )}
 
       {showCreate && workspaceSlug && (
-        <Sheet onClose={handleCreateClose}>
+        <Sheet closeLabel={t("common.close")} onClose={handleCreateClose}>
           <Suspense fallback={<PageLoader fullScreen={false} />}>
             <TicketCreatePage
               workspaceSlugProp={workspaceSlug}
               initialProjectId={filterProjectId}
-              onCreated={(id) => { setShowCreate(false); setCreateDirty(false); if (id) setSelectedTicketId(id); fetchTickets(); setBoardKey((k) => k + 1); }}
+              onCreated={(id) => { setShowCreate(false); setCreateDirty(false); if (id) openTicket(id); fetchTickets(); setBoardKey((k) => k + 1); }}
               onClose={handleCreateClose}
               onDirtyChange={setCreateDirty}
             />
@@ -813,7 +856,7 @@ export default function TicketsPage() {
       )}
 
       {selectedTicketId && workspaceSlug && (
-        <Sheet hideClose onClose={() => { if (ticketDirty) { fetchTickets(); setBoardKey((k) => k + 1); } setSelectedTicketId(null); setTicketDirty(false); }}>
+        <Sheet closeLabel={t("common.close")} hideClose onClose={() => { if (ticketDirty) { fetchTickets(); setBoardKey((k) => k + 1); } setSelectedTicketId(null); setTicketDirty(false); }}>
           <Suspense fallback={<PageLoader fullScreen={false} />}>
             <TicketDetailPage
               workspaceSlugProp={workspaceSlug}

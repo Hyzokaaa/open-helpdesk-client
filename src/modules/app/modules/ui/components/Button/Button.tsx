@@ -40,11 +40,11 @@ function Button(
     "whitespace-nowrap cursor-pointer",
 
     {
-      "bg-primary-600 hover:bg-primary-700 hover:shadow-lg hover:shadow-primary/30":
+      "bg-primary-700 hover:bg-primary-800 hover:shadow-lg hover:shadow-primary/30":
         color === "primary",
       "bg-surface hover:bg-surface-hover disabled:bg-surface-disabled border-button":
         color === "light",
-      "bg-red-500 hover:bg-red-700 text-white": color === "danger",
+      "bg-red-600 hover:bg-red-700 text-white": color === "danger",
       "border border-red-300 text-red-600 hover:bg-red-50 dark:border-red-900/50 dark:text-red-400 dark:hover:bg-red-900/20":
         color === "danger-light",
       "border border-primary/20 hover:border-primary/40 hover:bg-primary/10 text-primary":

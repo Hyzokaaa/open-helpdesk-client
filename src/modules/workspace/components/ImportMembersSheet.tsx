@@ -234,7 +234,7 @@ export default function ImportMembersSheet({ workspaceSlug, onClose, onImported 
   };
 
   return (
-    <Sheet onClose={onClose}>
+    <Sheet closeLabel={t("common.close")} onClose={onClose}>
       <div className="w-full">
         <h2 className="text-lg font-body-bold text-heading mb-1">{t("import.title")}</h2>
 
@@ -496,7 +496,7 @@ export default function ImportMembersSheet({ workspaceSlug, onClose, onImported 
         {step === "success" && result && (
           <div className="text-center py-6">
             <div className="w-12 h-12 rounded-full bg-green-100 dark:bg-green-900/30 mx-auto flex items-center justify-center mb-4">
-              <svg xmlns="http://www.w3.org/2000/svg" className="w-6 h-6 text-green-600 dark:text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <svg xmlns="http://www.w3.org/2000/svg" className="w-6 h-6 text-green-700 dark:text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               </svg>
             </div>

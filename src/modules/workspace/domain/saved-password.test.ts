@@ -25,4 +25,8 @@ describe("savedPasswordApplies", () => {
     expect(savedPasswordApplies(null, { host: "mail.example.com", user: "support@example.com" })).toBe(false);
     expect(savedPasswordApplies(undefined, { host: "mail.example.com", user: "support@example.com" })).toBe(false);
   });
+
+  it("does not apply when it can no longer be read, even for the same server and user", () => {
+    expect(savedPasswordApplies({ ...saved, unreadable: true }, { host: "mail.example.com", user: "support@example.com" })).toBe(false);
+  });
 });

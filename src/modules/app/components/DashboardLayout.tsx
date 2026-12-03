@@ -94,8 +94,7 @@ export default function DashboardLayout() {
           <div data-scroll-root className="flex flex-col items-center px-6 md:px-8 w-full flex-1 overflow-y-auto">
             <main
               tabIndex={-1}
-              className="flex flex-col grow w-full items-center py-6 min-h-0 outline-none"
-              style={{ maxWidth: "1200px" }}
+              className="flex flex-col grow w-full py-6 min-h-0 outline-none"
             >
               <RouteSuspense>
                 <Outlet />

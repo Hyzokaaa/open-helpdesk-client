@@ -23,6 +23,7 @@ import {
   addProjectCategory,
   removeProjectCategory,
   listProjectCategories,
+  localizeCategories,
 } from "../services/project.service";
 
 const COLOR_MAP: Record<string, string> = {
@@ -38,7 +39,7 @@ const COLOR_MAP: Record<string, string> = {
 };
 
 export default function WorkspaceProjectsPage() {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const { workspaceSlug } = useParams();
   const { can } = usePermissions(workspaceSlug);
   const canManage = can(P.PROJECT_MANAGE);
@@ -94,9 +95,10 @@ export default function WorkspaceProjectsPage() {
     setSheet({ mode: "edit", project, categoriesLoading: true });
 
     Promise.all([
-      listCategories(workspaceSlug),
+      listCategories(workspaceSlug, undefined, { lang }),
       listProjectCategories(workspaceSlug, project.id),
-    ]).then(([cats, projCats]) => {
+    ]).then(([cats, rawProjCats]) => {
+      const projCats = localizeCategories(rawProjCats, lang);
       setAllCategories(cats);
       setProjectCategoryIds(new Set(projCats.map((c) => c.id)));
       setSheet((prev) => prev?.mode === "edit" ? { ...prev, categoriesLoading: false } : prev);
@@ -216,7 +218,7 @@ export default function WorkspaceProjectsPage() {
                     </td>
                     {canManage && (
                     <td className="px-2 py-2.5 text-right">
-                      <ActionMenu items={[
+                      <ActionMenu label={t("common.moreActions")} items={[
                         { label: t("common.edit"), onClick: () => openEdit(p) },
                         { label: t("common.delete"), onClick: () => setDeleteId(p.id), danger: true },
                       ]} />
@@ -232,7 +234,7 @@ export default function WorkspaceProjectsPage() {
       )}
 
       {sheet && (
-        <Sheet onClose={handleClose}>
+        <Sheet closeLabel={t("common.close")} onClose={handleClose}>
           <h2 className="text-lg font-body-bold text-heading mb-6">
             {sheet.mode === "create" ? t("projects.new") : t("projects.editTitle")}
           </h2>

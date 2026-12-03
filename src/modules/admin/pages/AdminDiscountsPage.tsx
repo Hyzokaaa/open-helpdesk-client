@@ -186,7 +186,7 @@ export default function AdminDiscountsPage() {
       )}
 
       {showCreate && (
-        <Sheet onClose={() => { setShowCreate(false); resetForm(); }} size="md">
+        <Sheet closeLabel={t("common.close")} onClose={() => { setShowCreate(false); resetForm(); }} size="md">
           <h3 className="text-lg font-body-bold text-heading mb-3">{t("discounts.new")}</h3>
           <form onSubmit={handleCreate} className="flex flex-col gap-4">
             <FormInput label={t("discounts.description")} required>
@@ -331,7 +331,7 @@ export default function AdminDiscountsPage() {
                   </td>
                   <td className="px-4 py-3 text-muted">{d.expires_at ? formatDate(d.expires_at) : "—"}</td>
                   <td className="px-4 py-3">
-                    <ActionMenu
+                    <ActionMenu label={t("common.moreActions")}
                       items={[
                         {
                           label: d.enabled_for_checkout ? t("discounts.disable") : t("discounts.enable"),

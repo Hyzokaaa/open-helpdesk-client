@@ -173,7 +173,7 @@ export default function WorkspaceCannedResponsesPage() {
                     </span>
                   </td>
                   <td className="px-2 py-3">
-                    <ActionMenu
+                    <ActionMenu label={t("common.moreActions")}
                       items={[
                         ...(can(P.CANNED_RESPONSE_EDIT)
                           ? [{ label: t("cannedResponses.edit"), onClick: () => openEdit(r) }]
@@ -214,7 +214,7 @@ export default function WorkspaceCannedResponsesPage() {
       )}
 
       {showSheet && (
-        <Sheet onClose={handleClose}>
+        <Sheet closeLabel={t("common.close")} onClose={handleClose}>
           <h2 className="text-lg font-body-bold text-heading mb-6">
             {editingId ? t("cannedResponses.edit") : t("cannedResponses.new")}
           </h2>

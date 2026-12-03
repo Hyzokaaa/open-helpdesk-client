@@ -11,7 +11,8 @@ export interface RelatedLink {
 interface Props<Id extends string> {
   sections: MenuSection<Id>[];
   title: (id: Id) => string;
-  onSelect: (id: Id) => void;
+  /** With the field chosen, if it was one, to scroll to it. */
+  onSelect: (id: Id, fieldId?: string) => void;
   /** Pages of their own that people look for among the settings, offered when the search matches them. */
   related?: RelatedLink[];
   onRelated?: (path: string) => void;
@@ -19,7 +20,7 @@ interface Props<Id extends string> {
   large?: boolean;
 }
 
-type Option<Id extends string> = { kind: "section"; id: Id; field: string | null } | { kind: "page"; link: RelatedLink };
+type Option<Id extends string> = { kind: "section"; id: Id; field: string | null; fieldId: string | null } | { kind: "page"; link: RelatedLink };
 
 
 /**
@@ -36,7 +37,7 @@ export default function SettingsMenuSearch<Id extends string>({ sections, title,
   const rootRef = useRef<HTMLDivElement>(null);
 
   const options = useMemo<Option<Id>[]>(() => {
-    const found: Option<Id>[] = searchMenu(sections, query, title, lang).map((r) => ({ kind: "section", id: r.id, field: r.field }));
+    const found: Option<Id>[] = searchMenu(sections, query, lang).map((r) => ({ kind: "section", id: r.id, field: r.field, fieldId: r.fieldId }));
     const ws = foldText(query).split(/\s+/).filter(Boolean);
     const pages: Option<Id>[] = ws.length === 0 ? [] : related
       .filter((link) => ws.every((w) => foldText(link.label).includes(w)))
@@ -74,7 +75,7 @@ export default function SettingsMenuSearch<Id extends string>({ sections, title,
   const choose = (option: Option<Id>) => {
     setQuery("");
     setOpen(false);
-    if (option.kind === "section") onSelect(option.id);
+    if (option.kind === "section") onSelect(option.id, option.fieldId ?? undefined);
     else onRelated?.(option.link.path);
   };
 

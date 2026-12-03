@@ -56,14 +56,15 @@ export type SignInEntry =
   | { kind: "handoff"; redirect: string; signIn?: string };
 
 /**
- * The sign-in page on arrival. A closed portal leads to the panel: whoever is signed in here goes
- * straight on, and a custom domain first looks for the installation's session, coming back to
- * this same page without one. An open portal's sign-in never leaves this domain (#37); nor does
- * a sign-in after an expiry, which ended that session too.
+ * The sign-in page on arrival. Whoever is already signed in here goes straight on to where they
+ * were going (the panel when nothing says), from any sign-in page, unless sent after an expiry,
+ * which ended that session. Without a session, a closed portal's sign-in and the team's on a
+ * custom domain first look for the installation's session, coming back to this same page without
+ * one. An open portal's sign-in never leaves this domain (#37); nor does a sign-in after an expiry.
  */
 export function signInEntry(state: SessionState & { search: URLSearchParams; closedPortal: boolean; currentUrl: string }): SignInEntry {
   const { search, closedPortal } = state;
-  if (closedPortal && state.hasSession) return { kind: "go", redirect: search.get("redirect") };
+  if (state.hasSession && search.get("expired") !== "1") return { kind: "go", redirect: search.get("redirect") };
   if (!state.canHandoff || state.handoffTriedRecently || search.get("expired") === "1") return { kind: "form" };
   if (search.get("from") === "portal" && !closedPortal) return { kind: "form" };
   return {

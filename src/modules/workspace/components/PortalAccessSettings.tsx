@@ -74,7 +74,7 @@ export default function PortalAccessSettings({ slug, access, portalUrl, onChange
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-4">
+      <div data-setting="portal-open" className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <div id="portal-access-portal" className="flex flex-wrap items-center gap-2 text-sm font-body-medium text-heading">
             {t("portalAccess.portal")}
@@ -93,7 +93,7 @@ export default function PortalAccessSettings({ slug, access, portalUrl, onChange
         />
       </div>
 
-      <div className="flex items-start justify-between gap-4">
+      <div data-setting="portal-public-kb" className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <div id="portal-access-kb" className="flex flex-wrap items-center gap-2 text-sm font-body-medium text-heading">
             {t("portalAccess.kb")}

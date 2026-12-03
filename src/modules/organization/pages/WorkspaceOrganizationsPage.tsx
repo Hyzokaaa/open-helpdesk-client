@@ -1,4 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import clsx from "clsx";
+import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, horizontalListSortingStrategy } from "@dnd-kit/sortable";
+import SortableTh from "@modules/app/modules/ui/components/SortableTh/SortableTh";
+import useColumnDrag from "@modules/shared/hooks/useColumnDrag";
+import { type OrganizationSortKey, type SortOrder, nextSort, sortOrganizations } from "../domain/organization-sort";
 import { useParams } from "react-router";
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
@@ -13,6 +19,8 @@ import BrandLogo from "@modules/app/components/BrandLogo";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
 import { P } from "@modules/workspace/domain/permissions";
 import useTranslation from "@modules/app/i18n/useTranslation";
+import { TranslationKey } from "@modules/app/i18n/translations";
+import { HttpResponseError } from "@modules/app/modules/http/domain/http";
 import Select from "@modules/app/modules/ui/components/Select/Select";
 import {
   type Organization,
@@ -31,11 +39,31 @@ import {
   listMembers,
   type WorkspaceMember,
 } from "@modules/workspace/services/workspace.service";
+import { normalizeOrganizationReference, suggestOrganizationReference } from "../domain/organization-reference";
+
+/** The server's reasons a reference is refused, by their stable code, in the user's language. */
+const REFERENCE_ERRORS: Record<string, TranslationKey> = {
+  "organization-reference-invalid": "organizations.referenceInvalid",
+  "organization-reference-taken": "organizations.referenceTaken",
+};
+
+/** The list's columns, in their usual order; each can be dragged to another place, like the ticket list's. */
+const ORGANIZATION_COLUMNS: { key: string; labelKey: TranslationKey; className?: string; numeric?: boolean; sortKey?: OrganizationSortKey }[] = [
+  { key: "name", labelKey: "organizations.name", sortKey: "name" },
+  { key: "domains", labelKey: "organizations.domains", className: "hidden md:table-cell" },
+  { key: "members", labelKey: "organizations.members", className: "hidden sm:table-cell", numeric: true, sortKey: "members" },
+  { key: "openTickets", labelKey: "organizations.openTickets", numeric: true, sortKey: "openTickets" },
+  { key: "totalTickets", labelKey: "organizations.totalTickets", className: "hidden sm:table-cell", numeric: true, sortKey: "totalTickets" },
+];
 
 export default function WorkspaceOrganizationsPage() {
   const { workspaceSlug } = useParams();
   const { can } = usePermissions(workspaceSlug);
   const { t } = useTranslation();
+  const { order, handleDragEnd, reorder } = useColumnDrag(ORGANIZATION_COLUMNS.map((c) => c.key));
+  const sensors = useSensors(useSensor(PointerSensor));
+  // Until a column is clicked the list keeps the server's order
+  const [sort, setSort] = useState<{ key: OrganizationSortKey | null; order: SortOrder }>({ key: null, order: "ASC" });
 
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,6 +75,8 @@ export default function WorkspaceOrganizationsPage() {
   const [description, setDescription] = useState("");
   const [domainsInput, setDomainsInput] = useState("");
   const [notes, setNotes] = useState("");
+  const [reference, setReference] = useState("");
+  const [referenceError, setReferenceError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -57,8 +87,10 @@ export default function WorkspaceOrganizationsPage() {
   const [originalDescription, setOriginalDescription] = useState("");
   const [originalDomainsInput, setOriginalDomainsInput] = useState("");
   const [originalNotes, setOriginalNotes] = useState("");
+  const [originalReference, setOriginalReference] = useState("");
 
-  const isDirty = name !== originalName || description !== originalDescription || domainsInput !== originalDomainsInput || notes !== originalNotes;
+  const isDirty = name !== originalName || description !== originalDescription || domainsInput !== originalDomainsInput || notes !== originalNotes
+    || reference !== originalReference;
 
   // Members state (for edit sheet)
   const [orgMembers, setOrgMembers] = useState<OrganizationMember[]>([]);
@@ -90,10 +122,13 @@ export default function WorkspaceOrganizationsPage() {
     setDescription("");
     setDomainsInput("");
     setNotes("");
+    setReference("");
+    setReferenceError(null);
     setOriginalName("");
     setOriginalDescription("");
     setOriginalDomainsInput("");
     setOriginalNotes("");
+    setOriginalReference("");
     setSheet({ mode: "create" });
   };
 
@@ -102,10 +137,13 @@ export default function WorkspaceOrganizationsPage() {
     setDescription(org.description ?? "");
     setDomainsInput(org.domains.join(", "));
     setNotes(org.notes ?? "");
+    setReference(org.reference ?? "");
+    setReferenceError(null);
     setOriginalName(org.name);
     setOriginalDescription(org.description ?? "");
     setOriginalDomainsInput(org.domains.join(", "));
     setOriginalNotes(org.notes ?? "");
+    setOriginalReference(org.reference ?? "");
     setSheet({ mode: "edit", org });
     setOrgMembers([]);
     setAddMemberUserId(null);
@@ -119,6 +157,14 @@ export default function WorkspaceOrganizationsPage() {
   };
 
   const closeSheet = () => setSheet(null);
+
+  // Only offered, never saved on its own: a reference is chosen by the person
+  const suggestedReference = reference ? "" : suggestOrganizationReference(name);
+
+  const changeReference = (value: string) => {
+    setReference(normalizeOrganizationReference(value));
+    setReferenceError(null);
+  };
 
   const handleClose = () => {
     if (isDirty) {
@@ -138,6 +184,7 @@ export default function WorkspaceOrganizationsPage() {
           name,
           description: description || undefined,
           domains: parseDomains(domainsInput),
+          reference: reference || null,
         });
         toast.success(t("organizations.created"));
         fetchOrganizations();
@@ -150,13 +197,17 @@ export default function WorkspaceOrganizationsPage() {
           description: description || null,
           notes: notes || null,
           domains: parseDomains(domainsInput),
+          reference: reference || null,
         });
         toast.success(t("organizations.updated"));
       }
       closeSheet();
       fetchOrganizations();
-    } catch {
-      toast.error(t("common.saveError"));
+    } catch (err) {
+      const e = err as HttpResponseError;
+      const referenceKey = e?.code ? REFERENCE_ERRORS[e.code] : undefined;
+      if (referenceKey) setReferenceError(t(referenceKey));
+      else toast.error(t("common.saveError"));
     } finally {
       setSubmitting(false);
     }
@@ -237,8 +288,9 @@ export default function WorkspaceOrganizationsPage() {
 
   const editingLogo = sheet?.mode === "edit" ? sheet.org.logo : null;
   const query = search.toLowerCase();
-  const visibleOrganizations = organizations.filter((o) =>
-    !query || o.name.toLowerCase().includes(query) || o.domains.some((d) => d.includes(query)));
+  const visibleOrganizations = sortOrganizations(organizations.filter((o) =>
+    !query || o.name.toLowerCase().includes(query) || o.domains.some((d) => d.includes(query))
+    || !!o.reference?.toLowerCase().includes(query)), sort.key, sort.order);
 
   return (
     <div className="w-full">
@@ -278,16 +330,30 @@ export default function WorkspaceOrganizationsPage() {
             action={<Button size="sm" color="light" onClick={() => setSearch("")}>{t("emptyState.clearFilters")}</Button>}
           />
         ) : (
-        <div className="bg-surface border border-border-card rounded-lg overflow-hidden">
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+        <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
           <table className="w-full">
             <thead>
+              <SortableContext items={order} strategy={horizontalListSortingStrategy}>
               <tr className="border-b border-border-card bg-surface-hover">
-                <th className="px-4 py-2 text-left text-xs font-body-semibold text-subtle uppercase w-10" />
-                <th className="px-4 py-2 text-left text-xs font-body-semibold text-subtle uppercase">{t("organizations.name")}</th>
-                <th className="px-4 py-2 text-left text-xs font-body-semibold text-subtle uppercase hidden md:table-cell">{t("organizations.domains")}</th>
-                <th className="px-4 py-2 text-right text-xs font-body-semibold text-subtle uppercase hidden sm:table-cell">{t("organizations.members")}</th>
-                {canManage && <th className="px-2 py-2 w-10" />}
+                <th className="px-4 py-3 w-10" />
+                {reorder(ORGANIZATION_COLUMNS).map((col) => (
+                  <SortableTh
+                    key={col.key}
+                    id={col.key}
+                    sortable={!!col.sortKey}
+                    onClick={() => col.sortKey && setSort((current) => nextSort(current, col.sortKey!))}
+                    className={clsx(col.className, col.numeric && "[&>div]:justify-end")}
+                  >
+                    {t(col.labelKey)}
+                    {col.sortKey && sort.key === col.sortKey && (
+                      <span className="text-primary">{sort.order === "ASC" ? "↑" : "↓"}</span>
+                    )}
+                  </SortableTh>
+                ))}
+                {canManage && <th className="px-2 py-3 w-10" />}
               </tr>
+              </SortableContext>
             </thead>
             <tbody>
               {visibleOrganizations.map((org) => (
@@ -301,29 +367,49 @@ export default function WorkspaceOrganizationsPage() {
                       </div>
                     )}
                   </td>
-                  <td className="px-4 py-2.5">
-                    <span className="text-sm font-body-medium text-heading">{org.name}</span>
-                    {org.description && (
-                      <p className="text-xs text-muted truncate max-w-xs">{org.description}</p>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5 hidden md:table-cell">
-                    {org.domains.length > 0 ? (
-                      <div className="flex flex-wrap gap-1">
-                        {org.domains.map((d) => (
-                          <span key={d} className="text-xs bg-surface-hover text-heading px-2 py-0.5 rounded">{d}</span>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-xs text-muted">—</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5 text-right hidden sm:table-cell">
-                    <span className="text-xs text-muted">{org.memberCount ?? 0}</span>
-                  </td>
+                  {reorder(ORGANIZATION_COLUMNS).map((col) => (
+                    <td key={col.key} className={clsx("px-4 py-2.5", col.className, col.numeric && "text-right")}>
+                      {col.key === "name" && (
+                        <>
+                        <span className="text-sm font-body-medium text-heading">{org.name}</span>
+                        {org.reference && (
+                          <span className="ml-2 align-middle font-mono text-xs text-heading bg-surface-hover px-1.5 py-0.5 rounded">{org.reference}</span>
+                        )}
+                        {org.needsReference && (
+                          // The workspace's references carry the organization: without a code its tickets go without it
+                          canManage ? (
+                            <button type="button" onClick={() => openEdit(org)} title={t("organizations.noReferenceHint")}
+                              className="ml-2 align-middle text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-900/20 px-1.5 py-0.5 rounded cursor-pointer hover:underline">
+                              {t("organizations.noReference")}
+                            </button>
+                          ) : (
+                            <span title={t("organizations.noReferenceHint")} className="ml-2 align-middle text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-900/20 px-1.5 py-0.5 rounded">
+                              {t("organizations.noReference")}
+                            </span>
+                          )
+                        )}
+                        {org.description && (
+                          <p className="text-xs text-muted truncate max-w-xs">{org.description}</p>
+                        )}
+                        </>
+                      )}
+                      {col.key === "domains" && (org.domains.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {org.domains.map((d) => (
+                            <span key={d} className="text-xs bg-surface-hover text-heading px-2 py-0.5 rounded">{d}</span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted">—</span>
+                      ))}
+                      {col.key === "members" && <span className="text-xs text-muted">{org.memberCount ?? 0}</span>}
+                      {col.key === "openTickets" && <span className="text-xs text-muted">{org.tickets ? org.tickets.open : "—"}</span>}
+                      {col.key === "totalTickets" && <span className="text-xs text-muted">{org.tickets ? org.tickets.total : "—"}</span>}
+                    </td>
+                  ))}
                   {canManage && (
                     <td className="px-2 py-2.5 text-right">
-                      <ActionMenu items={[
+                      <ActionMenu label={t("common.moreActions")} items={[
                         { label: t("common.edit"), onClick: () => openEdit(org) },
                         { label: t("common.delete"), onClick: () => setDeleteId(org.id), danger: true },
                       ]} />
@@ -334,25 +420,49 @@ export default function WorkspaceOrganizationsPage() {
             </tbody>
           </table>
         </div>
+        </DndContext>
         )}
         </>
       )}
 
       {/* Create / Edit Sheet */}
       {sheet && (
-        <Sheet onClose={handleClose}>
+        <Sheet closeLabel={t("common.close")} onClose={handleClose}>
           <h2 className="text-lg font-body-bold text-heading mb-6">
             {sheet.mode === "create" ? t("organizations.new") : t("organizations.editTitle")}
           </h2>
           <form onSubmit={handleSubmit}>
             <FormInput label={t("organizations.name")} required>
-              <Input placeholder="IMSM Ltd" value={name} onChange={setName} autoFocus />
+              <Input placeholder="ABC Company" value={name} onChange={setName} autoFocus />
+            </FormInput>
+            <FormInput label={t("organizations.reference")} className="max-w-xs">
+              <div className="flex items-center gap-2">
+                <Input
+                  placeholder={suggestedReference || "ABC"}
+                  value={reference}
+                  onChange={changeReference}
+                  maxLength={10}
+                  invalid={!!referenceError}
+                  describedBy="organization-reference-hint"
+                />
+                {suggestedReference && (
+                  <Button size="sm" color="light" type="button" className="shrink-0" onClick={() => changeReference(suggestedReference)}>
+                    {t("organizations.useReference").replace("{reference}", suggestedReference)}
+                  </Button>
+                )}
+              </div>
+              <p
+                id="organization-reference-hint"
+                className={referenceError ? "text-exs text-red-600 dark:text-red-400 mt-1" : "text-exs text-muted mt-1"}
+              >
+                {referenceError ?? t("organizations.referenceHint")}
+              </p>
             </FormInput>
             <FormInput label={t("organizations.description")}>
               <Input placeholder={t("organizations.descriptionPlaceholder")} value={description} onChange={setDescription} />
             </FormInput>
             <FormInput label={t("organizations.domains")}>
-              <Input placeholder="imsm.com, imsm.co.uk" value={domainsInput} onChange={setDomainsInput} />
+              <Input placeholder="abccompany.com, abccompany.co.uk" value={domainsInput} onChange={setDomainsInput} />
               <p className="text-exs text-muted mt-1">{t("organizations.domainsHint")}</p>
             </FormInput>
 

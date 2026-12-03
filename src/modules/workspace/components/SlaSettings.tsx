@@ -160,15 +160,15 @@ export default function SlaSettings({ slug }: Props) {
         {t("workspaceSettings.slaDescription")}
       </p>
 
-      <div className="mb-4 overflow-x-auto">
+      <div data-setting="sla-targets" className="mb-4 overflow-x-auto">
         <table className="w-full">
           <thead>
             <tr className="text-left">
               <th className="text-xs font-body-semibold text-heading pb-2 pr-3 w-24" />
-              <th className="text-xs font-body-semibold text-heading pb-2 px-3">
+              <th data-setting="sla-first-response" className="text-xs font-body-semibold text-heading pb-2 px-3">
                 {t("workspaceSettings.slaFirstResponse")}
               </th>
-              <th className="text-xs font-body-semibold text-heading pb-2 pl-3">
+              <th data-setting="sla-resolution" className="text-xs font-body-semibold text-heading pb-2 pl-3">
                 {t("workspaceSettings.slaResolution")}
               </th>
             </tr>
@@ -224,7 +224,7 @@ export default function SlaSettings({ slug }: Props) {
       </div>
 
       {!locked && (
-        <div className="flex justify-end gap-2">
+        <div data-setting="remove-sla" className="flex justify-end gap-2">
           {policy && (
             <Button size="xs" color="light" onClick={handleRemove} loading={saving}>
               {t("workspaceSettings.slaRemove")}

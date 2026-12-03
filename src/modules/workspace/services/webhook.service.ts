@@ -7,6 +7,8 @@ export interface WebhookDto {
   events: string[];
   secret?: string;
   isActive: boolean;
+  /** Its secret was saved encrypted and the key changed: nothing is sent until it is created again */
+  secretUnreadable?: boolean;
   createdAt: string;
 }
 

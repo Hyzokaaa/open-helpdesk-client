@@ -37,18 +37,21 @@ export default function TicketDetailsCard({
   // A target that no longer applies (closed without that milestone) shows nothing
   const frStatus = isTerminal && !ticket.firstResponseAt ? null : slaTargetStatus({
     targetHours: frTarget, createdAt: ticket.createdAt, completedAt: ticket.firstResponseAt, breached: ticket.firstResponseBreached,
+    pausedSeconds: ticket.slaPausedSeconds, pausedAt: ticket.slaPausedAt,
   });
   const resStatus = isDiscarded ? null : slaTargetStatus({
     targetHours: resTarget, createdAt: ticket.createdAt, completedAt: ticket.resolvedAt, breached: ticket.resolutionBreached,
+    pausedSeconds: ticket.slaPausedSeconds, pausedAt: ticket.slaPausedAt,
   });
 
   /** "target 4h · met", "target 24h · 3h 10m left": the line under a time */
   const slaLine = (hours: number, status: SlaTargetStatus) => {
     const target = t("ticketDetail.slaTargetHours").replace("{hours}", String(hours));
     const [text, color] =
-      status.kind === "met" ? [t("ticketDetail.slaMetShort"), "text-green-600"]
+      status.kind === "met" ? [t("ticketDetail.slaMetShort"), "text-green-700 dark:text-green-400"]
       : status.kind === "missed" ? [t("ticketDetail.slaMissedShort"), "text-red-500"]
       : status.kind === "overdue" ? [t("ticketDetail.slaOverdue").replace("{time}", formatDuration(status.ms)), "text-red-500"]
+      : status.kind === "paused" ? [t("ticketDetail.slaPaused").replace("{time}", formatDuration(status.ms)), "text-purple-600 dark:text-purple-400"]
       : [t("ticketDetail.slaLeft").replace("{time}", formatDuration(status.ms)), status.low ? "text-amber-500" : ""];
     return <>{target} · <span className={color}>{text}</span></>;
   };
@@ -56,7 +59,7 @@ export default function TicketDetailsCard({
 
   return (
     <Card className="p-4">
-      <p className="text-xs text-subtle font-body-semibold mb-1">
+      <p className="text-xs text-muted font-body-bold uppercase tracking-wider mb-2">
         {t("ticketDetail.times")}
       </p>
       <div className="divide-y divide-border-card/50">

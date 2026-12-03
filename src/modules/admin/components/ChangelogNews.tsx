@@ -14,8 +14,7 @@ import { newestVersion } from "../domain/changelog-news";
  * newest version, folded.
  */
 export default function ChangelogNews() {
-  const { t, lang: uiLang } = useTranslation();
-  const lang = (uiLang === "es" ? "es" : "en") as "en" | "es";
+  const { t, lang } = useTranslation();
   const { changelog, unseen, markSeen } = useChangelogNews(true);
   const [shown, setShown] = useState<ChangelogVersion[] | null>(null);
 

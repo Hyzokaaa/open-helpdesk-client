@@ -75,7 +75,7 @@ export default function WebhookSettings({ slug }: Props) {
 
   return (
     <div>
-      <div className="flex justify-end mb-3">
+      <div data-setting="webhook-add" className="flex justify-end mb-3">
         <Button size="xs" color="light" onClick={() => setShowSheet(true)}>
           {t("webhooks.add")}
         </Button>
@@ -84,7 +84,7 @@ export default function WebhookSettings({ slug }: Props) {
       {webhooks.length === 0 ? (
         <p className="text-xs text-muted">{t("webhooks.empty")}</p>
       ) : (
-        <div className="space-y-2">
+        <div data-setting="webhook-list" className="space-y-2">
           {webhooks.map((w) => (
             <div key={w.id} className="flex items-center justify-between px-3 py-2.5 rounded-lg border border-border-card bg-surface">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -96,9 +96,10 @@ export default function WebhookSettings({ slug }: Props) {
                     {" · "}
                     {w.isActive ? t("webhooks.active") : t("webhooks.inactive")}
                   </p>
+                  {w.secretUnreadable && <p className="text-exs text-amber-700 dark:text-amber-300 mt-0.5">{t("webhooks.secretUnreadable")}</p>}
                 </div>
               </div>
-              <ActionMenu
+              <ActionMenu label={t("common.moreActions")}
                 items={[
                   {
                     label: w.isActive ? t("webhooks.disable") : t("webhooks.enable"),
@@ -121,7 +122,7 @@ export default function WebhookSettings({ slug }: Props) {
       )}
 
       {showSheet && (
-        <Sheet size="sm" onClose={handleSheetClose}>
+        <Sheet closeLabel={t("common.close")} size="sm" onClose={handleSheetClose}>
           <WebhookForm slug={slug} webhook={editWebhook} onSaved={handleSaved} onDirtyChange={(d) => { isDirtyRef.current = d; }} />
         </Sheet>
       )}

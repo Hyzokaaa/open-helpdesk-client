@@ -22,7 +22,10 @@ import {
   deleteMailbox,
   type MailboxDto,
 } from "../services/mailbox.service";
-import { MailboxForm } from "../components/MailboxSettings";
+import MailboxAddFlow from "../components/email-addresses/MailboxAddFlow";
+import MailboxEditSheet from "../components/email-addresses/MailboxEditSheet";
+import { defaultSenderView } from "../domain/email-addresses";
+import WorkspaceLanguageField, { initialWorkspaceLanguage } from "../components/WorkspaceLanguageField";
 import {
   InvitationItem,
   listInvitations,
@@ -30,7 +33,7 @@ import {
   cancelInvitation,
   getInvitationLink,
 } from "../services/invitation.service";
-import { getEmailSender } from "../services/email-sender.service";
+import { getEmailSender, type EmailSenderDto } from "../services/email-sender.service";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useConfig from "@modules/app/hooks/useConfig";
 import useUser from "@modules/user/hooks/useUser";
@@ -43,17 +46,18 @@ const ROLES = ["admin", "supervisor", "agent"] as const;
 
 export default function WorkspaceCreatePage() {
   const navigate = useNavigate();
-  const { t, tEnum } = useTranslation();
-  const { emailConfigured, domainWorkspaces, loading: configLoading } = useConfig();
+  const { t, tEnum, lang } = useTranslation();
+  const { emailConfigured, systemEmailFrom, domainWorkspaces, loading: configLoading } = useConfig();
   const { user, loading: userLoading } = useUser();
 
   const [step, setStep] = useState<Step>("workspace");
   const [slug, setSlug] = useState("");
-  const [supportEmail, setSupportEmail] = useState<string | null>(null);
 
   // Step 1: Workspace
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  // The creator's language, already picked: changing it is the exception
+  const [language, setLanguage] = useState(() => initialWorkspaceLanguage(lang));
   const [creating, setCreating] = useState(false);
   const [slugPreview, setSlugPreview] = useState("");
   const [slugAvailable, setSlugAvailable] = useState<boolean | null>(null);
@@ -76,6 +80,8 @@ export default function WorkspaceCreatePage() {
   const [editMailbox, setEditMailbox] = useState<MailboxDto | null>(null);
   const [deleteMailboxId, setDeleteMailboxId] = useState<string | null>(null);
   const [hasWorkspaceSender, setHasWorkspaceSender] = useState(false);
+  // The default sender itself, for how a new address can reply; undefined until known
+  const [workspaceSender, setWorkspaceSender] = useState<EmailSenderDto | null | undefined>(undefined);
 
   // Step 4: Invite
   const [invitations, setInvitations] = useState<InvitationItem[]>([]);
@@ -90,7 +96,7 @@ export default function WorkspaceCreatePage() {
   const fetchDepartments = () => { if (slug) listDepartments(slug).then(setDepartments).catch(() => {}); };
   const fetchMailboxes = () => { if (slug) listMailboxes(slug).then(setMailboxes).catch(() => {}); };
   const fetchInvitations = () => { if (slug) listInvitations(slug).then(setInvitations).catch(() => {}); };
-  const checkSender = () => { if (slug) getEmailSender(slug).then((s) => setHasWorkspaceSender(!!s)).catch(() => {}); };
+  const checkSender = () => { if (slug) getEmailSender(slug).then((s) => { setHasWorkspaceSender(!!s); setWorkspaceSender(s); }).catch(() => {}); };
 
   useEffect(() => {
     if (!slug) return;
@@ -127,9 +133,8 @@ export default function WorkspaceCreatePage() {
     if (!name.trim()) return;
     setCreating(true);
     try {
-      const ws = await createWorkspace({ name: name.trim(), description: description.trim() });
+      const ws = await createWorkspace({ name: name.trim(), description: description.trim(), defaultLanguage: language });
       setSlug(ws.slug);
-      if (ws.supportEmail) setSupportEmail(ws.supportEmail);
       toast.success(t("workspaces.created"));
       setStep("departments");
     } catch (err: any) {
@@ -236,7 +241,7 @@ export default function WorkspaceCreatePage() {
   }
 
   return (
-    <Sheet onClose={step === "workspace" ? handleClose : goToWorkspace}>
+    <Sheet closeLabel={t("common.close")} onClose={step === "workspace" ? handleClose : goToWorkspace}>
       <div className="w-full">
         {/* Progress */}
         <div className="flex gap-1 mb-4 pr-9">
@@ -263,7 +268,7 @@ export default function WorkspaceCreatePage() {
                 {slugPreview && (
                   <div className="mt-1.5">
                     <span className="text-exs text-muted">{t("workspaces.url")}: </span>
-                    <span className={`text-exs font-body-medium ${slugAvailable ? "text-green-600" : "text-danger"}`}>
+                    <span className={`text-exs font-body-medium ${slugAvailable ? "text-green-700 dark:text-green-400" : "text-danger"}`}>
                       /{slugPreview}
                       {checkingSlug ? " …" : slugAvailable ? " ✓" : " ✗"}
                     </span>
@@ -288,6 +293,7 @@ export default function WorkspaceCreatePage() {
               <FormInput label={t("workspaces.description")}>
                 <Input placeholder={t("workspaces.descriptionPlaceholder")} value={description} onChange={setDescription} />
               </FormInput>
+              <WorkspaceLanguageField value={language} onChange={setLanguage} />
               <div className="flex justify-end gap-2 mt-2">
                 <Button size="sm" color="light" onClick={handleClose}>{t("workspaces.cancel")}</Button>
                 <Button type="submit" size="sm" loading={creating} disabled={!name.trim() || slugAvailable !== true}>{t("wizard.next")}</Button>
@@ -323,7 +329,7 @@ export default function WorkspaceCreatePage() {
                           <span className="text-sm font-body-medium text-heading">{d.name}</span>
                           {d.description && <span className="text-xs text-muted ml-2">{d.description}</span>}
                         </div>
-                        <ActionMenu items={[
+                        <ActionMenu label={t("common.moreActions")} items={[
                           { label: t("ticketDetail.edit"), onClick: () => { setEditDeptId(d.id); setEditDeptName(d.name); setEditDeptDesc(d.description ?? ""); } },
                           { label: t("members.remove"), onClick: () => setDeleteDeptId(d.id), danger: true },
                         ]} />
@@ -377,7 +383,7 @@ export default function WorkspaceCreatePage() {
                       <span className="text-sm font-body-medium text-heading">{m.address}</span>
                       <StatusBadge label={m.isActive ? t("emailRules.active") : t("emailRules.inactive")} color={m.isActive ? "green" : "gray"} size="xs" />
                     </div>
-                    <ActionMenu items={[
+                    <ActionMenu label={t("common.moreActions")} items={[
                       { label: t("ticketDetail.edit"), onClick: () => { setEditMailbox(m); setShowMailboxForm(true); } },
                       { label: t("members.remove"), onClick: () => setDeleteMailboxId(m.id), danger: true },
                     ]} />
@@ -388,15 +394,27 @@ export default function WorkspaceCreatePage() {
 
             {showMailboxForm ? (
               <>
-                <MailboxForm
-                  slug={slug}
-                  mailbox={editMailbox}
-                  onSaved={handleMailboxSaved}
-                  onPlanLimit={() => false}
-                />
-                <div className="flex justify-end mt-2">
-                  <Button size="sm" color="light" onClick={() => { setShowMailboxForm(false); setEditMailbox(null); }}>{t("workspaces.cancel")}</Button>
-                </div>
+                {/* The same add flow and address sheet as in the settings, without the default sender's links */}
+                {editMailbox ? (
+                  <MailboxEditSheet
+                    slug={slug}
+                    mailbox={editMailbox}
+                    otherMailboxes={mailboxes.filter((m) => m.id !== editMailbox.id)}
+                    initialTab="inbound"
+                    defaultSenderView={defaultSenderView(workspaceSender, { emailConfigured, systemEmailFrom })}
+                    onSaved={handleMailboxSaved}
+                    onDeleted={() => { setShowMailboxForm(false); setEditMailbox(null); fetchMailboxes(); }}
+                    onCancel={() => { setShowMailboxForm(false); setEditMailbox(null); }}
+                  />
+                ) : (
+                  <MailboxAddFlow
+                    slug={slug}
+                    otherMailboxes={mailboxes}
+                    defaultSenderView={defaultSenderView(workspaceSender, { emailConfigured, systemEmailFrom })}
+                    onAdded={handleMailboxSaved}
+                    onCancel={() => setShowMailboxForm(false)}
+                  />
+                )}
               </>
             ) : (
               <Button size="sm" color="light" onClick={() => { setEditMailbox(null); setShowMailboxForm(true); }}>
@@ -453,7 +471,7 @@ export default function WorkspaceCreatePage() {
                         <td className="px-3 py-2 text-sm text-body">{inv.email}</td>
                         <td className="px-3 py-2"><StatusBadge label={tEnum("role", inv.role)} color="gray" size="xs" /></td>
                         <td className="px-2 py-2">
-                          <ActionMenu items={[
+                          <ActionMenu label={t("common.moreActions")} items={[
                             { label: t("invitations.copyLink"), onClick: () => handleCopyLink(inv.id) },
                             { label: t("invitations.cancel"), onClick: () => setCancelInvId(inv.id), danger: true },
                           ]} />
@@ -512,15 +530,6 @@ export default function WorkspaceCreatePage() {
             <div className="text-4xl mb-3">🎉</div>
             <h3 className="text-lg font-body-bold text-heading mb-2">{t("wizard.done")}</h3>
             <p className="text-sm text-muted mb-4">{t("wizard.doneDesc")}</p>
-            {supportEmail && (
-              <div className="mb-4">
-                <div className="bg-page rounded-lg px-4 py-3 mb-2">
-                  <p className="text-xs text-muted mb-1">{t("workspaceSettings.supportEmail")}</p>
-                  <p className="text-sm font-body-bold text-heading break-all">{supportEmail}</p>
-                </div>
-                <p className="text-xs text-muted">{t("onboarding.supportEmailHint")}</p>
-              </div>
-            )}
             <div className="flex justify-center">
               <Button onClick={goToWorkspace}>{t("wizard.goToWorkspace")}</Button>
             </div>

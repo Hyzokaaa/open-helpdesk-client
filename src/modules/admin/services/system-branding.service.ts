@@ -5,6 +5,8 @@ export interface SystemBranding {
   appSubtitle: string | null;
   logo: string | null;
   icon: string | null;
+  /** Missing on older servers (blobs) */
+  avatarStyle?: string | null;
 }
 
 export async function getSystemBranding(): Promise<SystemBranding> {
@@ -12,7 +14,7 @@ export async function getSystemBranding(): Promise<SystemBranding> {
   return res.data;
 }
 
-export async function updateSystemBranding(data: { appName?: string | null; appSubtitle?: string | null }): Promise<SystemBranding> {
+export async function updateSystemBranding(data: { appName?: string | null; appSubtitle?: string | null; avatarStyle?: string | null }): Promise<SystemBranding> {
   const res = await http.patch<SystemBranding>("/admin/branding", data);
   return res.data;
 }

@@ -5,6 +5,7 @@ import Button from "@modules/app/modules/ui/components/Button/Button";
 import FormInput from "@modules/app/modules/ui/components/FormInput/FormInput";
 import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
 import useTranslation from "@modules/app/i18n/useTranslation";
+import { uiLanguageOf } from "@modules/app/i18n/translations";
 import {
   setCustomDomain,
   verifyCustomDomain,
@@ -115,7 +116,7 @@ export default function CustomDomainSettings({ slug, currentDomain, verified, ve
         {canSkipVerification ? t("customDomain.descDirect") : t("customDomain.descWithDns")}
       </p>
 
-      <div className="flex items-end gap-2">
+      <div data-setting="custom-domain-address" className="flex items-end gap-2">
         <FormInput label={t("customDomain.label")} className="flex-1 !mb-0">
           <Input
             value={domain}
@@ -131,7 +132,7 @@ export default function CustomDomainSettings({ slug, currentDomain, verified, ve
 
       {hasDomain && (
         <div className="space-y-3">
-          <div className="flex items-center gap-2">
+          <div data-setting="custom-domain-verify" className="flex items-center gap-2">
             <StatusBadge
               label={verified ? t("customDomain.verified") : t("customDomain.pending")}
               color={verified ? "green" : "yellow"}
@@ -149,10 +150,10 @@ export default function CustomDomainSettings({ slug, currentDomain, verified, ve
 
           {/* The daily check no longer finds the verified domain pointing here */}
           {verified && failingSince && (
-            <div className="bg-surface-hover rounded-lg p-3 space-y-1">
+            <div data-setting="custom-domain-check" className="bg-surface-hover rounded-lg p-3 space-y-1">
               <p className="text-xs font-body-medium text-heading">
                 {t(trusted ? "customDomain.checkFailing" : "customDomain.checkDistrusted")
-                  .replace("{date}", new Date(failingSince).toLocaleDateString(lang === "es" ? "es-ES" : "en-US"))}
+                  .replace("{date}", new Date(failingSince).toLocaleDateString(uiLanguageOf(lang).locale))}
               </p>
               <p className="text-exs text-muted">
                 {activeCnameTarget
@@ -180,7 +181,7 @@ export default function CustomDomainSettings({ slug, currentDomain, verified, ve
 
           {/* DNS verification instructions, for domains not verified yet */}
           {!verified && verificationToken && activeCnameTarget && (
-            <div className="bg-surface-hover rounded-lg p-3 space-y-2">
+            <div data-setting="custom-domain-dns-records" className="bg-surface-hover rounded-lg p-3 space-y-2">
               <p className="text-xs font-body-medium text-heading">{t("customDomain.dnsInstructions")}</p>
               <div className="space-y-1.5">
                 <div className="text-xs">
@@ -216,7 +217,7 @@ export default function CustomDomainSettings({ slug, currentDomain, verified, ve
 
           {/* Routing info */}
           {verified && (
-            <div className="bg-surface-hover rounded-lg p-3 space-y-1.5">
+            <div data-setting="custom-domain-routing" className="bg-surface-hover rounded-lg p-3 space-y-1.5">
               <p className="text-exs font-body-semibold text-subtle uppercase tracking-wider">{t("customDomain.routing")}</p>
               <div className="flex items-center gap-2 text-xs">
                 <code className="text-exs text-primary bg-primary/5 px-1.5 py-0.5 rounded font-body-medium">{currentDomain}/</code>

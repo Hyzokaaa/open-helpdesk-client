@@ -8,6 +8,7 @@ import {
   LocalStorage,
 } from "@modules/app/domain/core/local-storage";
 import { clearSession, saveSession, type SessionTokens } from "@modules/app/domain/core/session";
+import { renewalFailure, type SessionRenewal } from "@modules/app/domain/core/session-renewal";
 
 export interface HttpResponseError {
   message: string;
@@ -22,18 +23,19 @@ const http = axios.create({
 });
 
 let sessionExpired = false;
-let renewing: Promise<boolean> | null = null;
+let renewing: Promise<SessionRenewal> | null = null;
 
-async function refreshSession(): Promise<boolean> {
+async function refreshSession(): Promise<SessionRenewal> {
   const refreshToken = LocalStorage.get(LOCAL_STORAGE_KEY.REFRESH_TOKEN);
-  if (!refreshToken) return false;
+  if (!refreshToken) return "rejected";
   try {
     // Plain axios: a failing refresh must not go through these interceptors again
     const res = await axios.post<SessionTokens>(`${API_URL}/auth/refresh`, { refreshToken });
     saveSession(res.data);
-    return true;
-  } catch {
-    return false;
+    return "renewed";
+  } catch (error) {
+    // Refused ends the session; not answered (down, restarting, rate limited) keeps it
+    return renewalFailure(axios.isAxiosError(error) ? error.response?.status : undefined);
   }
 }
 
@@ -42,19 +44,23 @@ async function refreshSession(): Promise<boolean> {
  * the stored token already differs from the one the request sent, another request or tab
  * renewed it meanwhile and a retry is enough.
  */
-function renewAccessToken(config: InternalAxiosRequestConfig): Promise<boolean> {
+function renewAccessToken(config: InternalAxiosRequestConfig): Promise<SessionRenewal> {
   const stored = LocalStorage.get(LOCAL_STORAGE_KEY.ACCESS_TOKEN);
-  if (stored && config.headers.get("Authorization") !== `Bearer ${stored}`) return Promise.resolve(true);
-  return renewSession();
+  if (stored && config.headers.get("Authorization") !== `Bearer ${stored}`) return Promise.resolve("renewed");
+  return renewal();
+}
+
+function renewal(): Promise<SessionRenewal> {
+  renewing ??= refreshSession().finally(() => { renewing = null; });
+  return renewing;
 }
 
 /**
  * Trades the refresh token for a new access token, sharing one request among concurrent
  * callers. For connections outside axios, such as the websocket, when theirs has lapsed.
  */
-export function renewSession(): Promise<boolean> {
-  renewing ??= refreshSession().finally(() => { renewing = null; });
-  return renewing;
+export async function renewSession(): Promise<boolean> {
+  return (await renewal()) === "renewed";
 }
 
 /**
@@ -120,12 +126,19 @@ http.interceptors.response.use(
       const sentToken = config?.headers?.has("Authorization") ?? false;
       const isAuthEndpoint = config?.url?.startsWith("/auth/") ?? false;
       if (config && error.response.status === 401 && sentToken && !isAuthEndpoint) {
-        if (!config._retried && await renewAccessToken(config)) {
+        const renewed = config._retried ? "rejected" : await renewAccessToken(config);
+        if (renewed === "renewed") {
           config._retried = true;
           return http(config); // the request interceptor picks up the new token
         }
-        handleExpiredSession();
-        handled = true;
+        // Only a refused renewal signs the user out; a server that did not answer keeps the session
+        if (renewed === "rejected") {
+          handleExpiredSession();
+          handled = true;
+        } else {
+          // Told apart from a real 401, so nothing that reads it ends the session
+          return Promise.reject({ message: t("network.connectionLost"), status: 0 } as HttpResponseError);
+        }
       }
 
       // The session token carries whether the email is verified: right after verifying it (in

@@ -82,7 +82,7 @@ export default function WorkspaceExportSheet({ slug, mode, onClose, deletedId }:
 
   if (link) {
     return (
-      <Sheet onClose={onClose} size="sm">
+      <Sheet closeLabel={t("common.close")} onClose={onClose} size="sm">
         <h3 className="text-base font-body-bold text-heading mb-3">{t("workspaceExport.linkTitle")}</h3>
         <p className="text-sm text-body break-all select-all rounded bg-surface px-3 py-2">{link.url}</p>
         <p className="text-xs text-muted mt-2">{t("workspaceExport.linkValidity")}</p>
@@ -103,7 +103,7 @@ export default function WorkspaceExportSheet({ slug, mode, onClose, deletedId }:
   }
 
   return (
-    <Sheet onClose={busy ? () => {} : onClose} size="sm">
+    <Sheet closeLabel={t("common.close")} onClose={busy ? () => {} : onClose} size="sm">
       <h3 className="text-base font-body-bold text-heading mb-1">
         {t(mode === "file" ? "workspaceExport.fileTitle" : "workspaceExport.urlTitle")}
       </h3>

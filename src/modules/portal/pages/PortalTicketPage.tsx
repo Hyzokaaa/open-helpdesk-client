@@ -1,3 +1,5 @@
+import { nameIn } from "@modules/app/i18n/localized-name";
+import { browserLanguage } from "@modules/app/i18n/translations";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Lightbox from "@modules/app/modules/ui/components/Lightbox/Lightbox";
 import DropZone from "@modules/app/modules/ui/components/DropZone/DropZone";
@@ -23,15 +25,9 @@ import {
   PaletteDefinition,
 } from "@modules/workspace/domain/palettes";
 import { needsDarkText } from "@modules/workspace/domain/color-scale";
-import { LOCAL_STORAGE_KEY, LocalStorage } from "@modules/app/domain/core/local-storage";
-import translations from "@modules/app/i18n/translations";
+import { portalText } from "../domain/portal-language";
 
-function t(key: string): string {
-  const lang = LocalStorage.get(LOCAL_STORAGE_KEY.LANGUAGE) || navigator.language?.slice(0, 2) || "en";
-  const entry = (translations as Record<string, Record<string, string>>)[key];
-  if (!entry) return key;
-  return entry[lang] || entry["en"] || key;
-}
+const t = portalText;
 
 function applyPortalPalette(def: PaletteDefinition) {
   const root = document.documentElement;
@@ -60,12 +56,20 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** By the colour of the workspace status; the behaviour's seeded colour when it is not said. */
 const STATUS_COLORS: Record<string, string> = {
-  open: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300",
-  pending: "bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-300",
-  "in-progress": "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
-  resolved: "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300",
-  discarded: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300",
+  yellow: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300",
+  gray: "bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-300",
+  blue: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
+  green: "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300",
+  red: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300",
+  purple: "bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300",
+  pink: "bg-pink-100 text-pink-800 dark:bg-pink-900/30 dark:text-pink-300",
+  teal: "bg-teal-100 text-teal-800 dark:bg-teal-900/30 dark:text-teal-300",
+  orange: "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300",
+};
+const BEHAVIOUR_COLORS: Record<string, string> = {
+  open: "yellow", pending: "gray", "in-progress": "blue", waiting: "purple", resolved: "green", discarded: "red",
 };
 
 const PRIORITY_COLORS: Record<string, string> = {
@@ -327,15 +331,16 @@ export default function PortalTicketPage() {
 
           {/* Badges */}
           <div className="flex flex-wrap gap-2">
-            <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[ticket.status] || STATUS_COLORS.open}`}>
-              {t(`enum.status.${ticket.status}`)}
+            {/* The requester sees the status as the team does */}
+            <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[ticket.statusColor ?? BEHAVIOUR_COLORS[ticket.status]] || STATUS_COLORS.gray}`}>
+              {ticket.statusName ? nameIn({ name: ticket.statusName, translations: ticket.statusTranslations }, browserLanguage()) : t(`enum.status.${ticket.status}`)}
             </span>
             <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${PRIORITY_COLORS[ticket.priority] || PRIORITY_COLORS.medium}`}>
               {t(`enum.priority.${ticket.priority}`)}
             </span>
             {ticket.categoryName && (
               <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${CATEGORY_BG}`}>
-                {ticket.categoryName}
+                {nameIn({ name: ticket.categoryName, translations: ticket.categoryTranslations }, browserLanguage())}
               </span>
             )}
           </div>
@@ -439,64 +444,75 @@ export default function PortalTicketPage() {
             />
           )}
 
-          {/* Add comment */}
-          <form onSubmit={handleSubmitComment}>
-            <DropZone bare capturePaste={false} onFiles={staged.add} dropHint={t("drop.hint")}>
-              <textarea
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                onPaste={(e) => {
-                  const pasted = Array.from(e.clipboardData?.files ?? []);
-                  if (pasted.length === 0) return;
-                  e.preventDefault();
-                  staged.add(pasted);
-                }}
-                placeholder={t("portalTicket.commentPlaceholder")}
-                rows={3}
-                className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition resize-y"
-              />
-            </DropZone>
-            <div className="mt-2 -mx-3">
-              <StagedFileList files={staged.files} onRemove={staged.remove} onRetry={staged.retry} />
-            </div>
-            <div className="flex items-center gap-3 mt-1 mb-3">
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files?.length) staged.add(Array.from(e.target.files));
-                  e.target.value = "";
-                }}
-              />
+          {/* Add comment: closed until reopened, so a resolved or discarded ticket takes no replies */}
+          {ticket.status === "resolved" || ticket.status === "discarded" ? (
+            ticket.reopenUntil === undefined || ticket.status === "discarded" ? (
+              <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
+                {t("portalTicket.closedNoReply")}{" "}
+                <a href={`/portal/${ticket.workspaceSlug}`} className="text-primary-600 hover:underline">{t("portalReopen.newTicket")}</a>
+              </p>
+            ) : null
+          ) : (
+            <>
+                      <form onSubmit={handleSubmitComment}>
+              <DropZone bare capturePaste={false} onFiles={staged.add} dropHint={t("drop.hint")}>
+                <textarea
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  onPaste={(e) => {
+                    const pasted = Array.from(e.clipboardData?.files ?? []);
+                    if (pasted.length === 0) return;
+                    e.preventDefault();
+                    staged.add(pasted);
+                  }}
+                  placeholder={t("portalTicket.commentPlaceholder")}
+                  rows={3}
+                  className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition resize-y"
+                />
+              </DropZone>
+              <div className="mt-2 -mx-3">
+                <StagedFileList files={staged.files} onRemove={staged.remove} onRetry={staged.retry} />
+              </div>
+              <div className="flex items-center gap-3 mt-1 mb-3">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files?.length) staged.add(Array.from(e.target.files));
+                    e.target.value = "";
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-primary-600 dark:text-gray-400 cursor-pointer"
+                >
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="m18.375 12.739-7.693 7.693a4.5 4.5 0 0 1-6.364-6.364l10.94-10.94A3 3 0 1 1 19.5 7.372L8.552 18.32m.009-.01-.01.01m5.699-9.941-7.81 7.81a1.5 1.5 0 0 0 2.112 2.13" />
+                  </svg>
+                  {t("attachments.attach")}
+                </button>
+                <span className="text-[11px] text-gray-400 dark:text-gray-500 hidden sm:inline">{t("attachments.dropOrPaste")}</span>
+              </div>
               <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-primary-600 dark:text-gray-400 cursor-pointer"
+                type="submit"
+                disabled={!comment.trim() || sending || staged.uploading}
+                className="px-4 py-2 text-sm font-medium rounded-lg text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition"
               >
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="m18.375 12.739-7.693 7.693a4.5 4.5 0 0 1-6.364-6.364l10.94-10.94A3 3 0 1 1 19.5 7.372L8.552 18.32m.009-.01-.01.01m5.699-9.941-7.81 7.81a1.5 1.5 0 0 0 2.112 2.13" />
-                </svg>
-                {t("attachments.attach")}
+                {sending ? (
+                  <span className="flex items-center gap-2">
+                    <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    {t("portalTicket.sending")}
+                  </span>
+                ) : (
+                  t("portalTicket.send")
+                )}
               </button>
-              <span className="text-[11px] text-gray-400 dark:text-gray-500 hidden sm:inline">{t("attachments.dropOrPaste")}</span>
-            </div>
-            <button
-              type="submit"
-              disabled={!comment.trim() || sending || staged.uploading}
-              className="px-4 py-2 text-sm font-medium rounded-lg text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition"
-            >
-              {sending ? (
-                <span className="flex items-center gap-2">
-                  <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  {t("portalTicket.sending")}
-                </span>
-              ) : (
-                t("portalTicket.send")
-              )}
-            </button>
-          </form>
+            </form>
+            </>
+          )}
         </div>
 
         <p className="text-center text-xs text-gray-400 dark:text-gray-600 mt-6">

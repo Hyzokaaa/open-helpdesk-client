@@ -34,7 +34,9 @@ interface NavItem {
   isNew?: boolean;
 }
 
-type Flyout = "workspace" | "user" | "admin";
+type Flyout = "workspace" | "admin";
+
+const MY_ACCOUNT_PATH = "/dashboard/settings/account";
 
 const initials = (name: string) => {
   const parts = name.trim().split(/\s+/);
@@ -51,7 +53,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
   const { workspaceSlug } = useParams();
   const { user } = useUser();
   const { t } = useTranslation();
-  const { extraSettingsNav, extraAdminNav } = useExtensions();
+  const { extraAdminNav } = useExtensions();
   const { clearWorkspacePalette } = useContext(PaletteContext);
   const confirmLeave = useLeaveGuard();
   const { domainWorkspaces, loading: configLoading, brandName, brandSubtitle, brandLogo, brandIcon } = useConfig();
@@ -61,7 +63,6 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
   const asideRef = useRef<HTMLElement>(null);
   const wsSwitcherRef = useRef<HTMLDivElement>(null);
   const wsButtonRef = useRef<HTMLButtonElement>(null);
-  const userButtonRef = useRef<HTMLButtonElement>(null);
   const adminButtonRef = useRef<HTMLButtonElement>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [wsSwitcherOpen, setWsSwitcherOpen] = useState(false);
@@ -76,7 +77,6 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
   const isWorkspacesActive = location.pathname.startsWith("/dashboard/workspaces");
 
   const [wsOpen, setWsOpen] = useState(!!workspaceSlug);
-  const [settingsOpen, setSettingsOpen] = useState(isSettingsActive);
   const [adminOpen, setAdminOpen] = useState(isAdminActive);
 
   const currentSlug = lockedWorkspace?.slug ?? workspaceSlug ?? lastSlug;
@@ -115,9 +115,8 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
   }, [workspaceSlug]);
 
   useEffect(() => {
-    if (isSettingsActive) setSettingsOpen(true);
     if (isAdminActive) setAdminOpen(true);
-  }, [isSettingsActive, isAdminActive]);
+  }, [isAdminActive]);
 
   useEffect(() => {
     if (mobileOpen) onClose?.();
@@ -132,7 +131,10 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
 
   const isActive = (path: string) => location.pathname === path;
   // Workspace settings has a page per section under its own path
-  const isNavActive = (path: string) => isActive(path) || (path.endsWith("/settings") && location.pathname.startsWith(path + "/"));
+  const isNavActive = (path: string) => isActive(path)
+    || (path.endsWith("/settings") && location.pathname.startsWith(path + "/"))
+    // "My account" stands for all the person's own pages, which have their menu inside
+    || (path === MY_ACCOUNT_PATH && isSettingsActive);
 
   // A form with unsaved changes asks before a menu link takes you away from it
   const guardLink = (e: React.MouseEvent, path: string) => {
@@ -164,19 +166,12 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
       ]
     : [];
 
-  const settingsNav: NavItem[] = [
-    { label: t("settings.account"), path: "/dashboard/settings/account", icon: "account" },
-    { label: t("settings.security"), path: "/dashboard/settings/security", icon: "security" },
-    { label: t("settings.preferences"), path: "/dashboard/settings/preferences", icon: "preferences" },
-    { label: t("notifications.preferences"), path: "/dashboard/settings/notifications", icon: "notifications" },
-    { label: t("workspaceDelete.listTitle"), path: "/dashboard/deleted-workspaces", icon: "deletedWorkspaces" },
-    ...extraSettingsNav.map((item) => ({ ...item, label: t(item.label as any) })),
-  ];
+  // One entry for the person's own pages; their menu (and the pages extensions add) lives in AccountLayout
+  const myAccount: NavItem = { label: t("nav.myAccount"), path: MY_ACCOUNT_PATH, icon: "account" };
 
   const adminNav: NavItem[] = [
     { label: t("sidebar.adminUsers"), path: "/dashboard/admin/users", icon: "adminUsers" },
     { label: t("sidebar.adminWorkspaces"), path: "/dashboard/admin/workspaces", icon: "adminWorkspaces" },
-    { label: t("sidebar.adminBranding"), path: "/dashboard/admin/branding", icon: "adminBranding" },
     { label: t("sidebar.adminAnalytics"), path: "/dashboard/admin/analytics", icon: "adminAnalytics" },
     { label: t("sidebar.adminSettings"), path: "/dashboard/admin/settings", icon: "adminSettings" },
     { label: t("sidebar.adminUpdates"), path: "/dashboard/admin/updates", icon: "adminUpdates", isNew: hasNews },
@@ -251,7 +246,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
   );
 
   // The folded rail shows the secondary blocks as one button each, opening a panel with their links
-  const blockButton = (kind: "user" | "admin", title: string, icon: NavIconName, active: boolean, ref: React.RefObject<HTMLButtonElement | null>, dot = false) => {
+  const blockButton = (kind: "admin", title: string, icon: NavIconName, active: boolean, ref: React.RefObject<HTMLButtonElement | null>, dot = false) => {
     const open = flyout?.kind === kind;
     return (
       <button
@@ -277,6 +272,10 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
 
   // In the rail only a square mark fits: the icon, or the initial; a wide logo would shrink to nothing
   const brandMark = rail ? brandIcon : brandIcon || brandLogo;
+  // A domain of one workspace without its own branding still says which workspace it is, since there is no switcher
+  const unbrandedLock = lockedWorkspace && !lockedWorkspace.appName ? lockedWorkspace : null;
+  const sideName = unbrandedLock?.name ?? brandName;
+  const sideSubtitle = unbrandedLock ? unbrandedLock.appSubtitle : brandSubtitle;
 
   // In a panel the links always show their names
   const flyoutLink = (item: NavItem) => {
@@ -347,7 +346,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
       id="app-sidebar"
       ref={asideRef}
       className={clsx(
-        "fixed left-0 top-0 h-dvh bg-surface border-r border-border-card flex-col z-50 overflow-x-hidden",
+        "fixed left-0 top-0 h-dvh bg-surface border-r border-border-card flex-col z-50 overflow-hidden",
         "transition-[width] duration-200 ease-[cubic-bezier(.2,0,0,1)] motion-reduce:transition-none",
         rail ? "w-[240px] lg:w-16" : "w-[240px]",
         mobileOpen ? "flex" : "hidden lg:flex",
@@ -357,19 +356,19 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
       <Link
         to="/dashboard"
         onClick={(e) => { setLastSlug(null); clearWorkspacePalette(); guardLink(e, "/dashboard"); }}
-        data-tip={rail ? brandName : undefined}
+        data-tip={rail ? sideName : undefined}
         className="flex items-center gap-2.5 h-16 shrink-0 px-4 border-b border-border-card hover:bg-surface-hover transition-colors overflow-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
       >
         {brandMark ? (
           <img src={brandMark} alt="" className="w-8 h-8 object-contain shrink-0 rounded" />
         ) : rail ? (
           <span aria-hidden="true" className="w-8 h-8 shrink-0 rounded-lg bg-primary-700 text-on-primary font-body-bold text-[15px] grid place-items-center">
-            {brandName.trim().charAt(0).toUpperCase()}
+            {sideName.trim().charAt(0).toUpperCase()}
           </span>
         ) : null}
         <div className={clsx("min-w-0 transition-opacity duration-100 motion-reduce:transition-none", rail && "lg:opacity-0")}>
-          <p className="text-base font-body-bold text-primary truncate">{brandName}</p>
-          {brandSubtitle && <p className="text-exs text-muted font-body-medium truncate">{brandSubtitle}</p>}
+          <p className="text-base font-body-bold text-primary truncate">{sideName}</p>
+          {sideSubtitle && <p className="text-exs text-muted font-body-medium truncate">{sideSubtitle}</p>}
         </div>
       </Link>
 
@@ -442,7 +441,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
 
       <nav aria-label={t("sidebar.mainNav")} className="flex-1 min-h-0 flex flex-col">
         {/* One scroll for the whole menu; user settings and administration are pushed to its bottom */}
-        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden px-3 pt-2 pb-2 [scrollbar-width:thin]">
+        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden px-3 pt-2 pb-2 [scrollbar-width:thin] [scrollbar-color:transparent_transparent] hover:[scrollbar-color:var(--th-border-hover)_transparent] focus-within:[scrollbar-color:var(--th-border-hover)_transparent]">
           {/* Workspace nav: folded, its links stay as icons whether the block was open or not */}
           {currentSlug && (
             <>
@@ -462,12 +461,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
           {!rail && (
           <div className="mt-auto pt-3">
             <div className="border-t border-border-card -mx-3 mb-2" />
-            <div>
-              {blockHeader(t("nav.userSettings"), settingsOpen, isSettingsActive, () => setSettingsOpen(!settingsOpen), "sidebar-block-user")}
-              {settingsOpen && (
-                <div id="sidebar-block-user" className="flex flex-col gap-0.5 mt-0.5 mb-1">{settingsNav.map(link)}</div>
-              )}
-            </div>
+            <div className="flex flex-col gap-0.5 mb-1">{link(myAccount)}</div>
             {showAdmin && (
               <div className="mt-1">
                 {blockHeader(t("sidebar.administration"), adminOpen, isAdminActive, () => setAdminOpen(!adminOpen), "sidebar-block-admin", hasNews)}
@@ -483,7 +477,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
         <div className="shrink-0 border-t border-border-card px-3 py-2 flex flex-col gap-0.5 max-lg:hidden">
           {rail && (
             <>
-              {blockButton("user", t("nav.userSettings"), "blockUser", isSettingsActive, userButtonRef)}
+              {link(myAccount)}
               {showAdmin && blockButton("admin", t("sidebar.administration"), "blockAdmin", isAdminActive, adminButtonRef, hasNews)}
             </>
           )}
@@ -512,11 +506,6 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
       {rail && flyout?.kind === "workspace" && (
         <SidebarFlyout id="sidebar-flyout-workspace" title={t("sidebar.switchWorkspace")} triggerRef={wsButtonRef} containerRef={asideRef} focusFirst={flyout.viaKeyboard} onClose={() => setFlyout(null)}>
           {workspaceOptions()}
-        </SidebarFlyout>
-      )}
-      {rail && flyout?.kind === "user" && (
-        <SidebarFlyout id="sidebar-flyout-user" title={t("nav.userSettings")} triggerRef={userButtonRef} containerRef={asideRef} focusFirst={flyout.viaKeyboard} onClose={() => setFlyout(null)}>
-          {settingsNav.map(flyoutLink)}
         </SidebarFlyout>
       )}
       {rail && flyout?.kind === "admin" && (

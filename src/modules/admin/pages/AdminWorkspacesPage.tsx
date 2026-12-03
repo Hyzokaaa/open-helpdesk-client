@@ -25,11 +25,31 @@ import {
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { useLeaveGuard } from "@modules/app/hooks/useUnsavedChanges";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
+import useFormatDate from "@modules/app/hooks/useFormatDate";
+
+const initials = (name: string) => {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return name.slice(0, 2).toUpperCase();
+};
+
+/** The workspace's own icon or logo when it has branding, its initials otherwise (as in the workspace switcher). */
+function WorkspaceMark({ ws }: { ws: Workspace }) {
+  const src = ws.icon || ws.logo;
+  return src ? (
+    <img src={src} alt="" className="w-8 h-8 rounded-lg object-contain bg-surface border border-border-card shrink-0" />
+  ) : (
+    <span aria-hidden="true" className="w-8 h-8 rounded-lg bg-primary/10 ring-1 ring-inset ring-primary/20 text-xs font-body-bold text-primary grid place-items-center shrink-0">
+      {initials(ws.name)}
+    </span>
+  );
+}
 
 export default function AdminWorkspacesPage() {
   const { user } = useUser();
   const { t } = useTranslation();
   const confirmLeave = useLeaveGuard();
+  const formatDate = useFormatDate();
 
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [loading, setLoading] = useState(true);
@@ -48,7 +68,10 @@ export default function AdminWorkspacesPage() {
   const columns = [
     { key: "name", label: t("admin.col.name"), sortable: true, sortField: "name" },
     { key: "slug", label: t("admin.col.slug"), sortable: true, sortField: "slug" },
-    { key: "description", label: t("admin.col.description"), sortable: true, sortField: "description" },
+    { key: "members", label: t("admin.col.members"), sortable: false, sortField: undefined },
+    { key: "tickets", label: t("admin.col.tickets"), sortable: false, sortField: undefined },
+    { key: "domain", label: t("admin.col.customDomain"), sortable: false, sortField: undefined },
+    { key: "created", label: t("admin.col.created"), sortable: true, sortField: "createdAt" },
     { key: "owner", label: t("admin.col.owner"), sortable: true, sortField: "ownerName" },
   ];
 
@@ -120,7 +143,7 @@ export default function AdminWorkspacesPage() {
       )}
 
       {editingWsSlug && (
-        <Sheet onClose={() => confirmLeave(() => { setEditingWsSlug(null); fetchData(); })}>
+        <Sheet closeLabel={t("common.close")} onClose={() => confirmLeave(() => { setEditingWsSlug(null); fetchData(); })}>
           <WorkspaceSettingsPage workspaceSlugProp={editingWsSlug} onClose={() => { setEditingWsSlug(null); fetchData(); }} />
         </Sheet>
       )}
@@ -133,7 +156,7 @@ export default function AdminWorkspacesPage() {
       </div>
 
       {showCreateWs && (
-        <Sheet onClose={() => setShowCreateWs(false)}>
+        <Sheet closeLabel={t("common.close")} onClose={() => setShowCreateWs(false)}>
           <h3 className="text-lg font-body-bold text-heading mb-4">{t("workspaces.new")}</h3>
           <form onSubmit={handleCreateWorkspace}>
             <div className="flex gap-4">
@@ -180,21 +203,42 @@ export default function AdminWorkspacesPage() {
                 {reorder(columns).map((col) => (
                   <td key={col.key} className="px-4 py-3">
                     {col.key === "name" && (
-                      <span className="text-sm font-body-semibold text-heading">{ws.name}</span>
+                      // The description, when there is one, goes under the name instead of a column mostly empty
+                      <div className="flex items-center gap-3 min-w-0">
+                        <WorkspaceMark ws={ws} />
+                        <div className="min-w-0">
+                          <p className="text-sm font-body-semibold text-heading truncate">{ws.name}</p>
+                          {ws.description && <p className="text-xs text-muted truncate max-w-xs">{ws.description}</p>}
+                        </div>
+                      </div>
                     )}
                     {col.key === "slug" && (
                       <span className="text-sm text-muted">{ws.slug}</span>
                     )}
-                    {col.key === "description" && (
-                      <span className="text-sm text-muted">{ws.description || "-"}</span>
+                    {col.key === "members" && (
+                      <span className="text-sm text-body tabular-nums">{ws.memberCount ?? "—"}</span>
+                    )}
+                    {col.key === "tickets" && (
+                      <span className="text-sm text-body tabular-nums">{ws.ticketCount ?? "—"}</span>
+                    )}
+                    {col.key === "domain" && (
+                      ws.customDomain ? (
+                        <span className="text-sm text-muted">
+                          {ws.customDomain}
+                          {!ws.customDomainVerified && <span className="ml-1.5 text-exs text-amber-700 dark:text-amber-300">({t("admin.domainUnverified")})</span>}
+                        </span>
+                      ) : <span className="text-sm text-subtle">—</span>
+                    )}
+                    {col.key === "created" && (
+                      <span className="text-sm text-muted whitespace-nowrap">{ws.createdAt ? formatDate(ws.createdAt) : "—"}</span>
                     )}
                     {col.key === "owner" && (
-                      <span className="text-sm text-muted">{ws.ownerName || "-"}</span>
+                      <span className="text-sm text-muted">{ws.ownerName || "—"}</span>
                     )}
                   </td>
                 ))}
                 <td className="px-2 py-3 sticky right-0 bg-surface">
-                  <ActionMenu items={[
+                  <ActionMenu label={t("common.moreActions")} items={[
                     {
                       label: t("workspaces.edit"),
                       onClick: () => setEditingWsSlug(ws.slug),

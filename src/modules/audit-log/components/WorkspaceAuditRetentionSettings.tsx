@@ -67,7 +67,7 @@ export default function WorkspaceAuditRetentionSettings({ slug }: Props) {
         <p className="text-xs text-muted">{t("auditRetention.allForever")}</p>
       ) : (
         <>
-          <div className="divide-y divide-border-card">
+          <div data-setting="audit-retention-days" className="divide-y divide-border-card">
             {categories.map((category) => {
               const floor = floorOf(category);
               const row = draft[category];

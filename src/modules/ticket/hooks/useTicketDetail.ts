@@ -1,3 +1,4 @@
+import useTranslation from "@modules/app/i18n/useTranslation";
 import { canBeAssignee } from "../domain/can-be-assignee";
 import { collectTicketPeople, findPerson } from "../domain/ticket-people";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -45,6 +46,8 @@ interface UseTicketDetailOptions {
 }
 
 export default function useTicketDetail({ workspaceSlug, ticketId, isPlanLimitError, t }: UseTicketDetailOptions) {
+  // The reader's language, for the categories' names
+  const { lang } = useTranslation();
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
   const [pendingTransfer, setPendingTransfer] = useState<PendingTransfer | null>(null);
   const [comments, setComments] = useState<CommentItem[]>([]);
@@ -113,7 +116,7 @@ export default function useTicketDetail({ workspaceSlug, ticketId, isPlanLimitEr
     if (can(P.DEPARTMENT_VIEW)) listDepartments(workspaceSlug).then(setDepartments).catch(() => {});
     if (can(P.ORGANIZATION_VIEW)) listOrganizations(workspaceSlug).then(setOrganizations).catch(() => {});
     listCustomFields(workspaceSlug).then(setCustomFieldDefs).catch(() => {});
-    listCategories(workspaceSlug).then(setWsCategories).catch(() => {});
+    listCategories(workspaceSlug, undefined, { lang }).then(setWsCategories).catch(() => {});
     if (can(P.PROJECT_VIEW)) listProjects(workspaceSlug).then(setWsProjects).catch(() => {});
     if (can(P.SLA_VIEW)) {
       getSlaPolicy(workspaceSlug, { silent: true })

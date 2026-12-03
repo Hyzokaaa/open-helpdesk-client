@@ -2,6 +2,7 @@ import axios from "axios";
 import { http } from "@modules/app/modules/http/domain/http";
 import { API_URL } from "@modules/app/domain/constants/env";
 import { trackEvent } from "@modules/analytics/domain/analytics";
+import { browserLanguage, setSiteLanguage, uiLanguageOf } from "@modules/app/i18n/translations";
 
 const portalHttp = axios.create({ baseURL: API_URL });
 
@@ -12,6 +13,8 @@ export interface PortalInfo {
   /** Missing on older servers: open */
   portalEnabled?: boolean;
   publicKbEnabled?: boolean;
+  /** The language the portal starts in, when an admin picked one; missing on older servers */
+  defaultLanguage?: string | null;
 }
 
 export interface PortalCustomField {
@@ -71,7 +74,15 @@ export interface PortalTicketDetail {
   ticketNumber: string;
   name: string;
   description: string;
+  /** The behaviour of its status (open, pending…). */
   status: string;
+  /** The workspace's name for its status; null, the behaviour in the reader's language. */
+  statusName?: string | null;
+  /** Its status's and category's names in other languages; the requester reads theirs. */
+  statusTranslations?: Record<string, string>;
+  categoryTranslations?: Record<string, string>;
+  /** The colour of its status, a palette token (blue, green…). */
+  statusColor?: string | null;
   priority: string;
   categoryName: string | null;
   customFields: Record<string, unknown>;
@@ -101,8 +112,10 @@ export async function resolveOwnPortalLink(token: string): Promise<{ workspaceSl
   return res.data;
 }
 
+/** The portal's workspace; its pages speak the language it picked from then on */
 export async function getPortalInfo(slug: string): Promise<PortalInfo> {
   const res = await portalHttp.get<PortalInfo>(`/portal/${slug}`);
+  setSiteLanguage(res.data.defaultLanguage);
   return res.data;
 }
 
@@ -120,9 +133,10 @@ export async function createPortalTicket(
   slug: string,
   data: CreatePortalTicketData,
 ): Promise<CreatePortalTicketResponse> {
+  // An account made for the sender speaks the language the portal was read in
   const res = await portalHttp.post<CreatePortalTicketResponse>(
     `/portal/${slug}/tickets`,
-    data,
+    { ...data, language: uiLanguageOf(browserLanguage()).code },
   );
   trackEvent("ticket-created", { channel: "portal" });
   return res.data;

@@ -1,5 +1,7 @@
+import { nameIn } from "@modules/app/i18n/localized-name";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
+import { useTicketStatuses } from "@modules/ticket-status/hooks/useTicketStatuses";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useExtensions from "@modules/app/extensions/useExtensions";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
@@ -71,8 +73,17 @@ function Folded({ content, members }: { content: string; members: readonly CardM
  * with its files, and the changes in between as short lines. Answering happens in Details.
  */
 export default function TicketTimeline({ workspaceSlug, ticket, comments, attachments, members, getPerson, onOpenAttachment, onGoToDetails, refreshKey }: Props) {
-  const { t, tEnum } = useTranslation();
+  const { t, tEnum, lang } = useTranslation();
   const { isPlanLimitError } = useExtensions();
+  const ticketStatuses = useTicketStatuses(workspaceSlug);
+  /** A workspace status in the reader's language; none for one deleted since. */
+  const statusName = (statusId: string) => {
+    const status = ticketStatuses.byId.get(statusId);
+    return status ? nameIn(status, lang) : undefined;
+  };
+  /** A status in an entry: the workspace's name when it kept which one, else the behaviour. */
+  const statusText = (behaviour: string, statusId: unknown) =>
+    (typeof statusId === "string" && statusName(statusId)) || tEnum("status", behaviour);
   const navigate = useNavigate();
   const formatDate = useFormatDate();
   const [activity, setActivity] = useState<AuditLogItem[]>([]);
@@ -200,12 +211,23 @@ export default function TicketTimeline({ workspaceSlug, ticket, comments, attach
                   </div>
                   <Folded content={entry.kind === "opening" ? ticket.description : entry.comment.content} members={members} />
                   <AttachmentList attachments={entry.files} onOpen={onOpenAttachment} />
+                  {entry.kind === "opening" && entry.rules.length > 0 && (
+                    <div className="text-xs text-muted mt-3 pt-2 border-t border-border-row space-y-0.5">
+                      <p>{t("timeline.rulesApplied").replace("{rules}", entry.rules.join(", "))}</p>
+                      {entry.ruleEffects.participants > 0 && <p>{t("timeline.ruleFollowers").replace("{count}", String(entry.ruleEffects.participants))}</p>}
+                      {entry.ruleEffects.notified > 0 && <p>{t("timeline.ruleNotified").replace("{count}", String(entry.ruleEffects.notified))}</p>}
+                      {entry.ruleEffects.emailsStoppedBy && <p>{t("timeline.ruleEmailsStopped").replace("{rule}", entry.ruleEffects.emailsStoppedBy)}</p>}
+                      {entry.ruleEffects.unassignedStatus && (
+                        <p className="text-amber-700 dark:text-amber-400">{t("timeline.ruleUnassigned").replace("{status}", entry.ruleEffects.unassignedStatus)}</p>
+                      )}
+                    </div>
+                  )}
                 </Card>
               </div>
             );
           }
           if (entry.kind === "reopened") {
-            const meta = (entry.activity.metadata ?? {}) as { reason?: string; note?: string; previousResolvedBy?: string | null; reopenCount?: number; before?: { status?: string }; after?: { status?: string } };
+            const meta = (entry.activity.metadata ?? {}) as { reason?: string; note?: string; previousResolvedBy?: string | null; reopenCount?: number; before?: { status?: string }; after?: { status?: string }; beforeStatusId?: string; afterStatusId?: string };
             // People are stored as "Name (email)"; the name reads enough here
             const previousResolver = meta.previousResolvedBy ? String(meta.previousResolvedBy).replace(/s*([^()]*@[^()]*)s*$/, "") : null;
             const label = <span className="font-body-semibold text-amber-800 dark:text-amber-300">{t("timeline.reopened")}{meta.reopenCount ? ` · ${t("reopen.badge").replace("{count}", String(meta.reopenCount))}` : ""}</span>;
@@ -227,7 +249,7 @@ export default function TicketTimeline({ workspaceSlug, ticket, comments, attach
                       {avatar(entry.authorId, "sm")}
                       <div className="min-w-0 flex-1 text-sm">
                         <p className="text-body"><span className="font-body-semibold">{who(entry.authorId)}</span> {label}</p>
-                        {meta.reason && <p className="text-xs text-secondary-text mt-0.5">{tEnum("reopenReason", meta.reason)}{meta.before?.status && meta.after?.status && <> · {tEnum("status", meta.before.status)} → {tEnum("status", meta.after.status)}</>}</p>}
+                        {meta.reason && <p className="text-xs text-secondary-text mt-0.5">{tEnum("reopenReason", meta.reason)}{meta.before?.status && meta.after?.status && <> · {statusText(meta.before.status, meta.beforeStatusId)} → {statusText(meta.after.status, meta.afterStatusId)}</>}</p>}
                         {meta.note && <p className="text-sm text-body mt-1.5 whitespace-pre-wrap">"{meta.note}"</p>}
                         {previousResolver && <p className="text-xs text-muted mt-1.5">{t("resolution.hadResolved").replace("{name}", previousResolver)}</p>}
                       </div>
@@ -260,7 +282,7 @@ export default function TicketTimeline({ workspaceSlug, ticket, comments, attach
                 {avatar(entry.authorId, "xs")}
                 <p className="min-w-0 flex-1">
                   <span className="font-body-semibold text-body">{who(entry.authorId)}</span>{" "}
-                  {entry.items.map((item) => describeTicketActivity(item, t as (k: string) => string, tEnum)).join(" · ")}
+                  {entry.items.map((item) => describeTicketActivity(item, t as (k: string) => string, tEnum, statusName)).join(" · ")}
                 </p>
                 <span className="text-exs text-subtle shrink-0">{formatDate(entry.at)}</span>
               </div>

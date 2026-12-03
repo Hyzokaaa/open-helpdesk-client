@@ -5,39 +5,37 @@ import useMediaQuery from "@modules/app/hooks/useMediaQuery";
 import SystemEmailPage from "@modules/settings/pages/SystemEmailPage";
 import SettingsMenuLayout from "@modules/settings/components/SettingsMenuLayout";
 import { MenuGroup } from "@modules/settings/components/SettingsMenuNav";
-import PlatformMailboxSettings from "../components/PlatformMailboxSettings";
 import WorkspaceCreationSettings from "../components/WorkspaceCreationSettings";
+import SystemLanguageSettings from "../components/SystemLanguageSettings";
+import SystemBrandingSettings from "../components/SystemBrandingSettings";
+import SystemTicketSettings from "../components/SystemTicketSettings";
 import SystemMatrixSettings from "../components/SystemMatrixSettings";
 import AuditRetentionSettings from "@modules/audit-log/components/AuditRetentionSettings";
 import { SYSTEM_SETTINGS_GROUPS, SYSTEM_SETTINGS_SECTIONS, SystemSettingsSectionId } from "../domain/system-settings-sections";
 
 const BASE = "/dashboard/admin/settings";
 
-const SECTION_TITLES: Record<SystemSettingsSectionId, string> = {
-  "workspace-creation": "adminSettings.workspaceCreation",
-  "email-sending": "adminSettings.emailSending",
-  "email-receiving": "adminSettings.emailReceiving",
-  matrix: "adminSettings.matrix",
-  "audit-retention": "auditRetention.title",
-};
-
 /** The installation's settings, with the same menu and a page per section as the workspace settings. */
 export default function AdminSettingsPage() {
   const { section } = useParams();
   const { t } = useTranslation();
   const wide = useMediaQuery("(min-width: 768px)");
-  const sectionTitle = useCallback((id: SystemSettingsSectionId) => t(SECTION_TITLES[id] as any), [t]);
+  const sectionTitle = useCallback((id: SystemSettingsSectionId) => t(SYSTEM_SETTINGS_SECTIONS.find((s) => s.id === id)!.title), [t]);
 
   const groups: MenuGroup[] = SYSTEM_SETTINGS_GROUPS.map((id) => ({ id, title: t(`settingsNav.group.${id}` as any) }));
 
   const renderSection = (id: SystemSettingsSectionId): ReactNode => {
     switch (id) {
+      case "language":
+        return <SystemLanguageSettings />;
+      case "branding":
+        return <SystemBrandingSettings />;
+      case "tickets":
+        return <SystemTicketSettings />;
       case "workspace-creation":
         return <WorkspaceCreationSettings />;
       case "email-sending":
         return <SystemEmailPage embedded />;
-      case "email-receiving":
-        return <PlatformMailboxSettings />;
       case "matrix":
         return <SystemMatrixSettings />;
       case "audit-retention":

@@ -64,7 +64,7 @@ export default function ApiKeySettings({ slug }: Props) {
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-3 mb-3">
+      <div data-setting="api-key-create" className="flex items-center justify-between gap-3 mb-3">
         <p className="text-xs text-muted">
           {t("apiKeys.docsIntro")}{" "}
           <Link to="/docs" className="text-primary hover:underline">
@@ -79,7 +79,7 @@ export default function ApiKeySettings({ slug }: Props) {
       {keys.length === 0 ? (
         <p className="text-xs text-muted">{t("apiKeys.empty")}</p>
       ) : (
-        <div className="space-y-2">
+        <div data-setting="api-key-list" className="space-y-2">
           {keys.map((k) => {
             const isExpired = k.expiresAt && new Date(k.expiresAt) < new Date();
             return (
@@ -118,7 +118,7 @@ export default function ApiKeySettings({ slug }: Props) {
       )}
 
       {showCreate && (
-        <Sheet size="md" onClose={handleSheetClose}>
+        <Sheet closeLabel={t("common.close")} size="md" onClose={handleSheetClose}>
           <CreateApiKeyForm slug={slug} onCreated={handleCreated} onClose={() => setShowCreate(false)} onDirtyChange={(d) => { isDirtyRef.current = d; }} />
         </Sheet>
       )}
@@ -199,6 +199,12 @@ function CreateApiKeyForm({ slug, onCreated, onClose, onDirtyChange }: { slug: s
       label: t("apiKeys.scopeGroupMembers"),
       scopes: [
         { value: "members:read", label: t("apiKeys.scopeMembersRead") },
+      ],
+    },
+    {
+      label: t("apiKeys.scopeGroupOrganizations"),
+      scopes: [
+        { value: "organizations:read", label: t("apiKeys.scopeOrganizationsRead") },
       ],
     },
   ];

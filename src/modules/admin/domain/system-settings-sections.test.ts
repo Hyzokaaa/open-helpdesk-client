@@ -4,7 +4,7 @@ import { SYSTEM_SETTINGS_GROUPS, SYSTEM_SETTINGS_SECTIONS } from "./system-setti
 
 describe("system settings sections", () => {
   it("opens the first section at the bare /admin/settings on a wide screen, and the list on a narrow one", () => {
-    expect(resolveMenuView(undefined, SYSTEM_SETTINGS_SECTIONS, true)).toEqual({ kind: "redirect", to: "workspace-creation" });
+    expect(resolveMenuView(undefined, SYSTEM_SETTINGS_SECTIONS, true)).toEqual({ kind: "redirect", to: "language" });
     expect(resolveMenuView(undefined, SYSTEM_SETTINGS_SECTIONS, false)).toEqual({ kind: "index" });
   });
 
@@ -14,12 +14,13 @@ describe("system settings sections", () => {
   });
 
   it("finds sections and their fields in either language", () => {
-    const found = (q: string, lang: string) => searchMenu(SYSTEM_SETTINGS_SECTIONS, q, (id) => id, lang).map((r) => r.field ?? r.id);
+    const found = (q: string, lang: string) => searchMenu(SYSTEM_SETTINGS_SECTIONS, q, lang).map((r) => r.field ?? r.id);
     expect(found("smtp", "en")[0]).toBe("email-sending");
     expect(found("matrix", "en")[0]).toBe("matrix");
+    expect(found("idioma", "es")[0]).toBe("language");
     expect(found("token", "es")).toEqual(["Token de acceso"]);
-    expect(found("contraseña", "es")).toEqual(["Contraseña SMTP", "Contraseña del buzón"]);
-    expect(found("password", "en")).toEqual(["SMTP password", "Mailbox password"]);
+    expect(found("contraseña", "es")).toEqual(["Contraseña SMTP"]);
+    expect(found("password", "en")).toEqual(["SMTP password"]);
   });
 
   it("puts every section in a known group, with fields for the search", () => {

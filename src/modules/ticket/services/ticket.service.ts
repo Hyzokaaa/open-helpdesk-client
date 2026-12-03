@@ -1,13 +1,27 @@
 import { http } from "@modules/app/modules/http/domain/http";
 import { PaginatedResult } from "@modules/shared/domain/pagination-result";
 import type { PersonSummary } from "@modules/shared/domain/person-summary";
+import type { CustomerNotices, CustomerNoticesMuted } from "@modules/shared/domain/customer-notices";
 import { trackEvent } from "@modules/analytics/domain/analytics";
+
+/**
+ * Where a ticket goes: a workspace status (statusId), its behaviour (status), or both. Only the
+ * behaviour lands on the workspace's default status for it.
+ */
+export type StatusTarget = string | { status?: string; statusId?: string };
+
+function statusBody(target: StatusTarget): { status?: string; statusId?: string } {
+  return typeof target === "string" ? { status: target } : target;
+}
 
 export interface TicketListItem {
   id: string;
   name: string;
   priority: string;
+  /** The behaviour of its status (open, pending…). */
   status: string;
+  /** The workspace status it is in. */
+  statusId: string;
   categoryId: string | null;
   projectId: string | null;
   reporterId: string;
@@ -49,10 +63,17 @@ export interface TicketDetail {
   name: string;
   description: string;
   priority: string;
+  /** The behaviour of its status (open, pending…). */
   status: string;
+  /** The workspace status it is in. */
+  statusId: string;
   categoryId: string | null;
   projectId: string | null;
   workspaceId: string;
+  /** Since when the SLA clock is stopped (the ticket waits); null while it runs. */
+  slaPausedAt?: string | null;
+  /** How long the SLA clock was stopped before, in seconds. */
+  slaPausedSeconds?: number;
   reporterId: string;
   source: string;
   registeredById: string | null;
@@ -85,8 +106,14 @@ export interface TicketDetail {
   firstResolvedAt?: string | null;
   reopenCount?: number;
   lastReopen?: TicketReopen | null;
+  /** The closed ticket this one follows up: its customer wrote to it after the reopen window. Missing on older servers */
+  followUpOf?: { id: string; reference: string; name: string } | null;
   /** While resolved: whether whoever resolved it left a comment then. */
   resolvedWithComment?: boolean;
+  /** The reporter, or this ticket, gets no emails from the workspace: replies stay on the ticket and the portal. */
+  reporterEmailsDisabled?: boolean;
+  /** Which emails its customers receive: taken from its mailbox when created, changed on the ticket since. Older servers send nothing (all of them). */
+  customerNotices?: CustomerNotices;
 }
 
 export interface DescriptionEditItem {
@@ -100,6 +127,8 @@ export interface DescriptionEditItem {
 export interface TicketFilters {
   search?: string;
   statuses?: string[];
+  /** Workspace statuses: tickets in any of them. */
+  statusIds?: string[];
   excludeStatus?: string;
   priorities?: string[];
   assigneeId?: string;
@@ -125,6 +154,7 @@ export async function listTickets(
   const list = (name: string, values?: string[]) => { if (values?.length) params.set(name, values.join(",")); };
   if (filters.search) params.set("search", filters.search);
   list("status", filters.statuses);
+  list("statusId", filters.statusIds);
   if (filters.excludeStatus) params.set("excludeStatus", filters.excludeStatus);
   list("priority", filters.priorities);
   if (filters.assigneeId) params.set("assigneeId", filters.assigneeId);
@@ -226,11 +256,17 @@ export async function updateTicket(
   await http.patch(`/workspaces/${workspaceId}/tickets/${ticketId}`, data);
 }
 
+/** Sets which emails the ticket's customers receive; whoever changes it is kept as where it came from. */
+export async function setTicketCustomerNotices(workspaceId: string, ticketId: string, muted: CustomerNoticesMuted): Promise<{ customerNotices?: CustomerNotices } | void> {
+  const res = await http.put<{ customerNotices?: CustomerNotices } | undefined>(`/workspaces/${workspaceId}/tickets/${ticketId}/customer-notices`, { muted });
+  return res.data;
+}
+
 /** Reopens a resolved or discarded ticket with a reason; `assigneeId` chooses who takes it (null: the queue). */
 export async function reopenTicket(
   workspaceId: string,
   ticketId: string,
-  data: { reason: TicketReopenReason; note: string; assigneeId?: string | null; status?: "open" | "pending" | "in-progress" },
+  data: { reason: TicketReopenReason; note: string; assigneeId?: string | null; status?: "open" | "pending" | "in-progress"; statusId?: string },
 ): Promise<{ id: string; status: string; assigneeId: string | null; reopenCount: number }> {
   const res = await http.post(`/workspaces/${workspaceId}/tickets/${ticketId}/reopen`, data);
   return res.data;
@@ -239,14 +275,15 @@ export async function reopenTicket(
 export async function changeTicketStatus(
   workspaceId: string,
   ticketId: string,
-  status: string,
+  target: StatusTarget,
   discardReason?: string,
 ): Promise<void> {
+  const body = statusBody(target);
   await http.patch(`/workspaces/${workspaceId}/tickets/${ticketId}/status`, {
-    status,
+    ...body,
     ...(discardReason ? { discardReason } : {}),
   });
-  trackEvent("ticket-status-changed", { status });
+  trackEvent("ticket-status-changed", { status: body.status ?? "custom" });
 }
 
 export async function assignTicket(
@@ -263,11 +300,11 @@ export async function assignTicket(
 export async function pickupTicket(
   workspaceSlug: string,
   ticketId: string,
-  status?: string,
-): Promise<{ id: string; status: string; assigneeId: string }> {
-  const res = await http.post<{ id: string; status: string; assigneeId: string }>(
+  target?: StatusTarget,
+): Promise<{ id: string; status: string; statusId: string; assigneeId: string }> {
+  const res = await http.post<{ id: string; status: string; statusId: string; assigneeId: string }>(
     `/workspaces/${workspaceSlug}/tickets/${ticketId}/pickup`,
-    status ? { status } : {},
+    target ? statusBody(target) : {},
   );
   trackEvent("ticket-assigned", { via: "pickup" });
   return res.data;
@@ -361,16 +398,17 @@ export interface BulkResult {
 export async function bulkChangeStatus(
   workspaceId: string,
   ticketIds: string[],
-  status: string,
+  target: StatusTarget,
   discardReason?: string,
 ): Promise<BulkResult[]> {
+  const body = statusBody(target);
   const res = await http.patch<BulkResult[]>(`/workspaces/${workspaceId}/tickets/bulk/status`, {
     ticketIds,
-    status,
+    ...body,
     ...(discardReason ? { discardReason } : {}),
   });
   // One bulk action is one event, whatever the number of tickets it changed.
-  if (res.data.some((r) => r.success)) trackEvent("ticket-status-changed", { status });
+  if (res.data.some((r) => r.success)) trackEvent("ticket-status-changed", { status: body.status ?? "custom" });
   return res.data;
 }
 

@@ -17,12 +17,12 @@ import { useBoardTickets, type BoardColumns } from "../hooks/useBoardTickets";
 import TicketColumn from "./TicketColumn";
 import TicketCard from "./TicketCard";
 import { MAX_BOARD_TICKETS, type TicketListItem, type TicketFilters } from "../services/ticket.service";
+import { canDropOn } from "../domain/board-columns";
+import { useTicketStatuses } from "@modules/ticket-status/hooks/useTicketStatuses";
+import { statusColorHex, ticketStatusLabel } from "@modules/ticket-status/domain/ticket-statuses";
 import type { Tag } from "@modules/tag/services/tag.service";
 import type { WorkspaceMember } from "@modules/workspace/services/workspace.service";
 import type { TicketCategoryDto } from "@modules/project/services/project.service";
-
-const BOARD_STATUSES = ["open", "pending", "in-progress", "resolved"] as const;
-type BoardStatus = (typeof BOARD_STATUSES)[number];
 
 interface Props {
   workspaceSlug: string;
@@ -36,13 +36,15 @@ interface Props {
   canViewAll?: boolean;
   userId?: string;
   refreshTrigger?: number;
-  /** A card dropped out of Resolved asks to reopen it, with a reason; without it the card goes back. */
+  /** A card dropped out of Resolved asks to reopen it, with a reason; without it the card goes back. droppedOn is the status of the column. */
   onReopenRequest?: (ticketId: string, droppedOn: string) => void;
 }
 
 export default function TicketBoard({ workspaceSlug, filters, tags, members, categories, onTicketClick, canChangeStatus, canMoveToOpen, canViewAll, userId, refreshTrigger, onReopenRequest }: Props) {
-  const { t, tEnum } = useTranslation();
-  const { columns, loading, truncatedInfo, commitMove, reorderColumn, setColumns, setDragging, refetch } = useBoardTickets(workspaceSlug, filters);
+  const { t, tEnum, lang } = useTranslation();
+  const ticketStatuses = useTicketStatuses(workspaceSlug);
+  const { columns, boardStatuses, loading, truncatedInfo, commitMove, reorderColumn, setColumns, setDragging, refetch } = useBoardTickets(workspaceSlug, filters, ticketStatuses.statuses);
+  const statusById = useCallback((id: string | null) => (id ? boardStatuses.find((s) => s.id === id) : undefined), [boardStatuses]);
   const [activeTicket, setActiveTicket] = useState<TicketListItem | null>(null);
   const [activeWidth, setActiveWidth] = useState(0);
   const [draggingFromStatus, setDraggingFromStatus] = useState<string | null>(null);
@@ -65,10 +67,11 @@ export default function TicketBoard({ workspaceSlug, filters, tags, members, cat
   const columnsRef = useRef(columns);
   columnsRef.current = columns;
 
+  /** The column (a status id) of a card, or the column itself. */
   const findColumn = useCallback((id: string): string | null => {
-    if (BOARD_STATUSES.includes(id as any)) return id;
-    for (const status of BOARD_STATUSES) {
-      if (columnsRef.current[status].some((t) => t.id === id)) return status;
+    if (id in columnsRef.current) return id;
+    for (const [statusId, tickets] of Object.entries(columnsRef.current)) {
+      if (tickets.some((t) => t.id === id)) return statusId;
     }
     return null;
   }, []);
@@ -82,8 +85,8 @@ export default function TicketBoard({ workspaceSlug, filters, tags, members, cat
   const handleDragStart = (event: DragStartEvent) => {
     const id = event.active.id as string;
     const status = findColumn(id);
-    if (status && !BOARD_STATUSES.includes(id as any)) {
-      setActiveTicket(columns[status as BoardStatus].find((t) => t.id === id) ?? null);
+    if (status && !(id in columns)) {
+      setActiveTicket(columns[status].find((t) => t.id === id) ?? null);
       dragStartColumns.current = structuredClone(columns);
       dragStartStatus.current = status;
       setDraggingFromStatus(status);
@@ -105,7 +108,8 @@ export default function TicketBoard({ workspaceSlug, filters, tags, members, cat
     const toCol = findColumn(overId);
     if (!fromCol || !toCol || fromCol === toCol) return;
 
-    if (toCol === "open" && dragStartStatus.current !== "open" && !canMoveToOpen) {
+    const target = statusById(toCol);
+    if (!canDropOn(target, statusById(dragStartStatus.current)?.behaviour ?? null, !!canMoveToOpen) && toCol !== dragStartStatus.current) {
       if (dragStartColumns.current) {
         setColumns(dragStartColumns.current);
       }
@@ -113,17 +117,18 @@ export default function TicketBoard({ workspaceSlug, filters, tags, members, cat
     }
 
     setColumns((prev) => {
-      const ticket = prev[fromCol as BoardStatus].find((t) => t.id === activeId);
-      if (!ticket) return prev;
+      const ticket = prev[fromCol].find((t) => t.id === activeId);
+      if (!ticket || !target) return prev;
 
-      const fromItems = prev[fromCol as BoardStatus].filter((t) => t.id !== activeId);
-      const toItems = prev[toCol as BoardStatus].filter((t) => t.id !== activeId);
+      const fromItems = prev[fromCol].filter((t) => t.id !== activeId);
+      const toItems = prev[toCol].filter((t) => t.id !== activeId);
+      const moved = { ...ticket, statusId: toCol, status: target.behaviour };
 
       const overIndex = toItems.findIndex((t) => t.id === overId);
       if (overIndex >= 0) {
-        toItems.splice(overIndex, 0, { ...ticket, status: toCol });
+        toItems.splice(overIndex, 0, moved);
       } else {
-        toItems.push({ ...ticket, status: toCol });
+        toItems.push(moved);
       }
 
       return { ...prev, [fromCol]: fromItems, [toCol]: toItems };
@@ -153,17 +158,19 @@ export default function TicketBoard({ workspaceSlug, filters, tags, members, cat
     if (!currentCol) return;
 
     // Intra-column reorder (same column, or already moved to new column by onDragOver)
-    const items = columnsRef.current[currentCol as BoardStatus];
+    const items = columnsRef.current[currentCol];
     const fromIndex = items.findIndex((t) => t.id === ticketId);
     const overId = over.id as string;
     const toIndex = items.findIndex((t) => t.id === overId);
 
     if (fromIndex !== -1 && toIndex !== -1 && fromIndex !== toIndex) {
-      reorderColumn(currentCol as BoardStatus, fromIndex, toIndex);
+      reorderColumn(currentCol, fromIndex, toIndex);
     }
 
-    // Out of Resolved is reopening: the card goes back while the reason is asked; once reopened, the board reloads
-    if (currentCol !== originalStatus && originalStatus === "resolved") {
+    // Out of Resolved to work is reopening: the card goes back while the reason is asked; once
+    // reopened, the board reloads. Between two resolved statuses it is a plain change
+    const fromBehaviour = statusById(originalStatus)?.behaviour;
+    if (currentCol !== originalStatus && fromBehaviour === "resolved" && statusById(currentCol)?.behaviour !== "resolved") {
       setColumns(startColumns);
       onReopenRequest?.(ticketId, currentCol);
       return;
@@ -175,9 +182,7 @@ export default function TicketBoard({ workspaceSlug, filters, tags, members, cat
         setColumns(structuredClone(columnsRef.current));
         return;
       }
-      const updatedColumns = columnsRef.current;
-      const targetIndex = updatedColumns[currentCol as BoardStatus].findIndex((t) => t.id === ticketId);
-      commitMove(ticketId, originalStatus, currentCol, updatedColumns, targetIndex >= 0 ? targetIndex : undefined);
+      commitMove(ticketId, originalStatus, currentCol, columnsRef.current);
     }
   };
 
@@ -215,18 +220,21 @@ export default function TicketBoard({ workspaceSlug, filters, tags, members, cat
         </div>
       )}
       <div className="flex gap-4 overflow-x-auto pb-4 h-full">
-        {BOARD_STATUSES.map((status) => (
+        {boardStatuses.map((status) => (
           <TicketColumn
-            key={status}
-            status={status}
-            label={tEnum("status", status)}
-            tickets={columns[status]}
+            key={status.id}
+            status={status.id}
+            label={ticketStatusLabel(status, t as (key: string) => string, lang)}
+            color={statusColorHex(status.color)}
+            inactive={!status.isActive}
+            tickets={columns[status.id] ?? []}
             tags={tags}
             members={members}
             categories={categories}
             onTicketClick={onTicketClick}
             tEnum={tEnum}
-            blocked={status === "open" && draggingFromStatus !== null && draggingFromStatus !== "open" && !canMoveToOpen}
+            blocked={draggingFromStatus !== null && draggingFromStatus !== status.id
+              && !canDropOn(status, statusById(draggingFromStatus)?.behaviour ?? null, !!canMoveToOpen)}
             isTicketDisabled={isTicketReadonly}
           />
         ))}

@@ -14,34 +14,26 @@ import {
   Tooltip,
   ResponsiveContainer,
   CartesianGrid,
-  PieChart,
-  Pie,
-  Cell,
-  Legend,
 } from "recharts";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import DateRangeSelector from "../components/DateRangeSelector";
+import TicketsByStatusChart from "../components/TicketsByStatusChart";
 import UserAvatar from "@modules/user/components/UserAvatar";
 import { isTeamRole } from "@modules/workspace/domain/team-role";
 import { UserStatsData, getUserStats } from "../services/user-stats.service";
 import { listTickets, type TicketListItem } from "@modules/ticket/services/ticket.service";
+import TicketStatusBadge from "@modules/ticket-status/components/TicketStatusBadge";
+import { useTicketStatuses } from "@modules/ticket-status/hooks/useTicketStatuses";
+import { filterableStatuses, statusOf, ticketStatusLabel } from "@modules/ticket-status/domain/ticket-statuses";
 import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
 import PageLoader from "@modules/shared/components/PageLoader/PageLoader";
 import useUser from "@modules/user/hooks/useUser";
 
 // Opened in a sheet over the stats, as from the ticket list
 const TicketDetailPage = lazy(() => import("@modules/ticket/pages/TicketDetailPage"));
-
-const STATUS_COLORS: Record<string, string> = {
-  open: "#eab308",
-  pending: "#f59e0b",
-  "in-progress": "#6366f1",
-  resolved: "#22c55e",
-  discarded: "#ef4444",
-};
 
 const CARD_BORDERS = [
   "border-l-green-500",
@@ -66,7 +58,8 @@ export default function UserStatsPage() {
     setOpenTicketId(null);
     setTicketDirty(false);
   };
-  const { t, tEnum } = useTranslation();
+  const { t, tEnum, lang } = useTranslation();
+  const ticketStatuses = useTicketStatuses(workspaceSlug);
   const formatDate = useFormatDate();
   const [preset, setPreset] = useState("30d");
   const [dateField, setDateField] = useState<"received" | "sent">("received");
@@ -118,7 +111,7 @@ export default function UserStatsPage() {
         : { assigneeId: listUserId };
     listTickets(workspaceSlug, {
       ...filter,
-      ...(ticketStatus ? { statuses: [ticketStatus] } : {}),
+      ...(ticketStatus ? { statusIds: [ticketStatus] } : {}),
       page: ticketPage, limit: 10, sortBy: ticketSortBy, sortOrder: ticketSortOrder,
     }).then((res) => { setTickets(res.items); setTicketTotal(res.total); });
   }, [workspaceSlug, listUserId, data?.isReporter, ticketPage, ticketSortBy, ticketSortOrder, ticketStatus, ticketView, ticketsKey]);
@@ -235,44 +228,10 @@ export default function UserStatsPage() {
           {/* Charts */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Tickets by Status */}
-            <div className="bg-surface border border-border-card rounded-xl p-4 shadow-sm">
-              <p className="text-sm font-semibold text-heading mb-3">
-                {isReporter ? t("stats.yourTicketsByStatus") : t("stats.yourAssignedTickets")}
-              </p>
-              {data.ticketsByStatus.length === 0 ? (
-                <p className="text-sm text-muted text-center py-10">{t("reports.noData")}</p>
-              ) : (
-                <ResponsiveContainer width="100%" height={220}>
-                  <PieChart>
-                    <Pie
-                      data={data.ticketsByStatus.map((d) => ({ name: tEnum("status", d.status), value: d.count, status: d.status }))}
-                      dataKey="value"
-                      nameKey="name"
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={55}
-                      outerRadius={80}
-                      label={false}
-                    >
-                      {data.ticketsByStatus.map((entry) => (
-                        <Cell key={entry.status} fill={STATUS_COLORS[entry.status] ?? "#8884d8"} />
-                      ))}
-                    </Pie>
-                    <text
-                      x="50%"
-                      y="50%"
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      className="fill-heading text-2xl font-bold"
-                    >
-                      {data.ticketsByStatus.reduce((s, d) => s + d.count, 0)}
-                    </text>
-                    <Tooltip />
-                    <Legend iconType="circle" iconSize={8} />
-                  </PieChart>
-                </ResponsiveContainer>
-              )}
-            </div>
+            <TicketsByStatusChart
+              data={data.ticketsByStatus}
+              title={isReporter ? t("stats.yourTicketsByStatus") : t("stats.yourAssignedTickets")}
+            />
 
             {/* Resolution Trend / Creation Trend */}
             <div className="bg-surface border border-border-card rounded-xl p-4 shadow-sm">
@@ -337,8 +296,8 @@ export default function UserStatsPage() {
                   className="text-sm bg-surface border border-border-card rounded px-2 py-1 text-body cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary-500"
                 >
                   <option value="">{t("tickets.allStatuses")}</option>
-                  {["open", "pending", "in-progress", "resolved", "discarded"].map((s) => (
-                    <option key={s} value={s}>{tEnum("status", s)}</option>
+                  {filterableStatuses(ticketStatuses.statuses).map((s) => (
+                    <option key={s.id} value={s.id}>{ticketStatusLabel(s, t as (key: string) => string, lang)}</option>
                   ))}
                 </select>
                 </div>
@@ -373,7 +332,7 @@ export default function UserStatsPage() {
                         <td key={col.key} className="px-4 py-2">
                           {col.key === "ticketNumber" && <span className="text-xs text-muted">{tk.ticketNumber}</span>}
                           {col.key === "name" && <span className="text-sm text-heading block truncate">{tk.name}</span>}
-                          {col.key === "status" && <StatusBadge label={tEnum("status", tk.status)} color={tk.status === "resolved" ? "green" : tk.status === "open" ? "yellow" : "blue"} size="xs" />}
+                          {col.key === "status" && <TicketStatusBadge status={statusOf(tk, ticketStatuses.byId)} size="xs" />}
                           {col.key === "priority" && <StatusBadge label={tEnum("priority", tk.priority)} color={tk.priority === "urgent" ? "red" : tk.priority === "high" ? "yellow" : "gray"} size="xs" />}
                           {col.key === "createdAt" && <span className="text-xs text-muted">{tk.createdAt ? formatDate(tk.createdAt) : "—"}</span>}
                         </td>
@@ -390,7 +349,7 @@ export default function UserStatsPage() {
       )}
 
       {openTicketId && workspaceSlug && (
-        <Sheet hideClose onClose={closeTicket}>
+        <Sheet closeLabel={t("common.close")} hideClose onClose={closeTicket}>
           <Suspense fallback={<PageLoader fullScreen={false} />}>
             <TicketDetailPage
               workspaceSlugProp={workspaceSlug}

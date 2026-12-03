@@ -7,6 +7,7 @@ import Select from "@modules/app/modules/ui/components/Select/Select";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useExtensions from "@modules/app/extensions/useExtensions";
 import { createWorkspace } from "@modules/workspace/services/workspace.service";
+import WorkspaceLanguageField, { initialWorkspaceLanguage } from "@modules/workspace/components/WorkspaceLanguageField";
 import { createInvitationBatch } from "@modules/workspace/services/invitation.service";
 import { findInvalidEmails } from "@modules/shared/domain/is-valid-email";
 import Label from "@modules/app/modules/ui/components/Label/Label";
@@ -22,13 +23,13 @@ interface Props {
 }
 
 export default function StepWorkspace({ onDone, onSkip }: Props) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const { getAgentLimit } = useExtensions();
   const [workspaceName, setWorkspaceName] = useState("");
+  const [language, setLanguage] = useState(() => initialWorkspaceLanguage(lang));
   const [invites, setInvites] = useState<Invite[]>([{ email: "", role: "agent" }]);
   const [loading, setLoading] = useState(false);
   const [maxAgents, setMaxAgents] = useState<number | null>(null);
-  const [supportEmail, setSupportEmail] = useState<string | null>(null);
 
   useEffect(() => {
     getAgentLimit().then(setMaxAgents).catch(() => {});
@@ -65,7 +66,7 @@ export default function StepWorkspace({ onDone, onSkip }: Props) {
 
     setLoading(true);
     try {
-      const ws = await createWorkspace({ name: workspaceName.trim(), description: "" });
+      const ws = await createWorkspace({ name: workspaceName.trim(), description: "", defaultLanguage: language });
 
       const validInvites = invites
         .filter((i) => i.email.trim())
@@ -74,12 +75,8 @@ export default function StepWorkspace({ onDone, onSkip }: Props) {
         await createInvitationBatch(ws.slug, validInvites);
       }
 
-      if (ws.supportEmail) {
-        setSupportEmail(ws.supportEmail);
-      } else {
-        toast.success(t("onboarding.workspaceCreated"));
-        onDone();
-      }
+      toast.success(t("onboarding.workspaceCreated"));
+      onDone();
     } catch (err: unknown) {
       const error = err as { message?: string };
       toast.error(error.message || t("onboarding.workspaceError"));
@@ -87,22 +84,6 @@ export default function StepWorkspace({ onDone, onSkip }: Props) {
       setLoading(false);
     }
   };
-
-  if (supportEmail) {
-    return (
-      <div className="bg-surface rounded-card border-card p-8 text-center">
-        <div className="text-3xl mb-3">✉️</div>
-        <h2 className="text-lg font-body-bold text-heading mb-2">{t("onboarding.workspaceReady")}</h2>
-        <p className="text-sm text-muted mb-4">{t("onboarding.supportEmailDesc")}</p>
-        <div className="bg-page rounded-lg px-4 py-3 mb-4">
-          <p className="text-xs text-muted mb-1">{t("workspaceSettings.supportEmail")}</p>
-          <p className="text-sm font-body-bold text-heading break-all">{supportEmail}</p>
-        </div>
-        <p className="text-xs text-muted mb-6">{t("onboarding.supportEmailHint")}</p>
-        <Button full onClick={onDone}>{t("onboarding.goToDashboard")}</Button>
-      </div>
-    );
-  }
 
   return (
     <div className="bg-surface rounded-card border-card p-8">
@@ -117,6 +98,8 @@ export default function StepWorkspace({ onDone, onSkip }: Props) {
             onChange={setWorkspaceName}
           />
         </FormInput>
+
+        <WorkspaceLanguageField value={language} onChange={setLanguage} />
 
         <div className="mb-4">
           <div className="flex items-center justify-between mb-2">

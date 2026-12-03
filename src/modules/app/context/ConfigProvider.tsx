@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ConfigContext, type DomainWorkspace } from "./config-context";
+import { setInstallationLanguage, setSiteLanguage } from "../i18n/translations";
 import { getPublicConfig, isInstallationAddress, resolveDomain } from "../services/config.service";
 import { parseAnalyticsConfig, type AnalyticsConfig } from "@modules/analytics/domain/analytics-config";
-import { APP_NAME, APP_SUBTITLE } from "../domain/constants/env";
+import { API_URL, APP_NAME, APP_SUBTITLE } from "../domain/constants/env";
 import { withPortalAccess } from "@modules/portal/domain/portal-access";
+import { showFavicon } from "../utils/favicon";
+import { measureIcon, showWebManifest } from "../utils/web-manifest";
+import { brandIconUrl, brandWebManifest, iconTypeOf, type BrandIcon } from "../domain/web-manifest";
+import { effectiveAvatarStyle, type AvatarStyle } from "@modules/user/domain/avatar-style";
+import { effectiveTicketOpenMode, type TicketOpenMode } from "@modules/ticket/domain/ticket-open-mode";
 
 function applyNameSplit(fullName: string): { name: string; subtitle: string } {
   const endsWithHelpdesk = fullName.toLowerCase().endsWith("helpdesk");
@@ -28,11 +34,15 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   const [domainWorkspaces, setDomainWorkspaces] = useState<DomainWorkspace[] | null>(null);
   const [upgradeNotificationsEnabled, setUpgradeNotificationsEnabled] = useState(true);
   const [analytics, setAnalytics] = useState<AnalyticsConfig | null>(null);
+  const [avatarStyle, setAvatarStyle] = useState<AvatarStyle>(effectiveAvatarStyle(null, null));
+  const [ticketOpenMode, setTicketOpenMode] = useState<TicketOpenMode>(effectiveTicketOpenMode(null, null, null));
   const [systemBranding, setSystemBranding] = useState<{ appName: string | null; appSubtitle: string | null; logo: string | null; icon: string | null }>({ appName: null, appSubtitle: null, logo: null, icon: null });
 
   useEffect(() => {
     const init = async () => {
       const config = await getPublicConfig();
+      // The main sign-in page speaks the installation's language, unless the visitor picked one
+      setInstallationLanguage(config.defaultLanguage);
       setSaasMode(config.saasMode);
       setPaymentGateways(config.paymentGateways ?? []);
       setDefaultGateway(config.defaultGateway ?? "");
@@ -45,6 +55,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
       setSystemEmailFrom(config.systemEmailFrom ?? null);
       setUpgradeNotificationsEnabled(config.upgradeNotificationsEnabled ?? true);
       setAnalytics(parseAnalyticsConfig(config.analytics));
+      setAvatarStyle(effectiveAvatarStyle(null, config.avatarStyle));
+      setTicketOpenMode(effectiveTicketOpenMode(null, null, config.ticketOpenMode));
       setSystemBranding({
         appName: config.brandingAppName ?? null,
         appSubtitle: config.brandingAppSubtitle ?? null,
@@ -56,7 +68,11 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
       // (FRONTEND_URL) the answer is always "none", so it is not asked
       if (!isInstallationAddress(config.appUrl)) {
         const resolved = await resolveDomain(window.location.hostname);
-        if (resolved) setDomainWorkspaces(resolved);
+        if (resolved) {
+          // The domain's sign-in page and portal speak the language its workspace picked
+          setSiteLanguage(resolved.find((ws) => ws.defaultLanguage)?.defaultLanguage);
+          setDomainWorkspaces(resolved);
+        }
       }
     };
     init().finally(() => setLoading(false));
@@ -104,18 +120,35 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   }, [brandName, brandSubtitle]);
 
   useEffect(() => {
-    if (!brandIcon) return;
-    let link = document.querySelector<HTMLLinkElement>("link[rel~='icon']");
-    if (!link) {
-      link = document.createElement("link");
-      link.rel = "icon";
-      document.head.appendChild(link);
-    }
-    link.href = brandIcon;
+    showFavicon(brandIcon ?? null);
   }, [brandIcon]);
 
+  // The manifest an installed app takes its name and icon from: the brand's, when it has one
+  useEffect(() => {
+    if (loading) return;
+    let current = true;
+    const show = async () => {
+      let icon: BrandIcon | null = null;
+      if (brandIcon) {
+        const type = iconTypeOf(brandIcon);
+        const size = type === "image/svg+xml" ? { width: 0, height: 0 } : await measureIcon(brandIcon);
+        if (size) icon = { url: brandIconUrl(API_URL, window.location.href, window.location.hostname), type, ...size };
+      }
+      if (!current) return;
+      showWebManifest(brandWebManifest({
+        title: [brandName, brandSubtitle].filter(Boolean).join(" "),
+        shortTitle: brandName,
+        icon,
+        origin: window.location.origin,
+        themeColor: document.querySelector<HTMLMetaElement>("meta[name='theme-color']")?.content ?? "#6366f1",
+      }));
+    };
+    void show();
+    return () => { current = false; };
+  }, [loading, brandName, brandSubtitle, brandIcon]);
+
   return (
-    <ConfigContext.Provider value={{ saasMode, paymentGateways, defaultGateway, paddleClientToken, paddleEnvironment, aiEnabled, emailConfigured, sessionRememberDays, appUrl, systemEmailFrom, upgradeNotificationsEnabled, analytics, loading, domainWorkspaces, updateDomainWorkspaceAccess, brandName, brandSubtitle, brandLogo, brandIcon, installationName }}>
+    <ConfigContext.Provider value={{ saasMode, paymentGateways, defaultGateway, paddleClientToken, paddleEnvironment, aiEnabled, emailConfigured, sessionRememberDays, appUrl, systemEmailFrom, upgradeNotificationsEnabled, analytics, loading, domainWorkspaces, updateDomainWorkspaceAccess, brandName, brandSubtitle, brandLogo, brandIcon, installationName, avatarStyle, setInstallationAvatarStyle: setAvatarStyle, ticketOpenMode, setInstallationTicketOpenMode: setTicketOpenMode }}>
       {children}
     </ConfigContext.Provider>
   );

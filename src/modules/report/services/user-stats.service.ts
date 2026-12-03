@@ -1,3 +1,4 @@
+import type { TicketsByStatusRow } from "./report.service";
 import { http } from "@modules/app/modules/http/domain/http";
 
 export interface UserStatsOverview {
@@ -27,7 +28,7 @@ export interface UserStatsData {
   isReporter: boolean;
   user: UserStatsUser | null;
   overview: UserStatsOverview;
-  ticketsByStatus: { status: string; count: number }[];
+  ticketsByStatus: TicketsByStatusRow[];
   resolutionTrend: { date: string; resolved: number }[];
 }
 

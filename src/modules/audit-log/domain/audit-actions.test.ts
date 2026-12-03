@@ -17,6 +17,9 @@ describe("audit actions", () => {
     expect(actionGroup("subscription-cancelled")).toBe("Billing");
     expect(actionGroup("workspace-logo-updated")).toBe("Workspace");
     expect(actionGroup("canned-response-updated")).toBe("Config");
+    expect(actionGroup("ticket-status-created")).toBe("Config");
+    expect(actionGroup("ticket-statuses-reordered")).toBe("Config");
+    expect(actionGroup("ticket-status-changed")).toBe("Ticket");
   });
 
   it("keeps installation-wide actions out of the workspace filters", () => {

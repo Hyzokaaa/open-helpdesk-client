@@ -17,6 +17,7 @@ const SCOPE_DESCRIPTIONS_ES: Record<string, string> = {
   "comments:read": "Listar los comentarios de un ticket.",
   "comments:write": "Añadir comentarios a un ticket.",
   "members:read": "Listar los miembros del espacio de trabajo.",
+  "organizations:read": "Listar las organizaciones del espacio de trabajo y leer una.",
   "auth:exchange": "Crear usuarios y agentes del espacio de trabajo e iniciar su sesión (inicio de sesión delegado).",
   "auth:exchange:admin":
     "Junto con `auth:exchange`: también crear e iniciar la sesión de supervisores y administradores del espacio. Nunca se concede por defecto.",

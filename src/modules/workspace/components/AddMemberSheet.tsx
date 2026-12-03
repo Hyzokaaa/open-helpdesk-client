@@ -77,7 +77,7 @@ export default function AddMemberSheet({ workspaceSlug, existingMemberIds, onClo
   };
 
   return (
-    <Sheet onClose={onClose}>
+    <Sheet closeLabel={t("common.close")} onClose={onClose}>
       <div className="w-full">
         <h2 className="text-lg font-body-bold text-heading mb-3">{t("members.add")}</h2>
 

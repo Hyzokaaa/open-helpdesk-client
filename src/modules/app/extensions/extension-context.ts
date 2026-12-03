@@ -6,6 +6,8 @@ export interface ExtensionNavItem {
   path: string;
   /** Drawn at 18px in currentColor, like the core icons (see nav-icons.tsx). */
   icon?: ReactNode;
+  /** Translation key of a group of its own in the menu; without one it joins the core pages. */
+  group?: string;
 }
 
 export interface Extensions {

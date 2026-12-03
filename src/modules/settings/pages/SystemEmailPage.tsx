@@ -11,6 +11,7 @@ import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { isValidEmail } from "@modules/shared/domain/is-valid-email";
 import useMailServerField from "@modules/shared/hooks/useMailServerField";
+import ServerLookupNote from "@modules/shared/components/ServerLookupNote";
 import {
   SystemEmailDto,
   getSystemEmail,
@@ -57,7 +58,7 @@ export default function SystemEmailPage({ embedded }: SystemEmailPageProps = {})
   const isConfigured = !!sender;
 
   const content = (
-    <div className="space-y-3">
+    <div data-setting="system-email-sender" className="space-y-3">
       {!isConfigured && (
         <p className={`text-xs italic ${envConfigured ? "text-muted" : "text-danger"}`}>
           {envConfigured ? t("systemEmail.envActive") : t("systemEmail.noEmailConfigured")}
@@ -93,7 +94,7 @@ export default function SystemEmailPage({ embedded }: SystemEmailPageProps = {})
       )}
 
       {showSheet && (
-        <Sheet onClose={() => setShowSheet(false)}>
+        <Sheet closeLabel={t("common.close")} onClose={() => setShowSheet(false)}>
           <SystemEmailForm
             sender={sender}
             onSaved={(updated) => { setSender(updated); setShowSheet(false); }}
@@ -143,7 +144,7 @@ function SystemEmailForm({ sender, onSaved, onCancel }: {
 
   const resolvedHost = smtpHost.trim();
   // An empty password field means the saved one only while the server and user stay the same
-  const keepsSavedPassword = savedPasswordApplies(sender && { host: sender.smtpHost, user: sender.smtpUser }, { host: resolvedHost, user: smtpLogin });
+  const keepsSavedPassword = savedPasswordApplies(sender && { host: sender.smtpHost, user: sender.smtpUser, unreadable: sender.passwordUnreadable }, { host: resolvedHost, user: smtpLogin });
   const resolvedPort = Number(smtpPort) || 587;
 
   useEffect(() => {
@@ -225,7 +226,7 @@ function SystemEmailForm({ sender, onSaved, onCancel }: {
           </FormInput>
           <FormInput label={t("emailSender.password")} required={!keepsSavedPassword}>
             <Input value={password} onChange={setPassword} placeholder={keepsSavedPassword ? t("savedPassword.placeholder") : ""} type="password" />
-            {isEdit && !keepsSavedPassword && !password && <p className="text-exs text-amber-700 dark:text-amber-300 mt-1">{t("savedPassword.changed")}</p>}
+            {isEdit && !keepsSavedPassword && !password && <p className="text-exs text-amber-700 dark:text-amber-300 mt-1">{t(sender?.passwordUnreadable ? "savedPassword.unreadable" : "savedPassword.changed")}</p>}
           </FormInput>
         </div>
 
@@ -237,7 +238,7 @@ function SystemEmailForm({ sender, onSaved, onCancel }: {
           <div className="col-span-2">
             <FormInput label={t("emailSender.smtpHost")}>
               <Input value={smtpHost} onChange={setSmtpHost} placeholder="smtp.example.com" />
-              {server.note && <p className="text-exs text-subtle mt-1">{server.note}</p>}
+              <ServerLookupNote searching={server.searching} note={server.note} />
             </FormInput>
           </div>
           <FormInput label={t("emailSender.smtpPort")}>

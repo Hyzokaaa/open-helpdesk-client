@@ -1,8 +1,8 @@
 {
   "name": "open-helpdesk-client",
-  "version": "1.37.0",
+  "version": "1.38.0",
   "compatibility": {
-    "backend": ">=1.37.0 <2.0.0"
+    "backend": ">=1.38.0 <2.0.0"
   },
   "private": true,
   "type": "module",
@@ -30,7 +30,7 @@
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
     "dompurify": "^3.4.16",
-    "openblobs": "^0.3.0",
+    "openblobs": "^0.4.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-router": "^7.9.1",

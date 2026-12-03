@@ -192,7 +192,7 @@ export default function WorkspaceDepartmentsPage() {
                   </td>
                   {canManage && (
                     <td className="px-2 py-2.5 text-right">
-                      <ActionMenu items={[
+                      <ActionMenu label={t("common.moreActions")} items={[
                         { label: t("common.edit"), onClick: () => openSheet({ mode: "edit", dept }) },
                         { label: t("departments.manageAgents"), onClick: () => openSheet({ mode: "edit", dept }, true) },
                         { label: t("common.delete"), onClick: () => setDeleteId(dept.id), danger: true },
@@ -210,7 +210,7 @@ export default function WorkspaceDepartmentsPage() {
 
       {/* Create / Edit Sheet: name, description and agents, all saved together */}
       {sheet && workspaceSlug && (
-        <Sheet onClose={handleClose}>
+        <Sheet closeLabel={t("common.close")} onClose={handleClose}>
           <h2 className="text-lg font-body-bold text-heading mb-6">
             {sheet.mode === "create" ? t("departments.new") : t("departments.editTitle")}
           </h2>

@@ -1,5 +1,5 @@
 /** Somebody's work: these statuses always have an assignee. Mirrors the backend's rule. */
-export const WORK_STATUSES = ["pending", "in-progress"];
+export const WORK_STATUSES = ["pending", "in-progress", "waiting"];
 
 /**
  * What changing only the status does to the assignee, to say it before it happens: the queue lets

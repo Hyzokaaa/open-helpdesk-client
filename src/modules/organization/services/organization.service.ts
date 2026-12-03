@@ -6,8 +6,14 @@ export interface Organization {
   description: string | null;
   notes: string | null;
   domains: string[];
+  /** Short code, unique in the workspace (AVM); null when it has none. */
+  reference: string | null;
   logo: string | null;
   memberCount?: number;
+  /** Its tickets still being worked on, and all of them (discarded ones left out); older servers do not send it. */
+  tickets?: { open: number; total: number };
+  /** The workspace's references carry the organization and this one has no code for them. */
+  needsReference?: boolean;
 }
 
 export async function listOrganizations(
@@ -33,7 +39,7 @@ export async function getOrganization(
 
 export async function createOrganization(
   workspaceSlug: string,
-  data: { name: string; description?: string; domains?: string[] },
+  data: { name: string; description?: string; domains?: string[]; reference?: string | null },
 ): Promise<Organization> {
   const res = await http.post<Organization>(
     `/workspaces/${workspaceSlug}/organizations`,
@@ -45,7 +51,7 @@ export async function createOrganization(
 export async function updateOrganization(
   workspaceSlug: string,
   organizationId: string,
-  data: { name?: string; description?: string | null; notes?: string | null; domains?: string[] },
+  data: { name?: string; description?: string | null; notes?: string | null; domains?: string[]; reference?: string | null },
 ): Promise<Organization> {
   const res = await http.patch<Organization>(
     `/workspaces/${workspaceSlug}/organizations/${organizationId}`,

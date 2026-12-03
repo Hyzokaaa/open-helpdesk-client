@@ -23,4 +23,18 @@ describe("slaTargetStatus", () => {
   it("tells how long it is overdue", () => {
     expect(slaTargetStatus({ targetHours: 1, createdAt, completedAt: null, breached: true, now })).toEqual({ kind: "overdue", ms: 3600000 });
   });
+
+  it("moves the deadline by the time the clock was stopped", () => {
+    // Two hours in with a 1h target, but one and a half stopped: half an hour left
+    expect(slaTargetStatus({ targetHours: 1, createdAt, completedAt: null, breached: false, pausedSeconds: 5400, now }))
+      .toEqual({ kind: "remaining", ms: 0.5 * 3600000, low: false });
+  });
+
+  it("while stopped, says what was left when it stopped; a breach from before stays a breach", () => {
+    // Stopped one hour in, with a 4h target
+    expect(slaTargetStatus({ targetHours: 4, createdAt, completedAt: null, breached: false, pausedAt: "2026-10-12T09:00:00Z", now }))
+      .toEqual({ kind: "paused", ms: 3 * 3600000 });
+    expect(slaTargetStatus({ targetHours: 1, createdAt, completedAt: null, breached: true, pausedAt: "2026-10-12T09:30:00Z", now }))
+      .toEqual({ kind: "overdue", ms: 3600000 });
+  });
 });

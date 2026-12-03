@@ -6,8 +6,7 @@ import useTranslation from "@modules/app/i18n/useTranslation";
 import ChangelogRelease from "../components/ChangelogRelease";
 
 export default function ChangelogPage() {
-  const { t, lang: uiLang } = useTranslation();
-  const lang = (uiLang === "es" ? "es" : "en") as "en" | "es";
+  const { t, lang } = useTranslation();
   const [changelog, setChangelog] = useState<ChangelogVersion[]>([]);
   const [loading, setLoading] = useState(true);
 

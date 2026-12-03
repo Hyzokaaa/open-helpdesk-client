@@ -91,9 +91,22 @@ describe("the sign-in page", () => {
   });
 
   describe("from an open portal or for the team", () => {
-    it("an open portal's sign-in never leaves the custom domain, nor skips the form", () => {
+    it("an open portal's sign-in never leaves the custom domain without a session", () => {
       expect(signInEntry({ ...custom, ...at("from=portal", [open]) })).toEqual({ kind: "form" });
-      expect(signInEntry({ ...custom, ...signedIn, ...at("from=portal", [open]) })).toEqual({ kind: "form" });
+    });
+
+    it("goes straight on with a session here, to the redirect or the panel, from any sign-in page", () => {
+      expect(signInEntry({ ...main, ...signedIn, ...at("") })).toEqual({ kind: "go", redirect: null });
+      expect(signInEntry({ ...main, ...signedIn, ...at("redirect=%2Fdashboard%2Fworkspaces%2Facme") })).toEqual({ kind: "go", redirect: "/dashboard/workspaces/acme" });
+      expect(signInEntry({ ...custom, ...signedIn, ...at("redirect=%2Fdashboard") })).toEqual({ kind: "go", redirect: "/dashboard" });
+      expect(signInEntry({ ...custom, ...signedIn, ...at("from=portal", [open]) })).toEqual({ kind: "go", redirect: null });
+      // Also when the trip for the installation's session was just made: there is one here already
+      expect(signInEntry({ ...custom, ...signedIn, ...triedLately, ...at("") })).toEqual({ kind: "go", redirect: null });
+    });
+
+    it("shows the form after an expiry even with a session kept here, which that expiry ended", () => {
+      expect(signInEntry({ ...main, ...signedIn, ...at("expired=1") })).toEqual({ kind: "form" });
+      expect(signInEntry({ ...custom, ...signedIn, ...at("expired=1&redirect=%2Fdashboard") })).toEqual({ kind: "form" });
     });
 
     it("the team's sign-in on a custom domain looks for the main address's session, back to a plain page without one", () => {
@@ -172,5 +185,28 @@ describe("customer portal pages", () => {
 
   it("without a workspace to ask about, the page itself says so", () => {
     expect(portalEntry({ domainWorkspaces: null, basePath: "/portal", pathname: "/portal", access: null })).toEqual({ kind: "enter" });
+  });
+});
+
+describe("/login on arrival, plainly", () => {
+  const plain = (query: string) => ({ search: q(query), closedPortal: false, currentUrl: `/login?${query}` });
+
+  it("with a valid session goes to the dashboard (no redirect: the panel)", () => {
+    expect(signInEntry({ ...main, ...signedIn, ...plain("") })).toEqual({ kind: "go", redirect: null });
+  });
+
+  it("with expired=1 stays on the form, session or not", () => {
+    expect(signInEntry({ ...main, ...signedIn, ...plain("expired=1") })).toEqual({ kind: "form" });
+    expect(signInEntry({ ...main, ...plain("expired=1") })).toEqual({ kind: "form" });
+  });
+
+  it("only expired=1 ends the session: any other value goes on", () => {
+    expect(signInEntry({ ...main, ...signedIn, ...plain("expired=0") })).toEqual({ kind: "go", redirect: null });
+    expect(signInEntry({ ...main, ...signedIn, ...plain("expired=") })).toEqual({ kind: "go", redirect: null });
+  });
+
+  it("without a session shows the form", () => {
+    expect(signInEntry({ ...main, ...plain("") })).toEqual({ kind: "form" });
+    expect(signInEntry({ ...main, ...plain("redirect=%2Fdashboard%2Fworkspaces%2Facme") })).toEqual({ kind: "form" });
   });
 });

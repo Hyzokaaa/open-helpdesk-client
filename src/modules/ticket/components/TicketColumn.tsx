@@ -8,8 +8,13 @@ import type { WorkspaceMember } from "@modules/workspace/services/workspace.serv
 import type { TicketCategoryDto } from "@modules/project/services/project.service";
 
 interface Props {
+  /** The workspace status of the column. */
   status: string;
   label: string;
+  /** The status's colour, on the column's edge. */
+  color: string;
+  /** A deactivated status: shown while cards are in it, never a place to drop one. */
+  inactive?: boolean;
   tickets: TicketListItem[];
   tags: Tag[];
   members: WorkspaceMember[];
@@ -20,14 +25,7 @@ interface Props {
   isTicketDisabled?: (ticket: TicketListItem) => boolean;
 }
 
-const BORDER_COLORS: Record<string, string> = {
-  open: "border-l-yellow-500",
-  pending: "border-l-gray-400",
-  "in-progress": "border-l-blue-500",
-  resolved: "border-l-green-500",
-};
-
-export default function TicketColumn({ status, label, tickets, tags, members, categories, onTicketClick, tEnum, blocked, isTicketDisabled }: Props) {
+export default function TicketColumn({ status, label, color, inactive, tickets, tags, members, categories, onTicketClick, tEnum, blocked, isTicketDisabled }: Props) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
   const { t } = useTranslation();
 
@@ -41,9 +39,10 @@ export default function TicketColumn({ status, label, tickets, tags, members, ca
         <div className="absolute inset-0 bg-red-500/10 rounded-lg z-10 pointer-events-none" />
       )}
 
-      <div className={`flex items-center justify-between px-3 py-2.5 border-l-4 ${BORDER_COLORS[status] ?? "border-l-gray-400"} rounded-tl-lg border-b border-border-card`}>
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-body-bold text-heading">{label}</span>
+      <div className="flex items-center justify-between px-3 py-2.5 border-l-4 rounded-tl-lg border-b border-border-card" style={{ borderLeftColor: color }}>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-sm font-body-bold text-heading break-words min-w-0">{label}</span>
+          {inactive && <span className="text-exs text-muted shrink-0">({t("ticketStatuses.inactive").toLowerCase()})</span>}
           <span className="text-exs text-muted bg-surface border border-border-card rounded-full px-2 py-0.5 font-body-medium min-w-[22px] text-center">
             {tickets.length}
           </span>

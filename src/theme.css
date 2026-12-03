@@ -41,13 +41,13 @@
   --th-heading: #1f2937;
   --th-body: #374151;
   --th-secondary: #4b5563;
-  --th-muted: #6b7280;
-  --th-subtle: #9ca3af;
+  --th-muted: #4b5563;
+  --th-subtle: #6b7280;
 
-  --th-border-card: #f3f4f6;
+  --th-border-card: #e5e7eb;
   --th-border-input: #e5e7eb;
-  --th-border-row: #f9fafb;
-  --th-border-hover: #e5e7eb;
+  --th-border-row: #f3f4f6;
+  --th-border-hover: #d1d5db;
 
   --th-danger: #ef4444;
   --th-danger-hover: #fef2f2;
@@ -77,8 +77,8 @@
   --th-heading: #f3f4f6;
   --th-body: #e5e7eb;
   --th-secondary: #d1d5db;
-  --th-muted: #9ca3af;
-  --th-subtle: #6b7280;
+  --th-muted: #c4c9d1;
+  --th-subtle: #9ca3af;
 
   --th-border-card: #374151;
   --th-border-input: #4b5563;
@@ -106,8 +106,8 @@
   --th-heading: #f3f4f6;
   --th-body: #e5e7eb;
   --th-secondary: #d1d5db;
-  --th-muted: #9ca3af;
-  --th-subtle: #6b7280;
+  --th-muted: #c4c9d1;
+  --th-subtle: #9ca3af;
 
   --th-border-card: #1f2937;
   --th-border-input: #374151;
@@ -178,17 +178,29 @@
 
   /* Help text, badges and small labels: 12px, readable without zooming (was 0.65rem, ~10px) */
   --text-exs: 0.75rem;
+
+  /* Small labels and secondary text: 13px instead of Tailwind's 12px, easier to read */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
 }
 
 /* ── Base utilities ── */
 
 @layer base {
+  /* Placeholders read as hints but stay legible (4.5:1); the default mix with the text colour was too faint */
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-subtle);
+    opacity: 1;
+  }
+
   .border-input {
     @apply border border-border-input;
   }
 
   .border-input-effect {
-    @apply focus-within:border-primary-400 focus-within:shadow-input-focus;
+    /* A focus you can see: a darker border plus a ring, not a pale 1px line (3:1 against the page) */
+    @apply focus-within:border-primary-600 focus-within:ring-2 focus-within:ring-primary-600/40 focus-within:shadow-input-focus;
   }
 
   .border-card {

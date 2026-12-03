@@ -113,6 +113,11 @@ describe("offeredSettings", () => {
     expect(offeredSettings(undefined)).toEqual([]);
   });
 
+  it("offers the email templates when the file words some email or has a footer", () => {
+    expect(offeredSettings({ ...preview().settings, emailTemplates: { emails: 0, addresses: 0, footer: true } })).toEqual(["emailTemplates"]);
+    expect(offeredSettings({ ...preview().settings, emailTemplates: null })).toEqual([]);
+  });
+
   it("offers branding when the export only carries a logo or an icon", () => {
     const settings = preview().settings;
     expect(offeredSettings({ ...settings, branding: { appName: null, appSubtitle: null, logo: true, icon: false } }))

@@ -18,9 +18,15 @@ export interface PublicConfig {
   brandingAppSubtitle: string | null;
   brandingLogo: string | null;
   brandingIcon: string | null;
+  /** How people without a photo are drawn by default; missing on older servers (blobs) */
+  avatarStyle?: string | null;
+  /** Where tickets open unless a workspace or a person chooses; missing on older servers (panel) */
+  ticketOpenMode?: string | null;
   upgradeNotificationsEnabled: boolean;
   /** Web analytics for this installation, or null when it is off. */
   analytics: AnalyticsConfig | null;
+  /** The installation's default language, before the browser's; missing on older servers */
+  defaultLanguage?: string | null;
 }
 
 export async function getPublicConfig(): Promise<PublicConfig> {
@@ -43,6 +49,7 @@ export interface ResolvedWorkspace {
   portalEnabled?: boolean;
   publicKbEnabled?: boolean;
   sessionHandoff?: boolean;
+  defaultLanguage?: string | null;
 }
 
 /**

@@ -34,7 +34,7 @@ export default function WorkspaceCreationSettings() {
   };
 
   return (
-    <div>
+    <div data-setting="workspace-creation">
       <p className="text-xs text-muted mb-3">{t("adminSettings.workspaceCreationDesc")}</p>
       <Toggle
         left={t("adminSettings.workspaceCreationAdminsOnly")}

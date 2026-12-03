@@ -1,6 +1,6 @@
 import { LOCAL_STORAGE_KEY, LocalStorage } from "@modules/app/domain/core/local-storage";
 import { saveSession } from "@modules/app/domain/core/session";
-import translations from "@modules/app/i18n/translations";
+import { translate } from "@modules/app/i18n/translations";
 import { exchangeHandoffCode, issueHandoffCode, startHandoff } from "../services/auth.service";
 import { callbackUrl, goStoreOnInstallation, HandoffFailure, handoffFailure, offerToStore, readReceiveCallback, safeRedirect, signInPathFor, takeStoreOffer } from "./session-handoff";
 
@@ -150,8 +150,8 @@ async function receiveOnCustomDomain(): Promise<boolean> {
 
 /** Says why the page goes nowhere, in the person's language; the app is not there to say it. */
 function refuse(reason: HandoffFailure = "refused"): boolean {
-  const lang = (LocalStorage.get(LOCAL_STORAGE_KEY.LANGUAGE) ?? navigator.language).startsWith("es") ? "es" : "en";
+  const lang = LocalStorage.get(LOCAL_STORAGE_KEY.LANGUAGE) ?? navigator.language;
   const root = document.getElementById("root");
-  if (root) root.textContent = translations[reason === "refused" ? "handoff.refused" : "handoff.unreachable"][lang];
+  if (root) root.textContent = translate(reason === "refused" ? "handoff.refused" : "handoff.unreachable", lang);
   return true;
 }

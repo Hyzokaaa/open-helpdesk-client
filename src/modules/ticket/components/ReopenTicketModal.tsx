@@ -6,7 +6,9 @@ import useTranslation from "@modules/app/i18n/useTranslation";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import type { WorkspaceMember } from "@modules/workspace/services/workspace.service";
 import { REOPEN_NOTE_MIN_LENGTH, TEAM_REOPEN_REASONS, type TicketReopenReason } from "../services/ticket.service";
-import { initialReopenTarget, reopenNoteLength, reopenTargetsFor, type ReopenTarget } from "../domain/ticket-reopen";
+import { initialReopenStatus, reopenNoteLength, reopenTargetsFor, type ReopenTarget } from "../domain/ticket-reopen";
+import type { TicketStatusDto } from "@modules/ticket-status/services/ticket-status.service";
+import { statusesFor, ticketStatusLabel } from "@modules/ticket-status/domain/ticket-statuses";
 
 const TEAM_ROLES = ["admin", "supervisor", "agent"];
 
@@ -27,9 +29,11 @@ interface Props {
   members: WorkspaceMember[];
   /** Whether the viewer may choose who takes it (ticket.assign). */
   canChooseAssignee: boolean;
-  /** The board column the card was dropped on: the modal starts there. */
+  /** The board column the card was dropped on (a status, or a behaviour): the modal starts there. */
   droppedOn?: string;
-  onConfirm: (data: { reason: TicketReopenReason; note: string; assigneeId?: string | null; status: ReopenTarget }) => Promise<void>;
+  /** The workspace's statuses, to choose the one it goes back to. */
+  statuses: TicketStatusDto[];
+  onConfirm: (data: { reason: TicketReopenReason; note: string; assigneeId?: string | null; status: ReopenTarget; statusId?: string }) => Promise<void>;
   onCancel: () => void;
 }
 
@@ -39,8 +43,8 @@ const SELECT_CLASS = "flex-1 h-8 rounded-md border border-border-input bg-surfac
  * Reopening is deliberate: a reason and an explanation of at least 20 characters, both
  * required, unlike the one-click discard. It says what will happen before it does.
  */
-export default function ReopenTicketModal({ ticket, members, canChooseAssignee, droppedOn, onConfirm, onCancel }: Props) {
-  const { t, tEnum } = useTranslation();
+export default function ReopenTicketModal({ ticket, members, canChooseAssignee, droppedOn, statuses, onConfirm, onCancel }: Props) {
+  const { t, tEnum, lang } = useTranslation();
   const formatDate = useFormatDate();
   const id = useId();
   const firstRadio = useRef<HTMLInputElement>(null);
@@ -57,7 +61,12 @@ export default function ReopenTicketModal({ ticket, members, canChooseAssignee, 
   // Whoever had it, or resolved it, if still on the team; otherwise the queue
   const defaultAssignee = [ticket.assigneeId, ticket.resolvedById].find((u) => u && team.some((m) => m.userId === u)) ?? null;
   // Where it goes follows the column it was dropped on; who takes it, whoever had it
-  const [target, setTarget] = useState<ReopenTarget>(() => initialReopenTarget(droppedOn, canChooseAssignee));
+  const options = statusesFor(statuses, reopenTargetsFor(canChooseAssignee));
+  const [targetId, setTargetId] = useState<string>(() => initialReopenStatus(options, droppedOn, canChooseAssignee));
+  // The statuses may load after the modal opens
+  useEffect(() => { if (!targetId && options.length) setTargetId(initialReopenStatus(options, droppedOn, canChooseAssignee)); }, [options.length]);
+  const targetStatus = options.find((s) => s.id === targetId);
+  const target = (targetStatus?.behaviour ?? "in-progress") as ReopenTarget;
   const [assignee, setAssignee] = useState<string>(defaultAssignee ?? "");
 
   useEffect(() => { firstRadio.current?.focus(); }, []);
@@ -79,6 +88,7 @@ export default function ReopenTicketModal({ ticket, members, canChooseAssignee, 
         reason,
         note: note.trim(),
         status: target,
+        ...(targetStatus && { statusId: targetStatus.id }),
         ...(canChooseAssignee && target !== "open" && goesTo !== defaultAssignee ? { assigneeId: goesTo } : {}),
       });
     } finally {
@@ -87,7 +97,7 @@ export default function ReopenTicketModal({ ticket, members, canChooseAssignee, 
   };
 
   return (
-    <Sheet size="sm" onClose={onCancel}>
+    <Sheet closeLabel={t("common.close")} size="sm" onClose={onCancel}>
       <form onSubmit={submit} aria-labelledby={`${id}-title`} aria-describedby={`${id}-desc`}>
         <h3 id={`${id}-title`} className="text-base font-body-bold text-heading mb-1">
           {t("reopen.title").replace("{ticket}", ticket.ticketNumber)}
@@ -160,12 +170,12 @@ export default function ReopenTicketModal({ ticket, members, canChooseAssignee, 
           <label className="flex items-center gap-2 text-secondary-text">
             <span className="w-24 shrink-0">{t("reopen.goesTo")}</span>
             <select
-              value={target}
-              onChange={(e) => setTarget(e.target.value as ReopenTarget)}
+              value={targetId}
+              onChange={(e) => setTargetId(e.target.value)}
               className={SELECT_CLASS}
             >
-              {reopenTargetsFor(canChooseAssignee).map((s) => (
-                <option key={s} value={s}>{tEnum("status", s)}</option>
+              {options.map((s) => (
+                <option key={s.id} value={s.id}>{ticketStatusLabel(s, t as (key: string) => string, lang)}</option>
               ))}
             </select>
           </label>

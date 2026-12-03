@@ -66,16 +66,25 @@ export async function getCommentHistory(
   return res.data;
 }
 
+/** A comment just sent; when it was sent as a status, how that went. */
+export interface CreatedComment extends CommentItem {
+  status?: { status: string; statusId: string };
+  /** The comment went in, but the status did not change: somebody moved the ticket meanwhile. */
+  statusError?: string;
+}
+
 export async function createComment(
   workspaceId: string,
   ticketId: string,
   content: string,
   /** Files uploaded beforehand with stageUpload, attached to the new comment. */
   uploadTokens: string[] = [],
-): Promise<CommentItem> {
-  const res = await http.post<CommentItem>(
+  /** Sends it as this workspace status: refused, nothing is saved. */
+  statusId?: string,
+): Promise<CreatedComment> {
+  const res = await http.post<CreatedComment>(
     `/workspaces/${workspaceId}/tickets/${ticketId}/comments`,
-    uploadTokens.length > 0 ? { content, uploadTokens } : { content },
+    { content, ...(uploadTokens.length > 0 && { uploadTokens }), ...(statusId && { statusId }) },
   );
   // The client has no internal notes: every comment is visible to the reporter.
   trackEvent("comment-created", { visibility: "public" });

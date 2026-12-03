@@ -58,7 +58,7 @@ export default function AuditRetentionSettings() {
   return (
     <div>
       <p className="text-xs text-muted mb-3">{t("auditRetention.intro")}</p>
-      <label className="flex items-center justify-between gap-4 cursor-pointer">
+      <label data-setting="system-audit-retention-enabled" className="flex items-center justify-between gap-4 cursor-pointer">
         <span className="min-w-0">
           <span className="block text-sm text-body">{t("auditRetention.enabled")}</span>
           <span className="block text-xs text-muted mt-0.5">
@@ -68,7 +68,7 @@ export default function AuditRetentionSettings() {
         <Switch checked={enabled} onChange={setEnabled} label={t("auditRetention.enabled")} />
       </label>
 
-      <div className="flex items-baseline justify-between gap-4 mt-5">
+      <div data-setting="system-audit-retention-days" className="flex items-baseline justify-between gap-4 mt-5">
         <p className="text-sm font-body-semibold text-heading">{t("auditRetention.perCategory")}</p>
         <p className="text-exs text-muted">
           {t("auditRetention.bounds").replace("{min}", String(settings.minDays)).replace("{max}", String(settings.maxDays))}

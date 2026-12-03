@@ -31,6 +31,8 @@ export default function useMailServerField({ address, kind, resolve, saved }: Pr
   const [port, setPort] = useState(String(saved?.port ?? defaultPort));
   const [hostTyped, setHostTyped] = useState(false);
   const [suggestion, setSuggestion] = useState<SuggestedServer | null>(null);
+  // The domain being looked up, while the lookup runs
+  const [searchingDomain, setSearchingDomain] = useState<string | null>(null);
   // The domain whose host the field holds; a saved host belongs to the saved address's domain
   const appliedDomain = useRef(emailDomain(saved?.address ?? ""));
   // Suggestions arrive later: read what the field holds now, not a stale closure
@@ -45,11 +47,16 @@ export default function useMailServerField({ address, kind, resolve, saved }: Pr
     if (!domain) return;
     let live = true;
     const timer = setTimeout(() => {
+      setSearchingDomain(domain);
       resolve(domain)
         .catch((): ResolvedServers => ({}))
-        .then((found) => { if (live) setSuggestion(suggestionFor(kind, domain, found)); });
+        .then((found) => {
+          if (!live) return;
+          setSuggestion(suggestionFor(kind, domain, found));
+          setSearchingDomain(null);
+        });
     }, 500);
-    return () => { live = false; clearTimeout(timer); };
+    return () => { live = false; clearTimeout(timer); setSearchingDomain(null); };
   }, [domain]);
 
   useEffect(() => {
@@ -67,7 +74,7 @@ export default function useMailServerField({ address, kind, resolve, saved }: Pr
   };
 
   const showsSuggestion = !hostTyped && !!suggestion && host === suggestion.host;
-  const note = !showsSuggestion || !suggestion
+  const noteText = !showsSuggestion || !suggestion
     ? null
     : suggestion.source === "guess"
       ? t("mailServer.guess").replace("{domain}", suggestion.domain)
@@ -75,5 +82,9 @@ export default function useMailServerField({ address, kind, resolve, saved }: Pr
         ? t("mailServer.provider").replace("{domain}", suggestion.domain)
         : t("mailServer.foundInDns").replace("{domain}", suggestion.domain);
 
-  return { host, setHost, port, setPort, note };
+  const note = noteText ? { text: noteText } : null;
+  // Typed by the person: nothing to look up for them
+  const searching = searchingDomain && !hostTyped ? t("serverLookup.searching").replace("{domain}", searchingDomain) : null;
+
+  return { host, setHost, port, setPort, note, searching };
 }
