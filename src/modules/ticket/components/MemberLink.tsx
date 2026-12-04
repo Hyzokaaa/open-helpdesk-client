@@ -107,21 +107,27 @@ interface Props {
   align?: "left" | "right";
   /** Flows with surrounding text instead of taking its own line. */
   inline?: boolean;
+  /** One line, cut with an ellipsis; the whole name shows on hover. For rows that must keep one height. */
+  singleLine?: boolean;
 }
 
-export default function MemberLink({ userId, members, getMemberName, navigate, workspaceSlug, align = "right", inline }: Props) {
+export default function MemberLink({ userId, members, getMemberName, navigate, workspaceSlug, align = "right", inline, singleLine }: Props) {
   const alignClass = align === "left" ? "text-left" : "text-right";
+  // A button is as wide as its text even as a block: max-w-full lets it be cut
+  const wrapClass = singleLine ? "truncate max-w-full" : "break-words";
+  const name = getMemberName(userId);
+  const title = singleLine ? name : undefined;
 
   if (!members.some((m) => m.userId === userId)) {
     return (
-      <span className={inline ? "text-body font-body-medium" : `${alignClass} min-w-0 block break-words leading-snug text-body font-body-medium`}>
-        {getMemberName(userId)}
+      <span title={title} className={inline ? "text-body font-body-medium" : `${alignClass} min-w-0 block ${wrapClass} leading-snug text-body font-body-medium`}>
+        {name}
       </span>
     );
   }
 
   return (
-    <span className={inline ? "" : `${alignClass} min-w-0`}>
+    <span title={title} className={inline ? "" : `${alignClass} min-w-0 ${singleLine ? "flex-1" : ""}`}>
       <MemberCardTrigger
         userId={userId}
         members={members}
@@ -129,10 +135,10 @@ export default function MemberLink({ userId, members, getMemberName, navigate, w
         workspaceSlug={workspaceSlug}
         linkClassName="hover:text-primary"
         className={`text-body font-body-medium transition-colors ${
-          inline ? "inline underline decoration-dotted underline-offset-2" : `block break-words leading-snug ${alignClass}`
+          inline ? "inline underline decoration-dotted underline-offset-2" : `block ${wrapClass} leading-snug ${alignClass}`
         }`}
       >
-        {getMemberName(userId)}
+        {name}
       </MemberCardTrigger>
     </span>
   );

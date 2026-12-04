@@ -50,6 +50,7 @@ export interface ResolvedWorkspace {
   publicKbEnabled?: boolean;
   sessionHandoff?: boolean;
   defaultLanguage?: string | null;
+  suspended?: boolean;
 }
 
 /**

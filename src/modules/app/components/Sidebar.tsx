@@ -174,6 +174,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
     { label: t("sidebar.adminWorkspaces"), path: "/dashboard/admin/workspaces", icon: "adminWorkspaces" },
     { label: t("sidebar.adminAnalytics"), path: "/dashboard/admin/analytics", icon: "adminAnalytics" },
     { label: t("sidebar.adminSettings"), path: "/dashboard/admin/settings", icon: "adminSettings" },
+    { label: t("sidebar.adminDeleted"), path: "/dashboard/admin/deleted", icon: "deletedWorkspaces" },
     { label: t("sidebar.adminUpdates"), path: "/dashboard/admin/updates", icon: "adminUpdates", isNew: hasNews },
     { label: t("sidebar.adminLogs"), path: "/dashboard/admin/logs", icon: "adminLogs" },
     ...extraAdminNav.map((item) => ({ ...item, label: t(item.label as any) })),

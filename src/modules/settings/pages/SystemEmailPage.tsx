@@ -12,6 +12,7 @@ import useTranslation from "@modules/app/i18n/useTranslation";
 import { isValidEmail } from "@modules/shared/domain/is-valid-email";
 import useMailServerField from "@modules/shared/hooks/useMailServerField";
 import ServerLookupNote from "@modules/shared/components/ServerLookupNote";
+import EmailDeliverySetting from "../components/EmailDeliverySetting";
 import {
   SystemEmailDto,
   getSystemEmail,
@@ -92,6 +93,9 @@ export default function SystemEmailPage({ embedded }: SystemEmailPageProps = {})
           {t("emailSender.configure")}
         </Button>
       )}
+
+      {/* For every email, whichever server sends it: kept apart from the server, so removing it keeps the choice */}
+      <EmailDeliverySetting />
 
       {showSheet && (
         <Sheet closeLabel={t("common.close")} onClose={() => setShowSheet(false)}>

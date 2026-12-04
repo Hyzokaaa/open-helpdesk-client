@@ -1,6 +1,6 @@
 /** Why an invitation email did not leave, as the backend reports it next to `emailSent`. */
 export interface InvitationEmailFailure {
-  reason: "no-email-service" | "send-failed";
+  reason: "no-email-service" | "send-failed" | "recipient-domain-cannot-receive";
   detail?: string;
   /** Kind of failure (`connectionErrorKind` in the backend) */
   code?: string;
@@ -75,6 +75,11 @@ function describe(
 ): EmailFailureMessage {
   if (failure.reason === "no-email-service") {
     return { reason: failure.reason, headline: texts.noService, action: texts.action, detail: null };
+  }
+
+  // "…could not be sent: the address's domain cannot receive email (check it for typos)."
+  if (failure.reason === "recipient-domain-cannot-receive") {
+    return { reason: failure.reason, headline: `${texts.created}: ${t("invitations.emailFailure.domainCannotReceive")}.`, action: texts.action, detail: null };
   }
 
   // "…could not be sent: the workspace mail server refused the connection."

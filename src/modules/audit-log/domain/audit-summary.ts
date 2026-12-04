@@ -100,10 +100,14 @@ const FIELD_KEYS: Record<string, string> = {
   response: "auditLog.field.response",
   messageId: "auditLog.field.messageId",
   rejected: "auditLog.field.rejected",
+  undeliverable: "auditLog.field.undeliverable",
   ticketId: "auditLog.field.ticketId",
   ticketReference: "auditLog.field.ticketReference",
   ticketName: "auditLog.field.ticketName",
   email: "auditLog.field.email",
+  reporterEmail: "auditLog.field.reporterEmail",
+  withOwner: "auditLog.field.withOwner",
+  mailWhileSuspended: "auditLog.field.mailWhileSuspended",
   emailSent: "auditLog.field.emailSent",
   count: "auditLog.field.count",
   invitations: "auditLog.field.invitations",
@@ -284,6 +288,31 @@ export function isEmailAction(action: string): boolean {
   return EMAIL_ACTIONS.has(action);
 }
 
+/** Reasons the app itself chose not to send: the email is turned off on the ticket, or the recipient opted out */
+const SKIPPED_SEND_REASONS = new Set(["customer-notice-muted", "recipient-opted-out", "recipient-domain-cannot-receive"]);
+
+/**
+ * A send left out on purpose. It is stored as a failed send (filters and webhooks keep the action),
+ * but nothing went wrong, so it does not read as a failure.
+ */
+export function isSkippedEmailSend(action: string, metadata: Record<string, unknown> | null | undefined): boolean {
+  return action === "email-send-failed" && SKIPPED_SEND_REASONS.has(String(metadata?.reason ?? ""));
+}
+
+/** The translation key of an entry's action: a send left out on purpose says it was not sent */
+export function actionLabelKey(action: string, metadata: Record<string, unknown> | null | undefined): string {
+  return isSkippedEmailSend(action, metadata) ? "auditLog.action.email-not-sent" : `auditLog.action.${action}`;
+}
+
+/** Why an email was not sent, in the reader's language, naming the customer email turned off on the ticket */
+export function emailReasonText(metadata: Record<string, unknown>, t: Translate): string | null {
+  if (!metadata.reason) return null;
+  const reasonKey = `auditLog.reason.${String(metadata.reason)}`;
+  if (t(reasonKey) === reasonKey) return null;
+  const notice = typeof metadata.notice === "string" ? codeLabel("customerNotices.kind", metadata.notice, t) : "—";
+  return t(reasonKey).replace("{notice}", notice);
+}
+
 function emailList(value: unknown, t: Translate, shown = 2): string {
   const emails = (Array.isArray(value) ? value : [value]).filter((e): e is string => typeof e === "string" && !!e);
   if (emails.length <= shown) return emails.join(", ");
@@ -304,10 +333,8 @@ export function emailSummary(metadata: Record<string, unknown>, failed: boolean,
   else if (typeof metadata.subject === "string" && metadata.subject) parts.push(metadata.subject);
 
   if (failed) {
-    const reasonKey = `auditLog.reason.${String(metadata.reason ?? "")}`;
     // A customer email turned off on the ticket names which one
-    const notice = typeof metadata.notice === "string" ? codeLabel("customerNotices.kind", metadata.notice, t) : "—";
-    const reason = metadata.reason && t(reasonKey) !== reasonKey ? t(reasonKey).replace("{notice}", notice) : null;
+    const reason = emailReasonText(metadata, t);
     // The server's words in plain language when they are recognised (the copy to Sent is an IMAP error), as stored otherwise
     const protocol = metadata.reason === "sent-copy-failed" ? "imap" : "smtp";
     const error = typeof metadata.error === "string" ? mailErrorText(metadata.error, protocol, t).text.slice(0, 80) : null;

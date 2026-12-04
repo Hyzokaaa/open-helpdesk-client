@@ -68,6 +68,7 @@ const WorkspaceReportsPage = lazy(() => import("@modules/report/pages/WorkspaceR
 const UserStatsPage = lazy(() => import("@modules/report/pages/UserStatsPage"));
 const AdminSettingsPage = lazy(() => import("@modules/admin/pages/AdminSettingsPage"));
 const AdminAnalyticsPage = lazy(() => import("@modules/admin/pages/AdminAnalyticsPage"));
+const AdminDeletedItemsPage = lazy(() => import("@modules/admin/pages/AdminDeletedItemsPage"));
 const AdminUpdatesPage = lazy(() => import("@modules/admin/pages/AdminUpdatesPage"));
 const PortalPage = lazy(() => import("@modules/portal/pages/PortalPage"));
 const PortalTicketPage = lazy(() => import("@modules/portal/pages/PortalTicketPage"));
@@ -183,6 +184,7 @@ function AppRoutes() {
             <Route path="admin/analytics" element={<AdminAnalyticsPage />} />
             <Route path="admin/settings/:section?" element={<AdminSettingsPage />} />
             <Route path="admin/updates" element={<AdminUpdatesPage />} />
+            <Route path="admin/deleted" element={<AdminDeletedItemsPage />} />
           </Route>
         </Route>
       </Route>

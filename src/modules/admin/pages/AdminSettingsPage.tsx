@@ -10,7 +10,9 @@ import SystemLanguageSettings from "../components/SystemLanguageSettings";
 import SystemBrandingSettings from "../components/SystemBrandingSettings";
 import SystemTicketSettings from "../components/SystemTicketSettings";
 import SystemMatrixSettings from "../components/SystemMatrixSettings";
+import SystemSafetySettings from "../components/SystemSafetySettings";
 import AuditRetentionSettings from "@modules/audit-log/components/AuditRetentionSettings";
+import DeletedItemsRetention from "../components/DeletedItemsRetention";
 import { SYSTEM_SETTINGS_GROUPS, SYSTEM_SETTINGS_SECTIONS, SystemSettingsSectionId } from "../domain/system-settings-sections";
 
 const BASE = "/dashboard/admin/settings";
@@ -40,6 +42,10 @@ export default function AdminSettingsPage() {
         return <SystemMatrixSettings />;
       case "audit-retention":
         return <AuditRetentionSettings />;
+      case "deleted-items":
+        return <DeletedItemsRetention />;
+      case "safety":
+        return <SystemSafetySettings />;
     }
   };
 

@@ -3,7 +3,7 @@ import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBa
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import { AuditLogItem } from "../services/audit-log.service";
-import { codeLabel, fieldLabel, isTechnicalField, type ReferenceNames } from "../domain/audit-summary";
+import { actionLabelKey, codeLabel, fieldLabel, isTechnicalField, type ReferenceNames } from "../domain/audit-summary";
 import { HighlightText, MetadataKeyValue, MetadataSummary } from "../pages/WorkspaceAuditLogPage";
 
 type BadgeColor = "primary" | "yellow" | "green" | "red" | "gray" | "blue";
@@ -27,7 +27,7 @@ interface Props {
 export default function LogEntryPanel({ entry, actor, actionColor, entityTypeLabel, onClose, search, names, technicalRows = [] }: Props) {
   const { t } = useTranslation();
   const formatDate = useFormatDate();
-  const actionKey = `auditLog.action.${entry.action}`;
+  const actionKey = actionLabelKey(entry.action, entry.metadata);
   const actionLabel = t(actionKey as any) !== actionKey ? t(actionKey as any) : entry.action;
 
   const metadata = entry.metadata ?? {};

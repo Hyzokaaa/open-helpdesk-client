@@ -35,7 +35,7 @@ export default function PortalSelector({ workspaces }: Props) {
         <p className="text-sm text-muted text-center mb-4">{t("portal.selectWorkspace")}</p>
 
         <div className="space-y-2">
-          {workspaces.map((ws) => {
+          {workspaces.filter((ws) => !ws.suspended).map((ws) => {
             // A closed portal stays in the list, marked, and leads to sign-in with its branding
             const open = portalAccessOf(ws).portalEnabled;
             return (

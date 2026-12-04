@@ -19,6 +19,8 @@ export interface DomainWorkspace {
   sessionHandoff?: boolean;
   /** The language its sign-in page and portal start in, when an admin picked one; missing on older servers */
   defaultLanguage?: string | null;
+  /** Suspended by the installation's administrators: its pages say it is not available, without its branding */
+  suspended?: boolean;
 }
 
 export interface ConfigContextProps {

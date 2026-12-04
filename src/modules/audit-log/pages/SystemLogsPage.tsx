@@ -1,5 +1,5 @@
 import LogEntryPanel from "../components/LogEntryPanel";
-import { codeLabel } from "../domain/audit-summary";
+import { actionLabelKey, codeLabel, isSkippedEmailSend } from "../domain/audit-summary";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import Pagination from "@modules/app/modules/ui/components/Pagination/Pagination";
@@ -127,6 +127,11 @@ const LEVEL_COLORS: Record<string, string> = {
   warning: "text-yellow-600",
   error: "text-red-500 font-body-semibold",
 };
+
+/** A send left out on purpose is not a failure: grey, not red */
+function actionColor(action: string, metadata: Record<string, unknown> | null): (typeof ACTION_COLORS)[string] {
+  return isSkippedEmailSend(action, metadata) ? "gray" : ACTION_COLORS[action] ?? "gray";
+}
 
 export default function SystemLogsPage() {
   const { t } = useTranslation();
@@ -324,8 +329,8 @@ export default function SystemLogsPage() {
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center gap-1">
                         <StatusBadge
-                          label={t(`auditLog.action.${item.action}` as any) ?? item.action}
-                          color={ACTION_COLORS[item.action] ?? "gray"}
+                          label={t(actionLabelKey(item.action, item.metadata) as any) ?? item.action}
+                          color={actionColor(item.action, item.metadata)}
                           size="xs"
                         />
                         <SourceBadge source={item.source} t={t} />
@@ -377,7 +382,7 @@ export default function SystemLogsPage() {
         <LogEntryPanel
           entry={selected}
           actor={selected.userName ?? (selected.userId ? selected.userId.slice(0, 8) + "..." : t("auditLog.system"))}
-          actionColor={ACTION_COLORS[selected.action] ?? "gray"}
+          actionColor={actionColor(selected.action, selected.metadata)}
           entityTypeLabel={entityTypeLabel(selected.entityType, t as (k: string) => string)}
           onClose={() => setSelected(null)}
           search={filters.search}

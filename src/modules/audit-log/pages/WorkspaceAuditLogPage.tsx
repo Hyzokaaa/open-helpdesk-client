@@ -22,7 +22,7 @@ import {
   listAuditLog,
 } from "../services/audit-log.service";
 import { formatDetailValue, formatInlineValue, isStructuredValue } from "../domain/audit-metadata";
-import { commentPreview, describeChanges, emailSummary, emailTemplateSummary, ticketReferencesConvertedSummary, fieldLabel, formatChange, isCommentAction, isEmailAction, isEmailProblem, isTechnicalField, metadataValueLabel, ticketStatusName, ticketStatusOrder, type ReferenceNames } from "../domain/audit-summary";
+import { actionLabelKey, commentPreview, describeChanges, emailReasonText, emailSummary, emailTemplateSummary, ticketReferencesConvertedSummary, fieldLabel, formatChange, isCommentAction, isEmailAction, isEmailProblem, isSkippedEmailSend, isTechnicalField, metadataValueLabel, ticketStatusName, ticketStatusOrder, type ReferenceNames } from "../domain/audit-summary";
 import LogEntryPanel from "../components/LogEntryPanel";
 import { actionOptions, entityTypeLabel } from "../domain/audit-actions";
 import { listDepartments } from "@modules/department/services/department.service";
@@ -77,6 +77,11 @@ const ENTITY_TYPES = [
   "csat",
   "route",
 ];
+
+/** A send left out on purpose is not a failure: grey, not red */
+function actionColor(action: string, metadata: Record<string, unknown> | null): (typeof ACTION_COLORS)[string] {
+  return isSkippedEmailSend(action, metadata) ? "gray" : ACTION_COLORS[action] ?? "gray";
+}
 
 const CATEGORIES = ["ticket", "workspace", "user", "security", "email", "config", "knowledge-base", "system", "billing"];
 
@@ -407,8 +412,8 @@ export default function WorkspaceAuditLogPage() {
                     <td className="order-1 flex-1 min-w-0 sm:px-4 sm:py-3">
                       <div className="flex flex-wrap items-center gap-1">
                         <StatusBadge
-                          label={t(`auditLog.action.${item.action}` as any)}
-                          color={ACTION_COLORS[item.action] ?? "gray"}
+                          label={t(actionLabelKey(item.action, item.metadata) as any)}
+                          color={actionColor(item.action, item.metadata)}
                           size="xs"
                         />
                         <SourceBadge source={item.source} t={t} />
@@ -465,7 +470,7 @@ export default function WorkspaceAuditLogPage() {
         <LogEntryPanel
           entry={selected}
           actor={selected.userId ? actorName(selected.userId, selected.userName) : t("auditLog.system")}
-          actionColor={ACTION_COLORS[selected.action] ?? "gray"}
+          actionColor={actionColor(selected.action, selected.metadata)}
           entityTypeLabel={entityTypeLabel(selected.entityType, t as (k: string) => string)}
           onClose={() => setSelected(null)}
           search={filters.search}
@@ -625,7 +630,7 @@ export function MetadataKeyValue({ metadata, action, t, search, names = {}, hide
     // Comments as plain text, also for older entries that stored the HTML; failure reasons translated
     .map(([key, val]): [string, unknown] => {
       if (key === "content" && isCommentAction(action)) return [key, commentPreview(val, 300)];
-      if (key === "reason") return [key, reasonLabel(val, t)];
+      if (key === "reason") return [key, emailReasonText(metadata, t) ?? reasonLabel(val, t)];
       // A list of addresses or names reads as a list, not as JSON
       if (Array.isArray(val) && val.every((v) => typeof v !== "object" || v === null)) return [key, val.join(", ")];
       if (typeof val === "boolean") return [key, t(val ? "auditLog.value.yes" : "auditLog.value.no")];

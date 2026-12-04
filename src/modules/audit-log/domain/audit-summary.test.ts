@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import translations from "@modules/app/i18n/translations";
 import {
+  actionLabelKey,
   commentPreview,
+  emailReasonText,
+  isSkippedEmailSend,
   describeChanges,
   emailSummary,
   emailTemplateSummary,
@@ -240,6 +243,32 @@ describe("Customer emails in the audit log", () => {
     const line = emailSummary({ to: ["c@x.test"], reason: "customer-notice-muted", notice: "reply" }, true, en);
     expect(line).toContain("Not sent: this customer email is turned off on the ticket (Replies from the team)");
     expect(emailSummary({ to: ["c@x.test"], reason: "recipient-opted-out" }, true, en)).toContain("this person does not receive emails");
+  });
+
+  it("fills in which customer email was turned off when the reason stands alone, as in the entry detail", () => {
+    expect(emailReasonText({ reason: "customer-notice-muted", notice: "reply" }, en)).toBe("Not sent: this customer email is turned off on the ticket (Replies from the team)");
+    expect(emailReasonText({ reason: "customer-notice-muted", notice: "reply" }, es)).toBe("No enviado: este correo al cliente está desactivado en el ticket (Respuestas del equipo)");
+    expect(emailReasonText({ reason: "customer-notice-muted" }, en)).not.toContain("{notice}");
+    expect(emailReasonText({ reason: "not-a-known-reason" }, en)).toBeNull();
+    expect(emailReasonText({}, en)).toBeNull();
+  });
+
+  it("tells a send left out on purpose apart from one that failed", () => {
+    expect(isSkippedEmailSend("email-send-failed", { reason: "customer-notice-muted" })).toBe(true);
+    expect(isSkippedEmailSend("email-send-failed", { reason: "recipient-opted-out" })).toBe(true);
+    expect(isSkippedEmailSend("email-send-failed", { reason: "recipient-domain-cannot-receive" })).toBe(true);
+    // Real failures stay failures
+    expect(isSkippedEmailSend("email-send-failed", { reason: "send-failed" })).toBe(false);
+    expect(isSkippedEmailSend("email-send-failed", { reason: "no-email-service" })).toBe(false);
+    expect(isSkippedEmailSend("email-send-failed", null)).toBe(false);
+    expect(isSkippedEmailSend("email-sent", { reason: "customer-notice-muted" })).toBe(false);
+  });
+
+  it("labels a send left out on purpose as not sent, and keeps every other action label", () => {
+    expect(en(actionLabelKey("email-send-failed", { reason: "customer-notice-muted" }))).toBe("Email Not Sent");
+    expect(es(actionLabelKey("email-send-failed", { reason: "recipient-opted-out" }))).toBe("Correo no enviado");
+    expect(en(actionLabelKey("email-send-failed", { reason: "send-failed" }))).toBe("Email Send Failed");
+    expect(actionLabelKey("ticket-created", null)).toBe("auditLog.action.ticket-created");
   });
 
   it("has every new audit text in both languages", () => {

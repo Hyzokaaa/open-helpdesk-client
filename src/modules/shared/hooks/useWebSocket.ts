@@ -1,3 +1,4 @@
+import { notifyWorkspaceSuspended } from "@modules/workspace/domain/workspace-suspension";
 import { useEffect, useRef, useCallback } from "react";
 import { io, Socket } from "socket.io-client";
 import { API_URL } from "@modules/app/domain/constants/env";
@@ -71,6 +72,11 @@ export default function useWebSocket(
       if (reason !== "io server disconnect" || reauthAttempts >= MAX_REAUTH_ATTEMPTS) return;
       reauthAttempts += 1;
       if (await renewSession()) socket.connect();
+    });
+
+    // Suspended while open: the server drops this channel and says so
+    socket.on("workspace:suspended", (data: { workspaceSlug?: string; reason?: string | null }) => {
+      if (data?.workspaceSlug) notifyWorkspaceSuspended(data.workspaceSlug, typeof data.reason === "string" ? data.reason : null);
     });
 
     for (const event of EVENT_NAMES) {

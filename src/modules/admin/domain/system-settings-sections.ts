@@ -2,7 +2,7 @@ import type { TranslationKey } from "@modules/app/i18n/translations";
 import { MenuSection } from "@modules/settings/domain/settings-menu";
 
 /** The system settings menu, for system admins: section ids are part of the URL (`/admin/settings/:section`). */
-export type SystemSettingsSectionId = "language" | "branding" | "tickets" | "workspace-creation" | "email-sending" | "matrix" | "audit-retention";
+export type SystemSettingsSectionId = "language" | "branding" | "tickets" | "workspace-creation" | "email-sending" | "matrix" | "audit-retention" | "deleted-items" | "safety";
 
 export type SystemSettingsGroupId = "general" | "workspaces" | "email" | "integrations" | "data";
 
@@ -57,10 +57,21 @@ export const SYSTEM_SETTINGS_SECTIONS: SystemSettingsSection[] = [
     ],
   },
   {
+    id: "safety",
+    title: "safety.title",
+    group: "workspaces",
+    keywords: ["safety", "seguridad", "abuse", "abuso", "suspend", "suspender", "suspension", "suspensión", "spam", "phishing", "alert", "alerta", "limit", "límite", "threshold", "umbral"],
+    fields: [
+      { id: "system-mail-while-suspended", label: "safety.mailWhileSuspended" },
+      { id: "system-abuse-alerts", label: "safety.alerts.enabled" },
+      { id: "system-abuse-alert-limits", label: "safety.alerts.limits" },
+    ],
+  },
+  {
     id: "email-sending",
     title: "adminSettings.emailSending",
     group: "email",
-    keywords: ["smtp", "sender", "remitente", "outgoing", "salida", "email", "correo", "notifications", "notificaciones"],
+    keywords: ["smtp", "sender", "remitente", "outgoing", "salida", "email", "correo", "notifications", "notificaciones", "mx", "domain", "dominio", "recipient", "destinatario"],
     fields: [
       { id: "system-email-sender", label: "emailSender.configure" },
       { id: "system-smtp-host", label: "emailSender.smtpHost", at: "system-email-sender" },
@@ -70,6 +81,7 @@ export const SYSTEM_SETTINGS_SECTIONS: SystemSettingsSection[] = [
       { id: "system-smtp-from", label: "emailSender.fromEmail", at: "system-email-sender" },
       { id: "system-smtp-encryption", label: "mailbox.encryption", at: "system-email-sender" },
       { id: "system-smtp-test", label: "emailSender.test", at: "system-email-sender" },
+      { id: "system-email-delivery", label: "emailDelivery.checkRecipientDomain" },
     ],
   },
   {
@@ -94,5 +106,12 @@ export const SYSTEM_SETTINGS_SECTIONS: SystemSettingsSection[] = [
       { id: "system-audit-retention-days", label: "settingsSearch.retentionDays" },
       { id: "system-audit-retention-forever", label: "settingsSearch.keepForever", at: "system-audit-retention-days" },
     ],
+  },
+  {
+    id: "deleted-items",
+    title: "deletedItems.settingsTitle",
+    group: "data",
+    keywords: ["deleted", "eliminados", "trash", "papelera", "purge", "purgar", "retention", "retención", "restore", "restaurar"],
+    fields: [{ id: "system-deleted-items-retention", label: "deletedItems.retention" }],
   },
 ];

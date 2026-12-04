@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { notifyWorkspaceSuspended } from "@modules/workspace/domain/workspace-suspension";
 import { ConfigContext, type DomainWorkspace } from "./config-context";
 import { setInstallationLanguage, setSiteLanguage } from "../i18n/translations";
 import { getPublicConfig, isInstallationAddress, resolveDomain } from "../services/config.service";
@@ -71,6 +72,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         if (resolved) {
           // The domain's sign-in page and portal speak the language its workspace picked
           setSiteLanguage(resolved.find((ws) => ws.defaultLanguage)?.defaultLanguage);
+          // Known as suspended from the start: its views show the suspended screen at once
+          for (const ws of resolved) if (ws.suspended) notifyWorkspaceSuspended(ws.slug, null);
           setDomainWorkspaces(resolved);
         }
       }

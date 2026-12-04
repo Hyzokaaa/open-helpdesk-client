@@ -12,6 +12,7 @@ const texts: Record<string, string> = {
   "invitations.emailFailure.action.other": "Copy the links.",
   "invitations.emailFailure.because": "the {via} {reason}",
   "invitations.emailFailure.noDetail": "no reason given",
+  "invitations.emailFailure.domainCannotReceive": "the address's domain cannot receive email",
   "invitations.emailReason.auth-failed": "rejected the username or password",
   "invitations.emailReason.refused": "refused the connection",
   "invitations.emailVia.workspace": "workspace mail server",
@@ -42,6 +43,12 @@ describe("describeEmailFailures", () => {
     expect(describeEmailFailures([{ reason: "no-email-service", email: "a@x.com" }], t)).toEqual([{
       reason: "no-email-service", headline: "The invitation to a@x.com was created. No mail server.", action: "Copy the link.", detail: null,
     }]);
+  });
+
+  it("says the address's domain cannot receive email, with nothing technical to add", () => {
+    const [message] = describeEmailFailures([{ reason: "recipient-domain-cannot-receive", email: "ana@gmial.example" }], t);
+    expect(message.headline).toBe("The invitation to ana@gmial.example was created, but the email could not be sent: the address's domain cannot receive email.");
+    expect(message.detail).toBeNull();
   });
 
   it("leaves an unrecognised failure to the server's words", () => {

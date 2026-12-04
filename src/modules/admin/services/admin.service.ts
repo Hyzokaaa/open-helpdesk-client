@@ -9,6 +9,8 @@ export interface UserItem {
   lastName: string;
   isSystemAdmin: boolean;
   isActive: boolean;
+  /** Why a system administrator suspended them; null or missing when not suspended (or older servers) */
+  suspendedReason?: string | null;
   /** No email is sent to this person from any workspace, except password resets and account security. */
   emailsDisabled?: boolean;
   /** Signed link to the profile photo, or null for the generated avatar. */
@@ -46,6 +48,52 @@ export async function toggleSystemAdmin(
   await http.patch(`/users/${userId}/system-admin`, { isSystemAdmin });
 }
 
+/** Suspends a person and the workspaces their account owns; only system administrators. */
+export async function suspendUser(userId: string, reason: string): Promise<void> {
+  await http.post(`/admin/users/${userId}/suspend`, { reason });
+}
+
+/** Lifts it, with the workspaces suspended because of them. */
+export async function reactivateUser(userId: string): Promise<void> {
+  await http.post(`/admin/users/${userId}/reactivate`);
+}
+
+/** Turns a workspace off for its members, customers and integrations, keeping everything. */
+export async function suspendWorkspace(workspaceId: string, reason: string): Promise<void> {
+  await http.post(`/admin/workspaces/${workspaceId}/suspend`, { reason });
+}
+
+export async function reactivateWorkspace(workspaceId: string): Promise<void> {
+  await http.post(`/admin/workspaces/${workspaceId}/reactivate`);
+}
+
+export type MailWhileSuspended = "quiet" | "normal" | "discard";
+
+/** When a workspace's last hour is worth an alert to the installation's admins; new workspaces get the lower limits. */
+export interface AbuseAlertLimits {
+  enabled: boolean;
+  ticketsPerHour: number;
+  customerEmailsPerHour: number;
+  newWorkspaceTicketsPerHour: number;
+  newWorkspaceCustomerEmailsPerHour: number;
+}
+
+export interface SafetySettings {
+  mailWhileSuspended: MailWhileSuspended;
+  abuseAlerts: AbuseAlertLimits;
+  abuseAlertLimits: { min: number; max: number; newWorkspaceDays: number };
+}
+
+export type SafetySettingsPatch = { mailWhileSuspended?: MailWhileSuspended; abuseAlerts?: Partial<AbuseAlertLimits> };
+
+export async function getSafetySettings(): Promise<SafetySettings> {
+  return (await http.get<SafetySettings>("/admin/safety")).data;
+}
+
+export async function updateSafetySettings(patch: SafetySettingsPatch): Promise<SafetySettings> {
+  return (await http.patch<SafetySettings>("/admin/safety", patch)).data;
+}
+
 export async function toggleUserActive(
   userId: string,
   isActive: boolean,
@@ -77,11 +125,13 @@ export interface AdminUserDetail {
   signupMethod: SignupMethod | null;
   signupSource: SignupSourceInfo | null;
   isActive: boolean;
+  suspendedReason?: string | null;
   isSystemAdmin: boolean;
   isEmailVerified: boolean;
   emailsDisabled: boolean;
   preferences: PreferenceValues;
-  workspaces: { id: string; name: string; slug: string; role: string; suspended: boolean }[];
+  /** suspended: their membership; workspaceSuspended: the whole workspace (missing on older servers) */
+  workspaces: { id: string; name: string; slug: string; role: string; suspended: boolean; workspaceSuspended?: boolean }[];
 }
 
 export async function getAdminUserDetail(userId: string): Promise<AdminUserDetail> {

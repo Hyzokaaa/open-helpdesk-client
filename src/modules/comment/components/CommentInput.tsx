@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import clsx from "clsx";
+import { createPortal } from "react-dom";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -333,6 +334,13 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAs, o
   const [open, setOpen] = useState(!docked);
   const [expanded, setExpanded] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  // Opened from the bar at the bottom of the window, the box goes back to its place in the page, which may be
+  // below the window: the page scrolls to it, so it opens where it was clicked
+  useEffect(() => {
+    if (!docked || !open || expanded) return;
+    const frame = requestAnimationFrame(() => rootRef.current?.scrollIntoView({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [docked, open, expanded]);
 
   const send = useCallback(async (submit: SubmitComment | undefined) => {
     const content = getContent();
@@ -400,12 +408,57 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAs, o
     requestAnimationFrame(() => editor?.commands.focus("end"));
   }, [editor]);
 
+  // Open, the box scrolls with the page: once it is below the window (the agent went up to read), a bar at the
+  // bottom of the window says a comment is in progress and takes them back to it
+  const draftBarRef = useRef<HTMLDivElement>(null);
+  const [belowWindow, setBelowWindow] = useState(false);
+  // What the box scrolls in: the page, or the panel the ticket opened in
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const box = rootRef.current;
+    if (!docked || !open || expanded || !box) { setBelowWindow(false); return; }
+    const area = scrollAreaOf(box);
+    setScroller(area);
+    const observer = new IntersectionObserver(([entry]) => {
+      setBelowWindow(!entry.isIntersecting && entry.boundingClientRect.top > (entry.rootBounds?.top ?? 0));
+    }, { root: area });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [docked, open, expanded]);
+
+  // The bar is pinned to the bottom edge of what is in sight of that scroll area (the window, or the panel), lined
+  // up with the box: same column, same width. Pinned by measure, not by sticky: a sticky bar is held by the layout
+  // of the page around it, and in the page's scroll area it stopped halfway up the window
+  const [barBox, setBarBox] = useState<{ left: number; width: number; bottom: number } | null>(null);
+  useEffect(() => {
+    const box = rootRef.current;
+    if (!belowWindow || !box) { setBarBox(null); return; }
+    const measure = () => {
+      const r = box.getBoundingClientRect();
+      const viewHeight = document.documentElement.clientHeight;
+      const visibleBottom = scroller ? Math.min(scroller.getBoundingClientRect().bottom, viewHeight) : viewHeight;
+      setBarBox({ left: r.left, width: r.width, bottom: viewHeight - visibleBottom });
+    };
+    measure();
+    const resize = new ResizeObserver(measure);
+    resize.observe(box);
+    if (scroller) resize.observe(scroller);
+    window.addEventListener("resize", measure);
+    return () => { resize.disconnect(); window.removeEventListener("resize", measure); };
+  }, [belowWindow, scroller]);
+
+  // Back to the box, with the cursor where it was
+  const backToDraft = useCallback(() => {
+    rootRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    editor?.commands.focus(null, { scrollIntoView: false });
+  }, [editor]);
+
   // A click elsewhere folds it back into the bar, but only while nothing is written or attached
   const hasFiles = staged.files.length > 0;
   useEffect(() => {
     if (!docked || !open || expanded || !editor) return;
     const handle = (e: MouseEvent) => {
-      if (rootRef.current?.contains(e.target as Node)) return;
+      if (rootRef.current?.contains(e.target as Node) || draftBarRef.current?.contains(e.target as Node)) return;
       if (editor.isEmpty && !hasFiles) setOpen(false);
     };
     document.addEventListener("mousedown", handle);
@@ -458,9 +511,32 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAs, o
   const expandLabel = expanded ? t("ticketDetail.shrinkEditor") : t("ticketDetail.expandEditor");
 
   return (
+    <>
+    {/* No room of its own in the page: it only shows at the bottom of the window while the open box is below it */}
+    {docked && belowWindow && barBox && createPortal(
+      <div ref={draftBarRef} className="fixed z-30" style={{ left: barBox.left, width: barBox.width, bottom: barBox.bottom }}>
+        <div className="pb-4 pt-3 bg-gradient-to-t from-page from-80% to-transparent">
+          <button
+            type="button"
+            onClick={backToDraft}
+            className="w-full flex items-center gap-2 bg-surface border border-border-input rounded-lg shadow-md px-3 py-2 text-left cursor-pointer hover:border-primary"
+          >
+            {user && <UserAvatar avatarUrl={user.avatarUrl} userId={user.id} firstName={user.firstName} lastName={user.lastName} size="xs" />}
+            <span className="flex-1 text-sm text-body py-1">{t("ticketDetail.commentInProgress")}</span>
+            <svg className="w-4 h-4 text-muted" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 13.5 12 21m0 0-7.5-7.5M12 21V3" />
+            </svg>
+          </button>
+        </div>
+      </div>,
+      // In the layer of the panel the ticket opened in: over the panel, under whatever opens on top of it
+      layerOf(rootRef.current) ?? document.body,
+    )}
     <div
       ref={rootRef}
-      className={clsx(docked && "sticky bottom-0 z-20 pt-3 pb-4 bg-gradient-to-t from-page from-80% to-transparent")}
+      // Closed it stays at the bottom of the window, always at hand; open it takes its place under the comments and
+      // scrolls with the page, so it never covers what is being answered
+      className={clsx(docked && "pt-3 pb-4", docked && !open && "sticky bottom-0 z-20 bg-gradient-to-t from-page from-80% to-transparent")}
     >
       {docked && !open && (
         <div className="flex items-center gap-2 bg-surface border border-border-input rounded-lg shadow-md px-3 py-2">
@@ -683,5 +759,23 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAs, o
       </div>
       </div>
     </div>
+    </>
   );
+}
+
+/** The nearest element that scrolls the box (a panel the ticket opened in), or null for the page itself */
+function scrollAreaOf(el: HTMLElement): HTMLElement | null {
+  for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node);
+    if ((overflowY === "auto" || overflowY === "scroll") && node.scrollHeight > node.clientHeight) return node;
+  }
+  return null;
+}
+
+/** The fixed layer the box lives in (a panel over the page), or null in the page itself */
+function layerOf(el: HTMLElement | null): HTMLElement | null {
+  for (let node = el?.parentElement; node && node !== document.body; node = node.parentElement) {
+    if (getComputedStyle(node).position === "fixed") return node;
+  }
+  return null;
 }

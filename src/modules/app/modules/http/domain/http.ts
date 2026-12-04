@@ -1,3 +1,4 @@
+import { notifyWorkspaceSuspended, workspaceSlugOfPath } from "@modules/workspace/domain/workspace-suspension";
 import axios, { type InternalAxiosRequestConfig } from "axios";
 import { createElement } from "react";
 import { toast } from "react-toastify";
@@ -165,6 +166,13 @@ http.interceptors.response.use(
           toast.warning(`${t("planLimit.featureNotAvailable")} (${code})`, { toastId: "plan-limit" });
           handled = true;
         }
+      }
+
+      // A suspended workspace: its views show the suspended screen instead of an error each
+      if (error.response.status === 423 && error.response.data?.code === "workspace-suspended") {
+        const slug = workspaceSlugOfPath(config?.url);
+        if (slug) notifyWorkspaceSuspended(slug, typeof error.response.data?.reason === "string" ? error.response.data.reason : null);
+        handled = true;
       }
 
       if (!silent && error.response.status === 503) {

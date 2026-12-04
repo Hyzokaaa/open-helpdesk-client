@@ -228,8 +228,9 @@ export default function TicketDetailSidebar({
             const person = personId ? (getPerson ? getPerson(personId) : members.find((m) => m.userId === personId)) : undefined;
             return (
               <PropertyRow key={label} label={label}>
+                {/* People start at the same point, avatars in one column, whatever the length of each name */}
                 {personId ? (
-                  <div data-card-anchor className="flex items-center gap-2 min-w-0">
+                  <div data-card-anchor className="flex items-center gap-2 min-w-0 w-full">
                     <MemberCardTrigger userId={personId} members={members} navigate={navigate} workspaceSlug={workspaceSlug} focusable={false} className="flex shrink-0 pr-2 -mr-2">
                       <UserAvatar avatarUrl={person?.avatarUrl} userId={personId} firstName={person?.firstName} lastName={person?.lastName} team={isTeamRole(person?.role)} size="xs" />
                     </MemberCardTrigger>
@@ -240,9 +241,10 @@ export default function TicketDetailSidebar({
                       navigate={navigate}
                       workspaceSlug={workspaceSlug}
                       align="left"
+                      singleLine
                     />
                   </div>
-                ) : EMPTY}
+                ) : <span className="w-full text-left">{EMPTY}</span>}
               </PropertyRow>
             );
           })}

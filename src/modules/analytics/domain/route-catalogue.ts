@@ -96,6 +96,7 @@ const CORE_ROUTES: AnalyticsRoute[] = [
   { pattern: "/dashboard/admin/settings", title: "Admin settings" },
   { pattern: "/dashboard/admin/settings/:section", title: "Admin settings section" },
   { pattern: "/dashboard/admin/updates", title: "Admin updates" },
+  { pattern: "/dashboard/admin/deleted", title: "Admin deleted items" },
 ];
 
 function segments(pattern: string): string[] {

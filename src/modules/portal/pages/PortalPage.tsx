@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isWorkspaceUnavailableError } from "../domain/portal-access";
+import PortalUnavailable from "../components/PortalUnavailable";
 import { toast } from "react-toastify";
 import DropZone from "@modules/app/modules/ui/components/DropZone/DropZone";
 import {
@@ -50,6 +52,7 @@ export default function PortalPage() {
   const [info, setInfo] = useState<PortalInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -87,7 +90,7 @@ export default function PortalPage() {
           applyPortalPalette(def);
         }
       })
-      .catch(() => setNotFound(true))
+      .catch((error) => (isWorkspaceUnavailableError(error) ? setUnavailable(true) : setNotFound(true)))
       .finally(() => setLoading(false));
 
     return () => {
@@ -221,7 +224,9 @@ export default function PortalPage() {
     );
   }
 
-  if (notFound || !info) {
+  if (unavailable && !isWidget) return <PortalUnavailable />;
+
+  if (unavailable || notFound || !info) {
     if (isWidget) {
       return (
         <div className="h-full flex flex-col items-center justify-center bg-white px-6 py-8 text-center">
@@ -230,8 +235,8 @@ export default function PortalPage() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
             </svg>
           </div>
-          <p className="text-sm font-medium text-gray-900 mb-1">{t("portal.notAvailable")}</p>
-          <p className="text-xs text-gray-400 mb-5">{t("portal.notAvailableHint")}</p>
+          <p className="text-sm font-medium text-gray-900 mb-1">{t(unavailable ? "portal.unavailableTitle" : "portal.notAvailable")}</p>
+          <p className="text-xs text-gray-400 mb-5">{t(unavailable ? "portal.unavailableHint" : "portal.notAvailableHint")}</p>
           <button
             type="button"
             onClick={closeWidget}

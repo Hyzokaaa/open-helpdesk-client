@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Lightbox from "@modules/app/modules/ui/components/Lightbox/Lightbox";
 import DropZone from "@modules/app/modules/ui/components/DropZone/DropZone";
 import { useNavigate, useParams } from "react-router";
-import { isPortalClosedError, portalLinkDashboardPath, portalSignInPath } from "../domain/portal-access";
+import { isPortalClosedError, isWorkspaceUnavailableError, portalLinkDashboardPath, portalSignInPath } from "../domain/portal-access";
+import PortalUnavailable from "../components/PortalUnavailable";
 import { toast } from "react-toastify";
 import {
   getPortalTicket,
@@ -201,6 +202,7 @@ export default function PortalTicketPage() {
   const [ticket, setTicket] = useState<PortalTicketDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [comment, setComment] = useState("");
   const [sending, setSending] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; type: "image" | "video" } | null>(null);
@@ -241,7 +243,8 @@ export default function PortalTicketPage() {
         navigate(portalSignInPath({ notice: "portal-link", redirect: portalLinkDashboardPath(portalToken) }), { replace: true });
         return;
       }
-      setNotFound(true);
+      if (isWorkspaceUnavailableError(error)) setUnavailable(true);
+      else setNotFound(true);
     } finally {
       setLoading(false);
     }
@@ -283,6 +286,8 @@ export default function PortalTicketPage() {
       </div>
     );
   }
+
+  if (unavailable) return <PortalUnavailable />;
 
   if (notFound || !ticket) {
     return (

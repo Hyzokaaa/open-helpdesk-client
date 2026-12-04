@@ -38,6 +38,7 @@ export default function ErrorsGuide({ lang }: GuideProps) {
             [<C>401</C>, <>Falta la cabecera <C>Authorization</C>, la clave caducó o su creador está desactivado.</>],
             [<C>403</C>, <>La clave no existe o fue revocada (<C>"Forbidden resource"</C>), no tiene el permiso de la operación (<C>"Insufficient API key permissions"</C>) o el rol del creador no permite la acción (<C>error: "AccessDeniedError"</C>).</>],
             [<C>404</C>, "El ticket no existe en el espacio de la clave. Los tickets de otros espacios se tratan como inexistentes."],
+            [<C>423</C>, <>Los administradores de la instalación suspendieron el espacio de la clave (<C>code: "workspace-suspended"</C>, con su motivo en <C>reason</C>). Nada se borra: la clave vuelve a funcionar cuando lo reactivan, así que deja de reintentar hasta entonces.</>],
             [<C>429</C>, <>Se superó el límite de peticiones (<C>"ThrottlerException: Too Many Requests"</C>).</>],
           ]}
         />
@@ -67,6 +68,7 @@ export default function ErrorsGuide({ lang }: GuideProps) {
           [<C>401</C>, <>No <C>Authorization</C> header, the key expired, or its creator is deactivated.</>],
           [<C>403</C>, <>The key is unknown or revoked (<C>"Forbidden resource"</C>), it lacks the operation's scope (<C>"Insufficient API key permissions"</C>), or the creator's role does not allow the action (<C>error: "AccessDeniedError"</C>).</>],
           [<C>404</C>, "The ticket does not exist in the key's workspace. Tickets of other workspaces are reported as not found."],
+          [<C>423</C>, <>The installation's administrators suspended the key's workspace (<C>code: "workspace-suspended"</C>, with their reason in <C>reason</C>). Nothing is deleted: the key works again once it is reactivated, so stop retrying until then.</>],
           [<C>429</C>, <>Rate limit exceeded (<C>"ThrottlerException: Too Many Requests"</C>).</>],
         ]}
       />

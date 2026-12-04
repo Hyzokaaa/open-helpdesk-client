@@ -44,3 +44,11 @@ export function portalHomeDashboardPath(workspaceSlug: string): string {
 export function portalLinkDashboardPath(token: string): string {
   return `/dashboard/portal-link/${encodeURIComponent(token)}`;
 }
+
+/**
+ * The workspace behind this portal was suspended by the installation's administrators (423): its
+ * pages say only that it is not available for now, never why.
+ */
+export function isWorkspaceUnavailableError(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 423 && error.response.data?.code === "workspace-suspended";
+}

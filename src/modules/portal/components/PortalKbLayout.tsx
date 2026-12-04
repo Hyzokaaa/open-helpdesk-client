@@ -2,7 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import usePortalSlug from "../hooks/usePortalSlug";
 import usePortalAccess from "../hooks/usePortalAccess";
-import { portalSignInPath } from "../domain/portal-access";
+import { isWorkspaceUnavailableError, portalSignInPath } from "../domain/portal-access";
+import PortalUnavailable from "./PortalUnavailable";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { getPortalInfo } from "../services/portal.service";
 import {
@@ -31,6 +32,7 @@ export default function PortalKbLayout({ children }: Props) {
   const workspaceSlug = usePortalSlug();
   const access = usePortalAccess(workspaceSlug);
   const [error, setError] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
     if (!workspaceSlug) return;
@@ -42,7 +44,7 @@ export default function PortalKbLayout({ children }: Props) {
           applyPortalPalette(def);
         }
       })
-      .catch(() => setError(true));
+      .catch((err) => (isWorkspaceUnavailableError(err) ? setUnavailable(true) : setError(true)));
 
     return () => {
       const root = document.documentElement;
@@ -54,6 +56,8 @@ export default function PortalKbLayout({ children }: Props) {
       root.style.setProperty("--color-primary-contrast", "#ffffff");
     };
   }, [workspaceSlug]);
+
+  if (unavailable) return <PortalUnavailable />;
 
   if (error) {
     return (

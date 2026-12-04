@@ -20,6 +20,7 @@ import {
   createUser,
   toggleSystemAdmin,
   toggleUserActive,
+  reactivateUser,
   setUserEmailsDisabled,
 } from "../services/admin.service";
 import useTranslation from "@modules/app/i18n/useTranslation";
@@ -115,9 +116,13 @@ export default function AdminUsersPage() {
   };
 
 
+  const activeLabel = (u: UserItem) => (u.isActive ? t("admin.deactivate") : u.suspendedReason ? t("suspension.reactivate") : t("admin.activate"));
+
   const handleToggleActive = async (target: UserItem) => {
     try {
-      await toggleUserActive(target.id, !target.isActive);
+      // A suspended person is reactivated instead, which brings back the workspaces suspended with them
+      if (!target.isActive && target.suspendedReason) await reactivateUser(target.id);
+      else await toggleUserActive(target.id, !target.isActive);
       setConfirmToggleActive(null);
       fetchData();
     } catch (err: any) { toast.error(err?.message || t("admin.updateStatusError")); }
@@ -159,9 +164,9 @@ export default function AdminUsersPage() {
 
       {confirmToggleActive && (
         <ConfirmModal
-          title={confirmToggleActive.isActive ? t("admin.deactivate") : t("admin.activate")}
-          message={t(confirmToggleActive.isActive ? "admin.confirmDeactivate" : "admin.confirmActivate").replace("{name}", `${confirmToggleActive.firstName} ${confirmToggleActive.lastName}`)}
-          confirmLabel={confirmToggleActive.isActive ? t("admin.deactivate") : t("admin.activate")}
+          title={activeLabel(confirmToggleActive)}
+          message={t(confirmToggleActive.isActive ? "admin.confirmDeactivate" : confirmToggleActive.suspendedReason ? "suspension.confirmReactivateUser" : "admin.confirmActivate").replace("{name}", `${confirmToggleActive.firstName} ${confirmToggleActive.lastName}`.trim())}
+          confirmLabel={activeLabel(confirmToggleActive)}
           danger={confirmToggleActive.isActive}
           onConfirm={() => handleToggleActive(confirmToggleActive)}
           onCancel={() => setConfirmToggleActive(null)}
@@ -252,7 +257,9 @@ export default function AdminUsersPage() {
                       <div className="flex flex-wrap gap-1">
                         {u.isActive
                           ? <StatusBadge label={t("admin.active")} color="green" size="xs" />
-                          : <StatusBadge label={t("admin.inactive")} color="gray" size="xs" />}
+                          : u.suspendedReason
+                            ? <span title={u.suspendedReason}><StatusBadge label={t("workspaceSuspended.badge")} color="red" size="xs" /></span>
+                            : <StatusBadge label={t("admin.inactive")} color="gray" size="xs" />}
                         {u.emailsDisabled && (
                           <span title={t("admin.noEmailsHint")}><StatusBadge label={t("admin.noEmails")} color="orange" size="xs" /></span>
                         )}
@@ -273,7 +280,7 @@ export default function AdminUsersPage() {
                         onClick: () => setConfirmToggleAdmin(u),
                       }] : []),
                       ...((!isLastAdmin && u.id !== user?.id) ? [{
-                        label: u.isActive ? t("admin.deactivate") : t("admin.activate"),
+                        label: activeLabel(u),
                         onClick: () => setConfirmToggleActive(u),
                         danger: u.isActive,
                       }] : []),

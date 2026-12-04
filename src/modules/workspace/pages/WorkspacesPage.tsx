@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { notifyWorkspaceLive, notifyWorkspaceSuspended } from "@modules/workspace/domain/workspace-suspension";
 import { Link, useNavigate } from "react-router";
 import Card from "@modules/app/modules/ui/components/Card/Card";
 import Button from "@modules/app/modules/ui/components/Button/Button";
@@ -35,7 +36,13 @@ export default function WorkspacesPage() {
           const slugs = domainWorkspaces.map((d) => d.slug);
           filtered = ws.filter((w) => slugs.includes(w.slug));
         }
-        if (filtered.length === 1 && !showCreate) {
+        // Known as suspended at once, so opening one shows why instead of erroring
+        for (const w of filtered) {
+          if (w.suspended) notifyWorkspaceSuspended(w.slug, w.suspendedReason ?? null);
+          else notifyWorkspaceLive(w.slug);
+        }
+        // Straight into the only workspace, unless it is suspended: its screen links back here
+        if (filtered.length === 1 && !showCreate && !filtered[0].suspended) {
           navigate(`/dashboard/workspaces/${filtered[0].slug}/tickets`, { replace: true });
           return;
         }
@@ -89,7 +96,9 @@ export default function WorkspacesPage() {
               >
                 <div className="flex items-start justify-between mb-2">
                   <h3 className="text-sm font-body-bold text-heading truncate">{ws.name}</h3>
-                  <StatusBadge label={ws.role ? tEnum("role", ws.role) : t("workspaces.notMember")} color={roleColor(ws.role)} size="xs" />
+                  {ws.suspended
+                    ? <StatusBadge label={t("workspaceSuspended.badge")} color="red" size="xs" />
+                    : <StatusBadge label={ws.role ? tEnum("role", ws.role) : t("workspaces.notMember")} color={roleColor(ws.role)} size="xs" />}
                 </div>
                 <p className="text-xs text-muted line-clamp-2 min-h-[2rem]">
                   {ws.description || t("workspaces.noDescription")}

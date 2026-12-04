@@ -10,18 +10,19 @@ import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState
 
 /**
  * The workspaces the user owns that were deleted and can still be restored, each with the day it
- * will be erased for good.
+ * will be erased for good. With `scope="all"` (system admins), every deleted workspace; `embedded`
+ * leaves the heading to the page around it.
  */
-export default function DeletedWorkspacesPage() {
+export default function DeletedWorkspacesPage({ scope, embedded = false }: { scope?: "all"; embedded?: boolean } = {}) {
   const { t } = useTranslation();
   const formatDate = useFormatDate();
   const [items, setItems] = useState<DeletedWorkspace[] | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
 
   const load = () => {
-    listDeletedWorkspaces().then(setItems).catch(() => setItems([]));
+    listDeletedWorkspaces(scope).then(setItems).catch(() => setItems([]));
   };
-  useEffect(load, []);
+  useEffect(load, [scope]);
 
   const restore = async (ws: DeletedWorkspace) => {
     setRestoring(ws.id);
@@ -42,7 +43,7 @@ export default function DeletedWorkspacesPage() {
   // The same shape as the other lists (canned responses, organisations…): a heading with the count and a full-width table
   return (
     <div className="w-full">
-      <div className="mb-4">
+      <div className={embedded ? "sr-only" : "mb-4"}>
         <h2 className="text-lg font-body-bold text-heading">
           {t("workspaceDelete.listTitle")}{items && items.length > 0 ? ` (${items.length})` : ""}
         </h2>

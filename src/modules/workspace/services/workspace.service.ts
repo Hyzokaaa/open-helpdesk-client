@@ -22,6 +22,11 @@ export interface Workspace {
   memberCount?: number;
   ticketCount?: number;
   createdAt?: string | null;
+  /** Turned off by the installation's administrators; missing on older servers (no) */
+  suspended?: boolean;
+  suspendedReason?: string | null;
+  /** Suspended because its owner was (administrators' list only) */
+  suspendedWithOwner?: boolean;
 }
 
 export interface WorkspaceDetail {
@@ -29,6 +34,9 @@ export interface WorkspaceDetail {
   name: string;
   slug: string;
   description: string;
+  /** Suspended by the installation's administrators (only they open it then); missing on older servers */
+  suspended?: boolean;
+  suspendedReason?: string | null;
   palette: string | null;
   /** Language of emails to people without an account yet; null falls back to the inviter's */
   defaultLanguage?: string | null;

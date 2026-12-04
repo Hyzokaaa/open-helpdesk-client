@@ -18,6 +18,7 @@ import PersonPageLayout from "@modules/user/components/person/PersonPageLayout";
 import { PersonHeader, SettingCard, SettingRow } from "@modules/user/components/person/PersonParts";
 import { useFieldSave } from "@modules/user/components/person/useFieldSave";
 import SignupOrigin from "../components/SignupOrigin";
+import SuspendModal from "../components/SuspendModal";
 import {
   revokeUserSessions,
   sendUserPasswordReset,
@@ -26,6 +27,8 @@ import {
   setUserEmailsDisabled,
   toggleSystemAdmin,
   toggleUserActive,
+  suspendUser,
+  reactivateUser,
   updateAdminUserPreferences,
   updateUserProfile,
   verifyUserEmail,
@@ -49,13 +52,14 @@ export default function AdminUserPage() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
-  const [confirm, setConfirm] = useState<"email" | "makeAdmin" | "removeAdmin" | "stopEmails" | "deactivate" | "reset" | "sessions" | null>(null);
+  const [confirm, setConfirm] = useState<"email" | "makeAdmin" | "removeAdmin" | "stopEmails" | "deactivate" | "suspend" | "reset" | "sessions" | null>(null);
+
+  const load = (id: string) => getAdminUserDetail(id)
+    .then((p) => { setPerson(p); setFirstName(p.firstName); setLastName(p.lastName); setEmail(p.email); })
+    .catch(() => setFailed(true));
 
   useEffect(() => {
-    if (!userId) return;
-    getAdminUserDetail(userId)
-      .then((p) => { setPerson(p); setFirstName(p.firstName); setLastName(p.lastName); setEmail(p.email); })
-      .catch(() => setFailed(true));
+    if (userId) load(userId);
   }, [userId]);
 
   const nameDirty = !!person && (firstName.trim() !== person.firstName || lastName.trim() !== person.lastName);
@@ -70,6 +74,8 @@ export default function AdminUserPage() {
   const contactOnly = !person.isSystemAdmin && person.workspaces.length > 0 && person.workspaces.every((ws) => ws.role === "user");
   const update = (change: Partial<AdminUserDetail>) => setPerson((p) => (p ? { ...p, ...change } : p));
   const name = `${person.firstName} ${person.lastName}`.trim() || person.email;
+  // Suspended: inactive with the reason a system administrator gave; their workspaces may be too
+  const suspended = !person.isActive && !!person.suspendedReason;
 
   const saveProfile = () => save("profile", async () => {
     const data = { firstName: firstName.trim(), lastName: lastName.trim(), ...(emailDirty ? { email: email.trim().toLowerCase() } : {}) };
@@ -85,7 +91,7 @@ export default function AdminUserPage() {
       email={person.email}
       avatarUrl={person.avatarUrl}
       badges={[
-        person.isActive ? { label: t("admin.active"), color: "green" as const } : { label: t("admin.inactive"), color: "gray" as const },
+        person.isActive ? { label: t("admin.active"), color: "green" as const } : suspended ? { label: t("workspaceSuspended.badge"), color: "red" as const } : { label: t("admin.inactive"), color: "gray" as const },
         ...(person.isSystemAdmin ? [{ label: t("admin.systemAdmin"), color: "primary" as const }] : []),
         person.isEmailVerified ? { label: t("memberEdit.emailVerified"), color: "green" as const } : { label: t("memberEdit.emailNotVerified"), color: "orange" as const },
         ...(person.emailsDisabled ? [{ label: t("admin.noEmails"), color: "orange" as const }] : []),
@@ -101,23 +107,34 @@ export default function AdminUserPage() {
   ];
 
   const activate = () => save("active", async () => { await toggleUserActive(userId, true); update({ isActive: true }); });
+  // Brings back the workspaces suspended with them too, so the whole page is read again
+  const reactivate = () => save("active", async () => { await reactivateUser(userId); await load(userId); toast.success(t("suspension.userReactivated")); });
   const actions = (
     <>
-      <Button size="xs" color="light" disabled={isMe} loading={statusOf("active") === "saving"} onClick={() => (person.isActive ? setConfirm("deactivate") : activate())}>
-        <span className={person.isActive ? "text-red-700 dark:text-red-400" : undefined}>{person.isActive ? t("admin.deactivate") : t("admin.activate")}</span>
+      <Button size="xs" color="light" disabled={isMe} loading={statusOf("active") === "saving"} onClick={() => (person.isActive ? setConfirm("deactivate") : suspended ? reactivate() : activate())}>
+        <span className={person.isActive ? "text-red-700 dark:text-red-400" : undefined}>{person.isActive ? t("admin.deactivate") : suspended ? t("suspension.reactivate") : t("admin.activate")}</span>
       </Button>
       <ActionMenu
         label={t("common.moreActions")}
         items={[
           { label: t("person.sendReset"), onClick: () => setConfirm("reset") },
           { label: t("person.revokeSessions"), disabled: isMe, onClick: () => setConfirm("sessions") },
+          // Never a system administrator: the server refuses it too
+          ...(person.isActive && !person.isSystemAdmin && !isMe ? [{ label: t("suspension.suspend"), danger: true, onClick: () => setConfirm("suspend") }] : []),
         ]}
       />
       {isMe && <p className="basis-full text-xs text-muted">{t("person.notOnYourself")}</p>}
     </>
   );
 
-  const banner = person.isActive ? undefined : (
+  const banner = person.isActive ? undefined : suspended ? (
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-red-300 bg-red-50 dark:bg-red-950/30 dark:border-red-800 px-4 py-2.5">
+      <p className="text-sm text-red-900 dark:text-red-200 flex-1">
+        <span className="font-body-semibold">{t("suspension.userBanner")}</span> {person.suspendedReason}
+      </p>
+      <Button size="xs" color="light" loading={statusOf("active") === "saving"} onClick={reactivate}>{t("suspension.reactivate")}</Button>
+    </div>
+  ) : (
     <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 px-4 py-2.5">
       <p className="text-sm text-amber-900 dark:text-amber-200 flex-1">{t("person.deactivatedBanner")}</p>
       <Button size="xs" color="light" loading={statusOf("active") === "saving"} onClick={activate}>{t("admin.activate")}</Button>
@@ -182,6 +199,7 @@ export default function AdminUserPage() {
                 <Link to={`/dashboard/workspaces/${ws.slug}/members/${userId}`} state={{ backTo: `/dashboard/admin/users/${userId}?tab=access`, backLabel: name }} className="flex items-center gap-3 py-2.5 group">
                   <span aria-hidden="true" className="w-7 h-7 rounded-md bg-primary/10 text-primary text-exs font-body-bold grid place-items-center shrink-0">{initials(ws.name)}</span>
                   <span className="flex-1 min-w-0 truncate text-sm font-body-semibold text-heading group-hover:text-primary">{ws.name}</span>
+                  {ws.workspaceSuspended && <StatusBadge label={t("suspension.workspaceBadge")} color="red" size="xs" />}
                   {ws.suspended && <StatusBadge label={t("person.suspended")} color="red" size="xs" />}
                   <StatusBadge label={tEnum("role", ws.role)} color="gray" size="xs" />
                   <span aria-hidden="true" className="text-subtle">›</span>
@@ -285,6 +303,15 @@ export default function AdminUserPage() {
           danger
           onCancel={() => setConfirm(null)}
           onConfirm={() => { setConfirm(null); save("active", async () => { await toggleUserActive(userId, false); update({ isActive: false }); }); }}
+        />
+      )}
+      {confirm === "suspend" && (
+        <SuspendModal
+          title={t("suspension.userTitle").replace("{name}", name)}
+          message={t("suspension.userMessage")}
+          busy={statusOf("active") === "saving"}
+          onCancel={() => setConfirm(null)}
+          onConfirm={(reason) => { setConfirm(null); save("active", async () => { await suspendUser(userId, reason); await load(userId); toast.success(t("suspension.userSuspended")); }); }}
         />
       )}
     </>

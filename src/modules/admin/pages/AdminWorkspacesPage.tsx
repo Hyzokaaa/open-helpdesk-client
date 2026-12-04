@@ -26,6 +26,9 @@ import useTranslation from "@modules/app/i18n/useTranslation";
 import { useLeaveGuard } from "@modules/app/hooks/useUnsavedChanges";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
+import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
+import SuspendModal from "../components/SuspendModal";
+import { reactivateWorkspace, suspendWorkspace } from "../services/admin.service";
 
 const initials = (name: string) => {
   const parts = name.trim().split(/\s+/);
@@ -64,6 +67,8 @@ export default function AdminWorkspacesPage() {
   const [deletingWs, setDeletingWs] = useState(false);
   const [deletedRefresh, setDeletedRefresh] = useState(0);
   const [editingWsSlug, setEditingWsSlug] = useState<string | null>(null);
+  const [suspendingWs, setSuspendingWs] = useState<Workspace | null>(null);
+  const [suspensionBusy, setSuspensionBusy] = useState(false);
 
   const columns = [
     { key: "name", label: t("admin.col.name"), sortable: true, sortField: "name" },
@@ -129,6 +134,32 @@ export default function AdminWorkspacesPage() {
     }
   };
 
+  const handleSuspend = async (ws: Workspace, reason: string) => {
+    setSuspensionBusy(true);
+    try {
+      await suspendWorkspace(ws.id, reason);
+      setSuspendingWs(null);
+      fetchData();
+      toast.success(t("suspension.workspaceSuspended"));
+    } catch (err) {
+      const e = err as { handled?: boolean; message?: string };
+      if (!e?.handled) toast.error(e?.message || t("suspension.error"));
+    } finally {
+      setSuspensionBusy(false);
+    }
+  };
+
+  const handleReactivate = async (ws: Workspace) => {
+    try {
+      await reactivateWorkspace(ws.id);
+      fetchData();
+      toast.success(t("suspension.workspaceReactivated"));
+    } catch (err) {
+      const e = err as { handled?: boolean; message?: string };
+      if (!e?.handled) toast.error(e?.message || t("suspension.error"));
+    }
+  };
+
   if (loading) return <div className="flex justify-center py-12"><Spinner width={24} /></div>;
 
   return (
@@ -139,6 +170,16 @@ export default function AdminWorkspacesPage() {
           busy={deletingWs}
           onConfirm={(typedName) => handleDeleteWorkspace(confirmDeleteWs, typedName)}
           onCancel={() => setConfirmDeleteWs(null)}
+        />
+      )}
+
+      {suspendingWs && (
+        <SuspendModal
+          title={t("suspension.workspaceTitle").replace("{name}", suspendingWs.name)}
+          message={t("suspension.workspaceMessage")}
+          busy={suspensionBusy}
+          onConfirm={(reason) => handleSuspend(suspendingWs, reason)}
+          onCancel={() => setSuspendingWs(null)}
         />
       )}
 
@@ -207,8 +248,13 @@ export default function AdminWorkspacesPage() {
                       <div className="flex items-center gap-3 min-w-0">
                         <WorkspaceMark ws={ws} />
                         <div className="min-w-0">
-                          <p className="text-sm font-body-semibold text-heading truncate">{ws.name}</p>
-                          {ws.description && <p className="text-xs text-muted truncate max-w-xs">{ws.description}</p>}
+                          <p className="text-sm font-body-semibold text-heading truncate flex items-center gap-2">
+                            {ws.name}
+                            {ws.suspended && <StatusBadge label={t(ws.suspendedWithOwner ? "suspension.badgeWithOwner" : "workspaceSuspended.badge")} color="red" size="xs" />}
+                          </p>
+                          {ws.suspended && ws.suspendedReason
+                            ? <p className="text-xs text-danger truncate max-w-xs" title={ws.suspendedReason}>{ws.suspendedReason}</p>
+                            : ws.description && <p className="text-xs text-muted truncate max-w-xs">{ws.description}</p>}
                         </div>
                       </div>
                     )}
@@ -243,6 +289,9 @@ export default function AdminWorkspacesPage() {
                       label: t("workspaces.edit"),
                       onClick: () => setEditingWsSlug(ws.slug),
                     },
+                    ws.suspended
+                      ? { label: t("suspension.reactivate"), onClick: () => handleReactivate(ws) }
+                      : { label: t("suspension.suspend"), onClick: () => setSuspendingWs(ws), danger: true },
                     {
                       label: t("workspaces.delete"),
                       onClick: () => setConfirmDeleteWs(ws),

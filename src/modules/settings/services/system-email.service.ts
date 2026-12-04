@@ -59,3 +59,19 @@ export async function resolveSystemMailServer(domain: string): Promise<ResolvedS
   const res = await http.post<ResolvedServers>("/system/resolve-mail-server", { domain });
   return res.data;
 }
+
+/** How the installation sends every email, whoever's server it goes through */
+export interface EmailDeliveryDto {
+  /** Recipients whose domain cannot receive email (no MX, no address) are left out */
+  checkRecipientDomain: boolean;
+}
+
+export async function getEmailDelivery(): Promise<EmailDeliveryDto> {
+  const res = await http.get<EmailDeliveryDto>("/admin/email-delivery");
+  return res.data;
+}
+
+export async function updateEmailDelivery(changes: Partial<EmailDeliveryDto>): Promise<EmailDeliveryDto> {
+  const res = await http.patch<EmailDeliveryDto>("/admin/email-delivery", changes);
+  return res.data;
+}
