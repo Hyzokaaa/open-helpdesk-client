@@ -49,7 +49,7 @@ export function reopenNoteLength(note: string): number {
  */
 export function repliedAfterResolving(
   ticket: { status: string; resolvedAt: string | null; reporterId: string },
-  comments: { authorId: string; createdAt: string | null }[],
+  comments: { authorId: string | null; createdAt: string | null }[],
 ): boolean {
   if (ticket.status !== "resolved" || !ticket.resolvedAt) return false;
   const resolved = new Date(ticket.resolvedAt).getTime();

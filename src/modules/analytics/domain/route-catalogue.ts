@@ -1,4 +1,5 @@
 import { matchPath } from "react-router";
+import { domainWorkspaceSlug, isShortWorkspacePath } from "@modules/workspace/domain/workspace-path";
 
 /**
  * What analytics may know about a page: the route pattern, never the real URL. Real URLs carry
@@ -97,6 +98,7 @@ const CORE_ROUTES: AnalyticsRoute[] = [
   { pattern: "/dashboard/admin/settings/:section", title: "Admin settings section" },
   { pattern: "/dashboard/admin/updates", title: "Admin updates" },
   { pattern: "/dashboard/admin/deleted", title: "Admin deleted items" },
+  { pattern: "/dashboard/admin/ai-usage", title: "Admin AI usage" },
 ];
 
 function segments(pattern: string): string[] {
@@ -140,6 +142,21 @@ export function getAnalyticsRoutes(): readonly AnalyticsRoute[] {
  * before matching, and the result never contains anything from the real path.
  */
 export function resolveAnalyticsRoute(path: string): AnalyticsRoute {
-  const pathname = path.split(/[?#]/, 1)[0] || "/";
+  // A workspace's own domain reports its short pages as the same pages anywhere else
+  const pathname = canonicalPath(path.split(/[?#]/, 1)[0] || "/");
   return catalogue.find((route) => matchPath(route.pattern, pathname) !== null) ?? UNKNOWN_ROUTE;
+}
+
+/**
+ * On a workspace's own domain, a short path as its long form: the team's pages at the root as
+ * /dashboard/workspaces/:workspaceSlug/…, the portal's /kb… as /portal/kb….
+ * Elsewhere, and for any other path, unchanged.
+ */
+export function canonicalPath(pathname: string): string {
+  if (!domainWorkspaceSlug()) return pathname;
+  if (isShortWorkspacePath(pathname)) return `/dashboard/workspaces/_${pathname}`;
+  if (pathname === "/kb" || pathname.startsWith("/kb/")) return `/portal${pathname}`;
+  // "/" there is the portal (or leads elsewhere at once)
+  if (pathname === "/") return "/portal";
+  return pathname;
 }

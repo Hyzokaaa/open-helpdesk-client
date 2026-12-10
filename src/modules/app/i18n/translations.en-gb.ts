@@ -12,6 +12,8 @@ const enGb: Partial<Record<TranslationKey, string>> = {
   "workspaceSettings.palette": "Colour Palette",
   "settingsSearch.statusColor": "Status colour",
   "memberEdit.organization": "Organisation",
+  "contacts.organizationFilter": "Organisation",
+  "contacts.allOrganizations": "All organisations",
   "memberEdit.noOrganization": "No organisation",
   "deletedItems.tab.organization": "Organisations",
   "deletedItems.retention.intro": "Deleted tickets, projects, departments and organisations can be read and restored by installation administrators until they are erased.",

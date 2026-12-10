@@ -1,10 +1,10 @@
 import { ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import clsx from "clsx";
 import useUser from "@modules/user/hooks/useUser";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useExtensions from "@modules/app/extensions/useExtensions";
-import { Workspace, listWorkspaces } from "@modules/workspace/services/workspace.service";
+import { Workspace, getWorkspace, listWorkspaces } from "@modules/workspace/services/workspace.service";
 import { PaletteContext } from "@modules/workspace/context/PaletteProvider";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
 import useConfig from "@modules/app/hooks/useConfig";
@@ -17,6 +17,10 @@ import NavIcon, { NavIconName } from "./nav-icons";
 import SidebarTooltip from "./SidebarTooltip";
 import SidebarFlyout from "./SidebarFlyout";
 
+import { isShortWorkspacePath, workspacePath } from "@modules/workspace/domain/workspace-path";
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
+import useOtherWorkspaces from "@modules/workspace/hooks/useOtherWorkspaces";
+import SearchInput from "@modules/app/modules/ui/components/SearchInput/SearchInput";
 interface SidebarProps {
   mobileOpen?: boolean;
   onClose?: () => void;
@@ -37,6 +41,8 @@ interface NavItem {
 type Flyout = "workspace" | "admin";
 
 const MY_ACCOUNT_PATH = "/dashboard/settings/account";
+/** How many of the workspaces a system admin is not a member of the switcher lists; the dashboard has them all */
+const OTHERS_IN_SWITCHER = 6;
 
 const initials = (name: string) => {
   const parts = name.trim().split(/\s+/);
@@ -50,7 +56,7 @@ const iconOf = (icon: NavItem["icon"]) =>
 export default function Sidebar({ mobileOpen, onClose, collapsed = false, onToggleCollapsed }: SidebarProps = {}) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { user } = useUser();
   const { t } = useTranslation();
   const { extraAdminNav } = useExtensions();
@@ -65,6 +71,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
   const wsButtonRef = useRef<HTMLButtonElement>(null);
   const adminButtonRef = useRef<HTMLButtonElement>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [visitedWs, setVisitedWs] = useState<Workspace | null>(null);
   const [wsSwitcherOpen, setWsSwitcherOpen] = useState(false);
   const [lastSlug, setLastSlug] = useState<string | null>(null);
   const [flyout, setFlyout] = useState<{ kind: Flyout; viaKeyboard: boolean } | null>(null);
@@ -74,7 +81,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
 
   const isSettingsActive = location.pathname.startsWith("/dashboard/settings") || location.pathname === "/dashboard/deleted-workspaces";
   const isAdminActive = location.pathname.startsWith("/dashboard/admin");
-  const isWorkspacesActive = location.pathname.startsWith("/dashboard/workspaces");
+  const isWorkspacesActive = location.pathname.startsWith("/dashboard/workspaces") || isShortWorkspacePath(location.pathname);
 
   const [wsOpen, setWsOpen] = useState(!!workspaceSlug);
   const [adminOpen, setAdminOpen] = useState(isAdminActive);
@@ -82,20 +89,34 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
   const currentSlug = lockedWorkspace?.slug ?? workspaceSlug ?? lastSlug;
   const activeWs = lockedWorkspace
     ? { id: "", name: lockedWorkspace.name, slug: lockedWorkspace.slug, description: "", role: "admin", palette: lockedWorkspace.palette }
-    : workspaces.find((ws) => ws.slug === currentSlug);
+    : workspaces.find((ws) => ws.slug === currentSlug) ?? (visitedWs?.slug === currentSlug ? visitedWs : undefined);
   const { can } = usePermissions(currentSlug ?? undefined);
   const isLocked = !!lockedWorkspace;
   const configReady = !configLoading;
   const domainSlugs = domainWorkspaces?.map((w) => w.slug) ?? null;
   const showCreateWorkspace = canCreateWorkspace(user, isCustomDomain);
   const filteredWorkspaces = domainSlugs ? workspaces.filter((ws) => domainSlugs.includes(ws.slug)) : workspaces;
-  const isSingleWorkspace = filteredWorkspaces.length <= 1 && !showCreateWorkspace;
+  // A system admin can open every workspace: the switcher offers those they are not a member of too
+  const offersOthers = !!user?.isSystemAdmin && !isCustomDomain;
+  const isSingleWorkspace = filteredWorkspaces.length <= 1 && !showCreateWorkspace && !offersOthers;
+  // Asked only while the switcher is open: one request per opening, not per page
+  const others = useOtherWorkspaces(offersOthers && (wsSwitcherOpen || flyout?.kind === "workspace"), OTHERS_IN_SWITCHER);
   const showAdmin = !!user?.isSystemAdmin && configReady && !isCustomDomain;
   const hasNews = useChangelogNews(showAdmin).unseen.length > 0;
 
   useEffect(() => {
     if (user) listWorkspaces().then(setWorkspaces);
   }, [user?.id, location.pathname]);
+
+  // A system administrator in a workspace they are not a member of: its name, which their list lacks
+  useEffect(() => {
+    if (!user?.isSystemAdmin || !workspaceSlug || workspaces.some((ws) => ws.slug === workspaceSlug) || visitedWs?.slug === workspaceSlug) return;
+    let current = true;
+    getWorkspace(workspaceSlug, { silent: true })
+      .then((w) => { if (current) setVisitedWs({ id: w.id, name: w.name, slug: w.slug, description: w.description, role: null, palette: w.palette } as Workspace); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [user?.isSystemAdmin, workspaceSlug, workspaces]);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -143,7 +164,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
     confirmLeave(() => navigate(path));
   };
 
-  const ws = (path: string) => `/dashboard/workspaces/${currentSlug}/${path}`;
+  const ws = (path: string) => workspacePath(currentSlug, `${path}`);
   const workspaceNav: NavItem[] = currentSlug
     ? [
         { label: t("sidebar.tickets"), path: ws("tickets"), icon: "tickets" },
@@ -173,6 +194,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
     { label: t("sidebar.adminUsers"), path: "/dashboard/admin/users", icon: "adminUsers" },
     { label: t("sidebar.adminWorkspaces"), path: "/dashboard/admin/workspaces", icon: "adminWorkspaces" },
     { label: t("sidebar.adminAnalytics"), path: "/dashboard/admin/analytics", icon: "adminAnalytics" },
+    { label: t("sidebar.adminAiUsage"), path: "/dashboard/admin/ai-usage", icon: "aiUsage" },
     { label: t("sidebar.adminSettings"), path: "/dashboard/admin/settings", icon: "adminSettings" },
     { label: t("sidebar.adminDeleted"), path: "/dashboard/admin/deleted", icon: "deletedWorkspaces" },
     { label: t("sidebar.adminUpdates"), path: "/dashboard/admin/updates", icon: "adminUpdates", isNew: hasNews },
@@ -299,9 +321,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
     );
   };
 
-  const workspaceOptions = () => (
-    <>
-      {filteredWorkspaces.map((w) => (
+  const workspaceOption = (w: Workspace) => (
         <button
           key={w.id}
           type="button"
@@ -309,7 +329,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
           onClick={() => {
             setWsSwitcherOpen(false);
             setFlyout(null);
-            confirmLeave(() => navigate(`/dashboard/workspaces/${w.slug}/tickets`));
+            confirmLeave(() => navigate(workspacePath(w.slug, `tickets`)));
           }}
           className={clsx(
             "w-full flex items-center gap-2.5 px-3 py-2 text-left rounded-md transition-colors cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary",
@@ -326,7 +346,34 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
             {w.name}
           </p>
         </button>
-      ))}
+  );
+
+  const workspaceOptions = () => (
+    <>
+      {filteredWorkspaces.map(workspaceOption)}
+      {offersOthers && (others.total > 0 || others.query) && (
+        <div className="border-t border-border-card mt-1 pt-2">
+          <p className="px-3 pb-1.5 text-exs font-body-semibold text-muted uppercase tracking-wide">{t("workspaces.others")}</p>
+          {(others.total > OTHERS_IN_SWITCHER || others.query) && (
+            <div className="px-2 pb-1">
+              <SearchInput className="relative w-full" value={others.search} onChange={others.setSearch} placeholder={t("workspaces.searchOthers")} />
+            </div>
+          )}
+          {others.items.slice(0, OTHERS_IN_SWITCHER).map(workspaceOption)}
+          {others.items.length === 0 && !others.loading && (
+            <p className="px-3 py-2 text-xs text-muted">{t("workspaces.othersNone").replace("{query}", others.query)}</p>
+          )}
+          {others.total > OTHERS_IN_SWITCHER && (
+            <Link
+              to="/dashboard"
+              onClick={(e) => { setWsSwitcherOpen(false); setFlyout(null); setLastSlug(null); guardLink(e, "/dashboard"); }}
+              className="block px-3 py-2 text-xs font-body-medium text-primary hover:bg-surface-hover rounded-md transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+            >
+              {t("workspaces.seeAll").replace("{count}", String(others.total))}
+            </Link>
+          )}
+        </div>
+      )}
       {showCreateWorkspace && (
         <div className="border-t border-border-card mt-1 pt-1">
           <Link
@@ -400,7 +447,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
             aria-expanded={rail ? flyout?.kind === "workspace" : wsSwitcherOpen}
             data-tip={rail && activeWs ? `${activeWs.name} · ${t("sidebar.switchWorkspace")}` : undefined}
             onClick={(e) => {
-              if (workspaces.length === 0) {
+              if (workspaces.length === 0 && !offersOthers) {
                 if (showCreateWorkspace) confirmLeave(() => navigate("/dashboard/workspaces/new"));
                 return;
               }
@@ -421,11 +468,11 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
                 </>
               ) : (
                 <p className="text-sm font-body-medium text-muted">
-                  {workspaces.length > 0 ? t("sidebar.selectWorkspace") : t("sidebar.createWorkspace")}
+                  {workspaces.length > 0 || offersOthers ? t("sidebar.selectWorkspace") : t("sidebar.createWorkspace")}
                 </p>
               )}
             </div>
-            {workspaces.length > 0 && !rail && (
+            {(workspaces.length > 0 || offersOthers) && !rail && (
               <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="size-4 text-muted shrink-0">
                 <path d="m5 6 3-3 3 3M5 10l3 3 3-3" />
               </svg>
@@ -433,7 +480,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
           </button>
 
           {wsSwitcherOpen && !rail && (
-            <div className="absolute left-3 right-3 z-50 mt-1 bg-surface border border-border-input rounded-lg shadow-lg p-1 max-h-64 overflow-auto">
+            <div className="absolute left-3 right-3 z-50 mt-1 bg-surface border border-border-input rounded-lg shadow-lg p-1 max-h-[min(30rem,70vh)] overflow-auto">
               {workspaceOptions()}
             </div>
           )}

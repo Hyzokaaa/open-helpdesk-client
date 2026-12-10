@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import Input from "@modules/app/modules/ui/components/Input/Input";
@@ -14,7 +14,10 @@ import { PRIORITIES } from "../domain/ticket-enums";
 import { listCategories, listProjects, type TicketCategoryDto, type Project } from "@modules/project/services/project.service";
 import { Tag, listTags } from "@modules/tag/services/tag.service";
 import { Department, listDepartments } from "@modules/department/services/department.service";
-import { listMembers, type WorkspaceMember } from "@modules/workspace/services/workspace.service";
+import { findPersonByEmail, type StaffLookupItem } from "@modules/workspace/services/workspace.service";
+import { isTeamRole } from "@modules/workspace/domain/team-role";
+import useDebouncedValue from "@modules/app/hooks/useDebouncedValue";
+import { isValidEmail } from "@modules/shared/domain/is-valid-email";
 import TagSelector from "@modules/tag/components/TagSelector";
 import Lightbox from "@modules/app/modules/ui/components/Lightbox/Lightbox";
 import useTranslation from "@modules/app/i18n/useTranslation";
@@ -25,6 +28,8 @@ import CustomFieldsForm from "@modules/custom-field/components/CustomFieldsForm"
 import usePermissions from "@modules/workspace/hooks/usePermissions";
 import { P } from "@modules/workspace/domain/permissions";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 interface Props {
   workspaceSlugProp?: string;
   initialProjectId?: string;
@@ -34,8 +39,8 @@ interface Props {
 }
 
 export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, onCreated, onClose, onDirtyChange }: Props = {}) {
-  const params = useParams();
-  const workspaceSlug = workspaceSlugProp || params.workspaceSlug;
+  const routeSlug = useWorkspaceSlug();
+  const workspaceSlug = workspaceSlugProp || routeSlug;
   const navigate = useNavigate();
   const { t, tEnum, lang } = useTranslation();
   const { handlePlanLimitError } = useExtensions();
@@ -63,7 +68,8 @@ export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, 
   const [customFieldDefs, setCustomFieldDefs] = useState<CustomFieldDefinition[]>([]);
   const [customFields, setCustomFields] = useState<Record<string, unknown>>({});
   const [onBehalfOf, setOnBehalfOf] = useState("");
-  const [allMembers, setAllMembers] = useState<WorkspaceMember[]>([]);
+  // Who already has the email typed for "on behalf of", asked to the server once typing pauses
+  const [behalfMatch, setBehalfMatch] = useState<{ email: string; person: StaffLookupItem | null } | null>(null);
   const { can, loading: permLoading } = usePermissions(workspaceSlug);
   // Users may only open tickets for themselves; the backend rejects onBehalfOf without this permission
   const canCreateOnBehalf = can(P.TICKET_CREATE_ON_BEHALF);
@@ -78,7 +84,7 @@ export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, 
 
   const handleCancel = () => {
     if (onClose) onClose();
-    else navigate(`/dashboard/workspaces/${workspaceSlug}/tickets`);
+    else navigate(workspacePath(workspaceSlug, `tickets`));
   };
 
   // Only the lists this member may read: a refused request is recorded as a denied access
@@ -87,7 +93,6 @@ export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, 
       if (can(P.TAG_VIEW)) listTags(workspaceSlug).then(setTags).catch(() => {});
       if (can(P.DEPARTMENT_VIEW)) listDepartments(workspaceSlug).then(setDepartments).catch(() => {});
       listCustomFields(workspaceSlug).then(setCustomFieldDefs).catch(() => {});
-      if (can(P.WORKSPACE_MEMBERS_VIEW)) listMembers(workspaceSlug).then(setAllMembers).catch(() => {});
       if (can(P.PROJECT_VIEW)) listProjects(workspaceSlug).then(setProjects).catch(() => {});
       listCategories(workspaceSlug, undefined, { lang }).then((cats) => {
         setAllCategories(cats);
@@ -128,10 +133,19 @@ export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, 
   };
 
   const onBehalfOfTrimmed = onBehalfOf.trim().toLowerCase();
-  const matchedMember = onBehalfOfTrimmed
-    ? allMembers.find((m) => m.email.toLowerCase() === onBehalfOfTrimmed)
-    : null;
-  const isNewContact = onBehalfOfTrimmed && onBehalfOfTrimmed.includes("@") && !matchedMember;
+  const behalfToCheck = useDebouncedValue(onBehalfOfTrimmed, 300);
+  useEffect(() => {
+    if (!workspaceSlug || !canCreateOnBehalf || !isValidEmail(behalfToCheck)) return;
+    let current = true;
+    findPersonByEmail(workspaceSlug, behalfToCheck)
+      .then((person) => { if (current) setBehalfMatch({ email: behalfToCheck, person }); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [workspaceSlug, canCreateOnBehalf, behalfToCheck]);
+  // Only the answer for what is typed now: nothing is said while the server is being asked
+  const behalfKnown = behalfMatch?.email === onBehalfOfTrimmed && isValidEmail(onBehalfOfTrimmed);
+  const matchedMember = behalfKnown ? behalfMatch!.person : null;
+  const isNewContact = behalfKnown && !matchedMember;
 
   const stageFiles = useCallback(async (newFiles: File[]) => {
     const staged: StagedFile[] = newFiles.map((file) => ({ file, status: "pending" as const }));
@@ -219,7 +233,7 @@ export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, 
         onCreated(res.id);
       } else {
         navigate(
-          `/dashboard/workspaces/${workspaceSlug}/tickets/${res.id}`,
+          workspacePath(workspaceSlug, `tickets/${res.id}`),
         );
       }
     } catch (err: any) {
@@ -380,7 +394,7 @@ export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, 
                 )}
                 {matchedMember && (
                   <p className="text-exs text-green-700 dark:text-green-400 mt-1">
-                    ✓ {matchedMember.firstName} {matchedMember.lastName}
+                    ✓ {matchedMember.firstName} {matchedMember.lastName}{isTeamRole(matchedMember.role) && <> · {tEnum("role", matchedMember.role)}</>}
                   </p>
                 )}
                 {isNewContact && (

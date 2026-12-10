@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampPage, getPageRange, pageItemRange, parsePageParam, parsePageSize, totalPages } from "./pagination";
+import { clampPage, getPageRange, pageItemRange, parseGoToPage, parsePageParam, parsePageSize, totalPages } from "./pagination";
 
 describe("pagination", () => {
   it("shows every page up to seven", () => {
@@ -49,5 +49,17 @@ describe("pagination", () => {
     for (const bad of [null, "", "0", "-2", "1.5", "abc"]) expect(parsePageParam(bad)).toBe(1);
     expect(parsePageSize("50")).toBe(50);
     for (const bad of [null, "30", "1000", "x"]) expect(parsePageSize(bad)).toBe(20);
+  });
+});
+
+describe("parseGoToPage", () => {
+  it("takes a whole page number, brought within the pages there are", () => {
+    expect(parseGoToPage(" 50 ", 100)).toBe(50);
+    expect(parseGoToPage("500", 100)).toBe(100);
+    expect(parseGoToPage("0", 100)).toBe(1);
+  });
+
+  it("ignores what is not a page", () => {
+    for (const bad of ["", "  ", "2.5", "abc"]) expect(parseGoToPage(bad, 100)).toBeNull();
   });
 });

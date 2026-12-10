@@ -63,6 +63,12 @@ export default function DashboardLayout() {
       setAccessChecked(true);
       return;
     }
+    // System administrators can open any workspace; their own list only holds those they are a member of
+    if (user.isSystemAdmin) {
+      setHasAccess(true);
+      setAccessChecked(true);
+      return;
+    }
     const domainSlugs = domainWorkspaces.map((w) => w.slug);
     listWorkspaces().then((workspaces) => {
       const match = workspaces.some((ws) => domainSlugs.includes(ws.slug));

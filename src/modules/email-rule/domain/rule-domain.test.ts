@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addValues, cleanValueList, compactConditions, conditionsComplete, impossibleLines, mergeAlternatives, mergeImpossibleLines, mergeableAlternatives, newSet, repeatedValueIndexes, splitValues, type RuleCondition } from "./rule-conditions";
-import { actionComplete, doNotEmailScope, leavesUnassigned, notifyTargets, overwriteWarnings, statusesForRules, type RuleWithActions } from "./rule-actions";
+import { actionComplete, doNotEmailScope, leavesUnassigned, notifyTargets, overwriteWarnings, resolvesTicket, statusesForRules, type RuleWithActions } from "./rule-actions";
 import { AUTOMATED_SENDERS, automatedSendersRule, missingAutomatedSenders, withAutomatedSenders } from "./automated-senders";
 
 describe("rule condition values", () => {
@@ -65,6 +65,9 @@ describe("new actions", () => {
 
   it("is complete without a value only for actions that need none, and needs the field for a custom field", () => {
     expect(actionComplete({ type: "reject" })).toBe(true);
+    // A comment needs its text
+    expect(actionComplete({ type: "add-comment" })).toBe(false);
+    expect(actionComplete({ type: "add-comment", value: "No action required." })).toBe(true);
     expect(actionComplete({ type: "do-not-email" })).toBe(true);
     expect(actionComplete({ type: "do-not-email", value: "sender" })).toBe(true);
     expect(doNotEmailScope({ type: "do-not-email" })).toBe("ticket");
@@ -88,8 +91,14 @@ describe("new actions", () => {
     { id: "old", behaviour: "pending", isActive: false },
   ];
 
-  it("offers active statuses except done ones", () => {
-    expect(statusesForRules(statuses).map((s) => s.id)).toEqual(["open", "work", "spam"]);
+  it("offers every active status, a resolved one too", () => {
+    expect(statusesForRules(statuses).map((s) => s.id)).toEqual(["open", "work", "done", "spam"]);
+  });
+
+  it("asks whether the tickets count in the reports only when the rule resolves them", () => {
+    expect(resolvesTicket({ type: "set-status", value: "done" }, statuses)).toBe(true);
+    expect(resolvesTicket({ type: "set-status", value: "work" }, statuses)).toBe(false);
+    expect(resolvesTicket({ type: "set-priority", value: "done" }, statuses)).toBe(false);
   });
 
   it("tells when a work status leaves the ticket with nobody assigned", () => {

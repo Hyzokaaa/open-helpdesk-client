@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentsChanged, canBeDepartmentAgent, matchesPerson } from "./department-agents";
+import { agentsChanged, canBeDepartmentAgent } from "./department-agents";
 
 describe("department agents", () => {
   it("only the team can be in a department", () => {
@@ -7,13 +7,6 @@ describe("department agents", () => {
     expect(canBeDepartmentAgent("user")).toBe(false);
   });
 
-  it("finds people by name or email, without case or accents", () => {
-    const luis = { firstName: "Luis", lastName: "Martínez", email: "luis@example.com" };
-    expect(matchesPerson(luis, "martinez")).toBe(true);
-    expect(matchesPerson(luis, "LUIS@ex")).toBe(true);
-    expect(matchesPerson(luis, "  ")).toBe(true);
-    expect(matchesPerson(luis, "stephen")).toBe(false);
-  });
 
   it("a change of order is not a change of agents", () => {
     expect(agentsChanged(["a", "b"], ["b", "a"])).toBe(false);

@@ -31,6 +31,8 @@ import VariableMenu from "../components/email-templates/VariableMenu";
 import TemplatePreview from "../components/email-templates/TemplatePreview";
 import { TemplateBadges } from "../components/email-templates/TemplateBadges";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 interface Loaded {
   overview: EmailTemplatesOverview;
   detail: EmailTemplateDetail;
@@ -43,7 +45,8 @@ interface Loaded {
  * once: the fields on one side, the real email on the other, and what a customer gets today.
  */
 export default function EmailTemplateEditorPage() {
-  const { workspaceSlug: slug = "", kind: kindParam = "" } = useParams();
+  const { kind: kindParam = "" } = useParams();
+  const slug = useWorkspaceSlug() ?? "";
   const [searchParams] = useSearchParams();
   const mailboxId = searchParams.get("mailbox");
   const navigate = useNavigate();
@@ -66,7 +69,7 @@ export default function EmailTemplateEditorPage() {
   const [previewFailed, setPreviewFailed] = useState(false);
   const editors = useRef<Partial<Record<EmailTemplateField, TemplateTextEditorRef | null>>>({});
 
-  const listPath = `/dashboard/workspaces/${slug}/settings/email-templates`;
+  const listPath = workspacePath(slug, `settings/email-templates`);
 
   const load = useCallback(() => {
     if (!kind) return;
@@ -405,7 +408,7 @@ export default function EmailTemplateEditorPage() {
       </div>
       <p className="text-xs text-muted mt-3">
         {t("emailTemplates.auditNote")}{" "}
-        <Link to={`/dashboard/workspaces/${slug}/audit-log`} onClick={(e) => followLink(e, `/dashboard/workspaces/${slug}/audit-log`)} className="text-primary hover:underline">{t("emailTemplates.auditLink")} →</Link>
+        <Link to={workspacePath(slug, `audit-log`)} onClick={(e) => followLink(e, workspacePath(slug, `audit-log`))} className="text-primary hover:underline">{t("emailTemplates.auditLink")} →</Link>
       </p>
 
       {askReset && (

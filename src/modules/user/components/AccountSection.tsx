@@ -15,6 +15,7 @@ import { Link } from "react-router";
 import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
 import { listWorkspaces, Workspace } from "@modules/workspace/services/workspace.service";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
 // Two words give their first letters, as in the workspace switcher; one word, its first two
 const initials = (name: string) => {
   const parts = name.trim().split(/\s+/);
@@ -247,7 +248,7 @@ export default function AccountSection() {
                   <span aria-hidden="true" className="w-7 h-7 rounded-md bg-primary/10 text-primary text-exs font-body-bold grid place-items-center shrink-0">
                     {initials(ws.name)}
                   </span>
-                  <Link to={`/dashboard/workspaces/${ws.slug}`} className="flex-1 min-w-0 truncate text-sm font-body-semibold text-heading hover:text-primary">
+                  <Link to={workspacePath(ws.slug)} className="flex-1 min-w-0 truncate text-sm font-body-semibold text-heading hover:text-primary">
                     {ws.name}
                   </Link>
                   {ws.role && <StatusBadge label={tEnum("role", ws.role)} color="gray" size="xs" />}

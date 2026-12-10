@@ -7,6 +7,7 @@ import useFormatDate from "@modules/app/hooks/useFormatDate";
 import { TicketListItem, listTickets } from "@modules/ticket/services/ticket.service";
 import { SettingCard } from "./PersonParts";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
 const PAGE = 20;
 
 interface Props {
@@ -52,7 +53,7 @@ export default function PersonTicketsCard({ slug, userId, by }: Props) {
             {items.map((ticket) => (
               <li key={ticket.id}>
                 <Link
-                  to={`/dashboard/workspaces/${slug}/tickets/${ticket.id}`}
+                  to={workspacePath(slug, `tickets/${ticket.id}`)}
                   className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 px-2 py-2.5 rounded-md hover:bg-surface-hover group"
                 >
                   <span className="flex items-center gap-3 flex-1 min-w-0">

@@ -1,5 +1,6 @@
+import clsx from "clsx";
 import { useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router";
+
 import { toast } from "react-toastify";
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy, useSortable } from "@dnd-kit/sortable";
@@ -19,7 +20,6 @@ import type { HttpResponseError } from "@modules/app/modules/http/domain/http";
 import { nameIn } from "@modules/app/i18n/localized-name";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
 import { P } from "@modules/workspace/domain/permissions";
-import { isTeamRole } from "@modules/workspace/domain/team-role";
 import {
   EmailRule,
   listEmailRules,
@@ -43,12 +43,24 @@ import { listMailboxes, type MailboxDto } from "@modules/workspace/services/mail
 import { listDepartments } from "@modules/department/services/department.service";
 import { listOrganizations } from "@modules/organization/services/organization.service";
 import { listTags } from "@modules/tag/services/tag.service";
-import { listMembers } from "@modules/workspace/services/workspace.service";
+import type { StaffLookupItem } from "@modules/workspace/services/workspace.service";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
+
+const COLUMNS: TableColumn[] = [
+  { key: "name", labelKey: "emailRules.name", hideable: false },
+  { key: "conditions", labelKey: "emailRules.conditions" },
+  { key: "actions", labelKey: "emailRules.actions" },
+  { key: "status", labelKey: "admin.col.status", className: "w-[120px]" },
+];
 const PRIORITIES = ["low", "medium", "high", "critical"] as const;
 
 const EMPTY_OPTIONS: RuleActionOptions = {
-  organizations: [], departments: [], assignees: [], categories: [], tags: [], priorities: [], statuses: [], projects: [], customFields: [], people: [],
+  organizations: [], departments: [], categories: [], tags: [], priorities: [], statuses: [], projects: [], customFields: [],
 };
 
 type Translate = (key: any) => string;
@@ -66,8 +78,10 @@ function conditionsText(sets: RuleConditionSet[], t: Translate): string {
   return sets.map(sentence).join(` · ${t("emailRules.or").toUpperCase()} · `);
 }
 
-function SortableRow({ rule, t, actionText, mailboxes, canManage, onEdit, onToggle, onDelete }: {
+function SortableRow({ rule, columns, t, actionText, mailboxes, canManage, onEdit, onToggle, onDelete }: {
   rule: EmailRule;
+  /** The visible columns in the person's order, from the table layout. */
+  columns: TableColumn[];
   t: Translate;
   actionText: (a: RuleAction) => string;
   mailboxes: MailboxDto[];
@@ -84,39 +98,42 @@ function SortableRow({ rule, t, actionText, mailboxes, canManage, onEdit, onTogg
       <td className="px-2 py-3 w-8 cursor-grab" {...attributes} {...listeners}>
         <span className="text-muted">⠿</span>
       </td>
-      <td className="px-4 py-3">
-        <span className="text-sm font-body-semibold text-heading">{rule.name}</span>
-        {mailboxes.length > 1 && (
-          <p className="text-exs text-muted mt-0.5">
-            {rule.mailboxIds.length === 0
-              ? t("emailRules.allMailboxes")
-              : rule.mailboxIds.map((id) => mailboxes.find((m) => m.id === id)?.address ?? id).join(", ")}
-          </p>
-        )}
-      </td>
-      <td className="px-4 py-3">
-        <span className="text-xs text-muted">{conditionsText(rule.conditions, t)}</span>
-      </td>
-      <td className="px-4 py-3">
-        <span className="text-xs text-muted">{rule.actions.map(actionText).join(", ")}</span>
-      </td>
-      <td className="px-4 py-3">
-        <div className="flex flex-wrap gap-1">
-          <StatusBadge label={rule.isActive ? t("emailRules.active") : t("emailRules.inactive")} color={rule.isActive ? "green" : "gray"} size="xs" />
-          {rule.stopProcessing && !rule.actions.some((a) => a.type === "reject") && (
-            <span title={t("emailRules.stopHereHint")}><StatusBadge label={t("emailRules.stopsHere")} color="yellow" size="xs" /></span>
+      {columns.map((col) => (
+        <td key={col.key} className={clsx("px-4 py-3", col.className)}>
+          {col.key === "name" && (
+            <>
+              <span className="text-sm font-body-semibold text-heading">{rule.name}</span>
+              {mailboxes.length > 1 && (
+                <p className="text-exs text-muted mt-0.5">
+                  {rule.mailboxIds.length === 0
+                    ? t("emailRules.allMailboxes")
+                    : rule.mailboxIds.map((id) => mailboxes.find((m) => m.id === id)?.address ?? id).join(", ")}
+                </p>
+              )}
+            </>
           )}
-        </div>
-      </td>
-      {canManage && (
-        <td className="px-2 py-3">
+          {col.key === "conditions" && <span className="text-xs text-muted">{conditionsText(rule.conditions, t)}</span>}
+          {col.key === "actions" && <span className="text-xs text-muted">{rule.actions.map(actionText).join(", ")}</span>}
+          {col.key === "status" && (
+            <div className="flex flex-wrap gap-1">
+              <StatusBadge label={rule.isActive ? t("emailRules.active") : t("emailRules.inactive")} color={rule.isActive ? "green" : "gray"} size="xs" />
+              {rule.stopProcessing && !rule.actions.some((a) => a.type === "reject") && (
+                <span title={t("emailRules.stopHereHint")}><StatusBadge label={t("emailRules.stopsHere")} color="yellow" size="xs" /></span>
+              )}
+            </div>
+          )}
+        </td>
+      ))}
+      {/* Always present: the header's last cell holds the columns button */}
+      <td className="px-2 py-3">
+        {canManage && (
           <ActionMenu label={t("common.moreActions")} items={[
             { label: t("ticketDetail.edit"), onClick: onEdit },
             { label: rule.isActive ? t("emailRules.disable") : t("emailRules.enable"), onClick: onToggle },
             { label: t("members.remove"), onClick: onDelete, danger: true },
           ]} />
-        </td>
-      )}
+        )}
+      </td>
     </tr>
   );
 }
@@ -132,13 +149,16 @@ interface FormState {
 const emptyForm = (): FormState => ({ name: "", conditions: [newSet()], actions: [{ type: "set-organization" }], mailboxIds: [], stopProcessing: false });
 
 export default function WorkspaceEmailRulesPage() {
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { t, tEnum, lang } = useTranslation();
   const { can } = usePermissions(workspaceSlug);
   const canManage = can(P.WORKSPACE_SETTINGS_MANAGE);
   const [rules, setRules] = useState<EmailRule[]>([]);
   const [mailboxes, setMailboxes] = useState<MailboxDto[]>([]);
   const [options, setOptions] = useState<RuleActionOptions>(EMPTY_OPTIONS);
+  // The people the rules point at, by id: from the list, and each one picked in the editor
+  const [people, setPeople] = useState<Record<string, StaffLookupItem>>({});
+  const personPicked = (p: StaffLookupItem) => setPeople((known) => ({ ...known, [p.userId]: p }));
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingRule, setEditingRule] = useState<EmailRule | null>(null);
@@ -153,11 +173,14 @@ export default function WorkspaceEmailRulesPage() {
 
   const isDirty = JSON.stringify(form) !== JSON.stringify(original);
   const sensors = useSensors(useSensor(PointerSensor));
+  const table = useTableLayout("workspace.email-rules", COLUMNS);
 
   const fetchRules = () => {
     if (!workspaceSlug) return;
     setLoading(true);
-    listEmailRules(workspaceSlug).then(setRules).finally(() => setLoading(false));
+    listEmailRules(workspaceSlug)
+      .then((list) => { setRules(list.rules); setPeople((known) => ({ ...known, ...list.people })); })
+      .finally(() => setLoading(false));
   };
 
   useEffect(() => {
@@ -168,26 +191,21 @@ export default function WorkspaceEmailRulesPage() {
     Promise.all([
       listOrganizations(workspaceSlug, { silent: true }).catch(() => []),
       listDepartments(workspaceSlug, { silent: true }).catch(() => []),
-      listMembers(workspaceSlug).catch(() => []),
       listCategories(workspaceSlug, undefined, { lang, silent: true }).catch(() => []),
       listTags(workspaceSlug, { silent: true }).catch(() => []),
       listTicketStatuses(workspaceSlug).catch(() => []),
       listProjects(workspaceSlug, { silent: true }).catch(() => []),
       listCustomFields(workspaceSlug).catch(() => []),
-    ]).then(([organizations, departments, members, categories, tags, statuses, projects, customFields]) => {
-      const person = (m: (typeof members)[number]) => ({ id: m.userId, name: `${m.firstName} ${m.lastName}`.trim() || m.email });
+    ]).then(([organizations, departments, categories, tags, statuses, projects, customFields]) => {
       setOptions({
         organizations: organizations.map((o) => ({ id: o.id, name: o.reference ? `${o.name} (${o.reference})` : o.name })),
         departments: departments.map((d) => ({ id: d.id, name: d.name })),
-        assignees: members.filter((m) => isTeamRole(m.role)).map(person),
         categories: categories.map((c) => ({ id: c.id, name: nameIn(c, lang) })),
         tags: tags.map((tag) => ({ id: tag.id, name: tag.name })),
         priorities: PRIORITIES.map((p) => ({ id: p, name: tEnum("priority", p) })),
         statuses: statusesForRules(statuses).map((s) => ({ id: s.id, name: ticketStatusLabel(s, t as (key: string) => string, lang), behaviour: s.behaviour, isActive: s.isActive })),
         projects: projects.map((p) => ({ id: p.id, name: p.name })),
         customFields: customFields.map((f) => ({ id: f.id, name: f.name, type: f.type, options: f.options ?? [] })),
-        // Contacts can follow a ticket too; the team comes first
-        people: [...members.filter((m) => isTeamRole(m.role)), ...members.filter((m) => !isTeamRole(m.role))].map(person),
       });
     });
   }, [workspaceSlug, lang]);
@@ -204,16 +222,20 @@ export default function WorkspaceEmailRulesPage() {
     if (a.type === "do-not-email") return `${label}: ${t(doNotEmailScope(a) === "sender" ? "emailRules.scopeSender" : "emailRules.scopeTicket")}`;
     if (!a.value) return label;
     const pick = (list: { id: string; name: string }[], id: string) => list.find((o) => o.id === id)?.name ?? t("emailRules.notFound").replace("{value}", id);
+    const person = (id: string) => {
+      const p = people[id];
+      return p ? `${p.firstName} ${p.lastName}`.trim() || p.email : t("emailRules.notFound").replace("{value}", id);
+    };
     switch (a.type) {
       case "set-status": return `${label}: ${pick(options.statuses, a.value)}`;
       case "set-project": return `${label}: ${pick(options.projects, a.value)}`;
-      case "add-participants": return `${label}: ${listValue(a.value).map((id) => pick(options.people, id)).join(", ")}`;
+      case "add-participants": return `${label}: ${listValue(a.value).map(person).join(", ")}`;
       case "notify": return `${label}: ${notifyTargets(a.value).map((target) => target.kind === "user"
-        ? pick(options.assignees, target.id)
+        ? person(target.id)
         : t("emailRules.notifyDepartment").replace("{name}", pick(options.departments, target.id))).join(", ")}`;
       case "set-organization": return `${label}: ${pick(options.organizations, a.value)}`;
       case "set-department": return `${label}: ${pick(options.departments, a.value)}`;
-      case "assign-to": return `${label}: ${pick(options.assignees, a.value)}`;
+      case "assign-to": return `${label}: ${person(a.value)}`;
       case "set-category": return `${label}: ${pick(options.categories, a.value)}`;
       case "set-priority": return `${label}: ${pick(options.priorities, a.value)}`;
       case "add-tags": return `${label}: ${a.value.split(",").map((id) => pick(options.tags, id)).join(", ")}`;
@@ -376,25 +398,26 @@ export default function WorkspaceEmailRulesPage() {
       ) : rules.length === 0 ? (
         <EmptyState bordered icon="emailRules" title={t("emptyState.emailRules.title")} description={t("emptyState.emailRules.description")} />
       ) : (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-          <div className="bg-surface border border-border-card rounded-lg overflow-hidden">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-border-card bg-surface-hover">
-                  <th className="px-2 py-3 w-8" />
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("emailRules.name")}</th>
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("emailRules.conditions")}</th>
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("emailRules.actions")}</th>
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase w-[120px]">{t("admin.col.status")}</th>
-                  <th className="px-2 py-3 w-10" />
-                </tr>
-              </thead>
+        <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
+          <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full", table.tableClassName)}>
+            <thead>
+              <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)} before={<th className="px-2 py-3 w-8" />}>
+                {(col) => (
+                  <ColumnHeader key={col.key} layout={table.headerProps(col.key)} className={col.className}>
+                    {t(col.labelKey)}
+                  </ColumnHeader>
+                )}
+              </LayoutHeaderRow>
+            </thead>
+            {/* Rows reorder in their own DndContext, apart from the header's column one; its hidden texts go to the body, a <div> cannot sit in a <table> */}
+            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd} accessibility={{ container: document.body }}>
               <SortableContext items={rules.map((r) => r.id)} strategy={verticalListSortingStrategy}>
                 <tbody>
                   {rules.map((rule) => (
                     <SortableRow
                       key={rule.id}
                       rule={rule}
+                      columns={table.columns}
                       t={t}
                       actionText={actionText}
                       mailboxes={mailboxes}
@@ -406,9 +429,9 @@ export default function WorkspaceEmailRulesPage() {
                   ))}
                 </tbody>
               </SortableContext>
-            </table>
-          </div>
-        </DndContext>
+            </DndContext>
+          </table>
+        </div>
       )}
 
       {showForm && (
@@ -454,6 +477,9 @@ export default function WorkspaceEmailRulesPage() {
               actions={form.actions}
               onChange={(actions) => setForm((f) => ({ ...f, actions }))}
               options={options}
+              workspaceSlug={workspaceSlug!}
+              people={people}
+              onPersonPicked={personPicked}
               rulesAbove={rulesAbove}
               markIncomplete={markIncomplete}
               markEmpty={markNoActions}

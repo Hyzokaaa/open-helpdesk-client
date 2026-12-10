@@ -1,3 +1,4 @@
+import type { UserLookupItem } from "@modules/user/services/user-lookup.service";
 import { http } from "@modules/app/modules/http/domain/http";
 import { completeExistingParam, filenameFromDisposition, ImportPreview, ImportSetting, overwriteParam } from "../domain/workspace-import";
 import type { PreferenceValues } from "@modules/user/domain/preference-options";
@@ -67,7 +68,11 @@ export interface WorkspaceDetail {
   icon: string | null;
   /** Whether the current user owns it, and so may delete it. */
   isOwner?: boolean;
+  /** Members in each role, for whoever may see the members; null for the rest, missing on older servers. */
+  memberCounts?: Record<WorkspaceRoleName, number> | null;
 }
+
+export type WorkspaceRoleName = "admin" | "supervisor" | "agent" | "user";
 
 export interface DomainVerificationResult {
   verified: boolean;
@@ -110,23 +115,10 @@ export type EmailsDisabledReason =
   | { by: "rule"; ruleId: string; ruleName: string }
   | { by: "admin"; userId: string; userName: string };
 
-export interface UserListItem {
-  id: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-}
 
-export async function listUsers(): Promise<UserListItem[]> {
-  const res = await http.get<UserListItem[]>("/users");
-  return res.data;
-}
-
-export async function listWorkspaces(sort?: {
-  sortBy?: string;
-  sortOrder?: "ASC" | "DESC";
-}): Promise<Workspace[]> {
-  const res = await http.get<Workspace[]>("/workspaces", { params: sort });
+/** The workspaces the person is a member of (for system administrators too; every workspace is listWorkspaceDirectory). */
+export async function listWorkspaces(): Promise<Workspace[]> {
+  const res = await http.get<Workspace[]>("/workspaces");
   return res.data;
 }
 
@@ -136,6 +128,16 @@ export async function getWorkspace(slug: string, options?: { silent?: boolean })
     options?.silent ? { headers: { "X-Silent-Errors": "true" } } : undefined,
   );
   return res.data;
+}
+
+/** The current address of a workspace reached by an old one; null when the caller may not know it. */
+export async function resolveWorkspaceSlug(slug: string): Promise<string | null> {
+  try {
+    const res = await http.get<{ slug: string }>(`/workspaces/resolve-slug?slug=${encodeURIComponent(slug)}`, { headers: { "X-Silent-Errors": "true" } });
+    return res.data.slug;
+  } catch {
+    return null;
+  }
 }
 
 export async function checkSlug(name: string): Promise<{ slug: string; available: boolean; suggestions: string[] }> {
@@ -154,14 +156,88 @@ export async function createWorkspace(data: {
   return res.data;
 }
 
-export async function listMembers(
+/** A member of the staff as pickers show them. */
+export interface StaffLookupItem {
+  userId: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  role: string;
+  avatarUrl: string | null;
+  /** A contact's organization; missing on older servers. */
+  organizationName?: string | null;
+}
+
+/** A row of the Members or Contacts page. */
+export interface WorkspacePersonItem extends WorkspaceMember {
+  organizationName: string | null;
+  /** When they joined the workspace (ISO). */
+  joinedAt: string | null;
+}
+
+export interface WorkspacePeoplePage {
+  items: WorkspacePersonItem[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export type StaffStatus = "all" | "active" | "suspended";
+export type ContactOrigin = "all" | "email" | "invited";
+
+export interface PeoplePageParams {
+  q?: string;
+  sort?: string;
+  order?: "asc" | "desc";
+  page: number;
+  limit: number;
+}
+
+/** The Members page: the staff, searched, filtered, sorted and paged on the server. */
+export async function listStaffPage(slug: string, params: PeoplePageParams & { role?: string; status?: StaffStatus }): Promise<WorkspacePeoplePage> {
+  const res = await http.get<WorkspacePeoplePage>(`/workspaces/${slug}/members`, {
+    params: { ...params, role: params.role || undefined, status: params.status === "all" ? undefined : params.status },
+  });
+  return res.data;
+}
+
+/** The Contacts page: the User role, searched, filtered, sorted and paged on the server. */
+export async function listContactsPage(
   slug: string,
-  autoCreated?: boolean,
-): Promise<WorkspaceMember[]> {
-  const params = autoCreated !== undefined ? `?autoCreated=${autoCreated}` : '';
-  const res = await http.get<WorkspaceMember[]>(
-    `/workspaces/${slug}/members${params}`,
-  );
+  params: PeoplePageParams & { organizationId?: string; origin?: ContactOrigin; emailsStopped?: boolean },
+): Promise<WorkspacePeoplePage> {
+  const { emailsStopped, ...rest } = params;
+  const res = await http.get<WorkspacePeoplePage>(`/workspaces/${slug}/contacts`, {
+    params: { ...rest, organizationId: rest.organizationId || undefined, origin: rest.origin === "all" ? undefined : rest.origin, emails: emailsStopped ? "stopped" : undefined },
+  });
+  return res.data;
+}
+
+/** People of the installation who are not in the workspace yet, matching what was typed: for Add member. */
+export async function lookupMemberCandidates(slug: string, q: string, limit = 10): Promise<UserLookupItem[]> {
+  const res = await http.get<UserLookupItem[]>(`/workspaces/${slug}/members/candidates`, { params: { q, limit } });
+  return res.data;
+}
+
+/** The most people a lookup returns (the server caps it there too). */
+export const STAFF_LOOKUP_LIMIT = 20;
+
+/** Anyone in the workspace matching what was typed, contacts first and the staff with their role. */
+export async function lookupPeople(slug: string, q: string, limit = STAFF_LOOKUP_LIMIT): Promise<StaffLookupItem[]> {
+  const res = await http.get<StaffLookupItem[]>(`/workspaces/${slug}/contacts/lookup`, { params: { q: q || undefined, limit } });
+  return res.data;
+}
+
+/** Who in the workspace has exactly this email, with their role; null for nobody. */
+export async function findPersonByEmail(slug: string, email: string): Promise<StaffLookupItem | null> {
+  const res = await http.get<StaffLookupItem[]>(`/workspaces/${slug}/contacts/lookup`, { params: { email } });
+  return res.data[0] ?? null;
+}
+
+/** Staff matching what was typed (the first ones by name with nothing typed), for pickers. */
+/** The team matching what was typed; with an organization, also its contacts after the team. */
+export async function lookupStaff(slug: string, q: string, limit = STAFF_LOOKUP_LIMIT, organizationId?: string | null): Promise<StaffLookupItem[]> {
+  const res = await http.get<StaffLookupItem[]>(`/workspaces/${slug}/members/lookup`, { params: { q: q || undefined, limit, organizationId: organizationId || undefined } });
   return res.data;
 }
 
@@ -178,7 +254,7 @@ export async function addMember(
 
 export async function updateWorkspace(
   slug: string,
-  data: { name?: string; description?: string },
+  data: { name?: string; description?: string; slug?: string },
 ): Promise<{ id: string; name: string; slug: string; description: string }> {
   const res = await http.patch(`/workspaces/${slug}`, data);
   return res.data;

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { ReactNode, useEffect, useId, useRef, useState } from "react";
 import clsx from "clsx";
 import Select from "@modules/app/modules/ui/components/Select/Select";
 import Input from "@modules/app/modules/ui/components/Input/Input";
@@ -6,6 +6,7 @@ import useTranslation from "@modules/app/i18n/useTranslation";
 import type { CustomFieldDefinition } from "@modules/custom-field/domain/custom-field-types";
 import {
   ACTION_TYPES,
+  MAX_COMMENT_TEXT,
   doNotEmailScope,
   ONCE_PER_RULE,
   actionComplete,
@@ -17,13 +18,20 @@ import {
   setsSingleValue,
   type OverwriteWarning,
   type DoNotEmailScope,
+  resolvesTicket,
   type RuleAction,
   type RuleActionType,
   type RuleWithActions,
 } from "../domain/rule-actions";
 import { RowIconButton, TrashIcon, WarningIcon } from "./RuleIcons";
+import Checkbox from "@modules/app/modules/ui/components/Checkbox/Checkbox";
+import StaffLookupField from "@modules/workspace/components/StaffLookupField";
+import PersonLookupField from "@modules/workspace/components/PersonLookupField";
+import type { StaffLookupItem } from "@modules/workspace/services/workspace.service";
+import NotifyLookupField from "./NotifyLookupField";
 import { actionLabelKey } from "./rule-labels";
 
+import Textarea from "@modules/app/modules/ui/components/Textarea/Textarea";
 export interface RuleOption {
   id: string;
   name: string;
@@ -45,8 +53,6 @@ export interface RuleFieldOption extends RuleOption {
 export interface RuleActionOptions {
   organizations: RuleOption[];
   departments: RuleOption[];
-  /** Team members: who a ticket can be assigned to, or who can be told about it. */
-  assignees: RuleOption[];
   categories: RuleOption[];
   tags: RuleOption[];
   priorities: RuleOption[];
@@ -54,14 +60,17 @@ export interface RuleActionOptions {
   statuses: RuleStatusOption[];
   projects: RuleOption[];
   customFields: RuleFieldOption[];
-  /** Everyone in the workspace, team and contacts: who can follow a ticket. */
-  people: RuleOption[];
 }
 
 interface Props {
   actions: RuleAction[];
   onChange: (actions: RuleAction[]) => void;
   options: RuleActionOptions;
+  workspaceSlug: string;
+  /** The people the actions point at, by id: from the rules list, and each one picked here. */
+  people: Record<string, StaffLookupItem>;
+  /** Somebody picked in a search: their name is kept for the chips and the rules list. */
+  onPersonPicked: (person: StaffLookupItem) => void;
   /** The workspace's rules above this one, in order, to warn about what this rule overwrites. */
   rulesAbove: RuleWithActions[];
   /** After a save was refused: actions still missing their value are marked. */
@@ -73,7 +82,6 @@ interface Props {
 const OPTIONS_BY_TYPE: Partial<Record<RuleActionType, keyof RuleActionOptions>> = {
   "set-organization": "organizations",
   "set-department": "departments",
-  "assign-to": "assignees",
   "set-category": "categories",
   "set-priority": "priorities",
   "set-status": "statuses",
@@ -88,12 +96,16 @@ const AMBER_NOTE = "mt-1 ml-1 mr-10 flex items-start gap-1.5 rounded-md bg-amber
 const NATIVE_INPUT = "w-full bg-surface rounded-input border-input transition-all duration-200 outline-none shadow-input text-body border-input-effect px-3 py-1 text-sm";
 
 /** The actions of a rule, with a searchable choice for each value and a warning wherever one may overwrite another. */
-export default function RuleActionsEditor({ actions, onChange, options, rulesAbove, markIncomplete = false, markEmpty = false }: Props) {
+export default function RuleActionsEditor({ actions, onChange, options, workspaceSlug, people, onPersonPicked, rulesAbove, markIncomplete = false, markEmpty = false }: Props) {
   const { t } = useTranslation();
   const warnings = overwriteWarnings(actions, rulesAbove);
   const errorId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
+  // A search box that added somebody starts over, empty and focused, for the next one
+  const [picks, setPicks] = useState(0);
+  const [refocusPicker, setRefocusPicker] = useState<number | null>(null);
+  const pickedIn = (index: number) => { setPicks((n) => n + 1); setRefocusPicker(index); };
   // What to focus once the list re-renders: the button pressed has gone with its row or chip
   const focusNext = useRef<(() => HTMLElement | null | undefined) | null>(null);
 
@@ -121,7 +133,16 @@ export default function RuleActionsEditor({ actions, onChange, options, rulesAbo
     };
   };
 
-  const update = (index: number, patch: Partial<RuleAction>) => onChange(actions.map((a, i) => (i === index ? { ...a, ...patch } : a)));
+  const update = (index: number, patch: Partial<RuleAction>) => onChange(actions.map((a, i) => {
+    if (i !== index) return a;
+    const next = { ...a, ...patch };
+    // "Counts in the reports" and "tell the team" only mean something while the status resolves the ticket
+    if (!resolvesTicket(next, options.statuses)) {
+      delete next.countInMetrics;
+      delete next.notifyTeam;
+    }
+    return next;
+  }));
 
   const warningText = (w: OverwriteWarning) =>
     w.kind === "earlier-in-rule"
@@ -143,9 +164,28 @@ export default function RuleActionsEditor({ actions, onChange, options, rulesAbo
     return used ? `${label} · ${t("emailRules.alreadyInRule")}` : label;
   };
 
+  const personName = (id: string) => {
+    const p = people[id];
+    return p ? `${p.firstName} ${p.lastName}`.trim() || p.email : notFound(id);
+  };
+
   /** Chips for what is chosen, and a searchable choice to add one more. */
-  const multiPick = (chosen: string[], list: RuleOption[], onPick: (ids: string[]) => void, actionIndex: number) => {
-    const name = (id: string) => list.find((o) => o.id === id)?.name ?? notFound(id);
+  const multiPick = (chosen: string[], list: RuleOption[], onPick: (ids: string[]) => void, actionIndex: number) =>
+    chips(chosen, (id) => list.find((o) => o.id === id)?.name ?? notFound(id), onPick, actionIndex, (
+      <Select
+        options={list.filter((o) => !chosen.includes(o.id))}
+        label={(o) => o.name}
+        value={() => false}
+        onChange={(o) => onPick([...chosen, o.id])}
+        ariaLabel={valueName(actionIndex)}
+        placeholder={t("emailRules.choose")}
+        searchable
+        size="sm"
+      />
+    ));
+
+  /** Chips for what is chosen, each removable, and the control that adds one more. */
+  const chips = (chosen: string[], name: (id: string) => string, onPick: (ids: string[]) => void, actionIndex: number, picker: ReactNode) => {
     return (
       <div className="flex-1 min-w-0 flex flex-wrap items-center gap-1">
         {chosen.map((id, chipIndex) => (
@@ -163,16 +203,7 @@ export default function RuleActionsEditor({ actions, onChange, options, rulesAbo
           </span>
         ))}
         <div className="flex-1 min-w-[10rem]" data-chip-picker>
-          <Select
-            options={list.filter((o) => !chosen.includes(o.id))}
-            label={(o) => o.name}
-            value={() => false}
-            onChange={(o) => onPick([...chosen, o.id])}
-            ariaLabel={valueName(actionIndex)}
-            placeholder={t("emailRules.choose")}
-            searchable
-            size="sm"
-          />
+          {picker}
         </div>
       </div>
     );
@@ -194,11 +225,14 @@ export default function RuleActionsEditor({ actions, onChange, options, rulesAbo
     );
   };
 
-  /** Team members first, then departments: a department tells everyone in it. */
-  const notifyOptions: RuleOption[] = [
-    ...options.assignees.map((m) => ({ id: notifyItem({ kind: "user", id: m.id }), name: m.name })),
-    ...options.departments.map((d) => ({ id: notifyItem({ kind: "department", id: d.id }), name: t("emailRules.notifyDepartment").replace("{name}", d.name) })),
-  ];
+  /** Who an action tells, by name: a person, or a department (which tells everyone in it). */
+  const notifyName = (item: string) => {
+    const [target] = notifyTargets(item);
+    if (!target) return notFound(item);
+    if (target.kind === "user") return personName(target.id);
+    const department = options.departments.find((d) => d.id === target.id);
+    return department ? t("emailRules.notifyDepartment").replace("{name}", department.name) : notFound(target.id);
+  };
 
   /** The value input for the chosen custom field, by the kind of value it takes. */
   const fieldValue = (field: RuleFieldOption, action: RuleAction, index: number) => {
@@ -223,6 +257,19 @@ export default function RuleActionsEditor({ actions, onChange, options, rulesAbo
     switch (action.type) {
       case "reject":
         return <div className="flex-1" />;
+      case "add-comment":
+        return (
+          <div className="flex-1 min-w-0">
+            <Textarea
+              value={action.value ?? ""}
+              onChange={(text) => update(index, { value: text })}
+              placeholder={t("emailRules.commentPlaceholder")}
+              ariaLabel={valueName(index)}
+              maxLength={MAX_COMMENT_TEXT}
+              height={80}
+            />
+          </div>
+        );
       case "do-not-email":
         return (
           <div className="flex-1 min-w-0">
@@ -239,10 +286,56 @@ export default function RuleActionsEditor({ actions, onChange, options, rulesAbo
         );
       case "add-tags":
         return multiPick(listValue(action.value), options.tags, (ids) => update(index, { value: ids.join(",") }), index);
-      case "add-participants":
-        return multiPick(listValue(action.value), options.people, (ids) => update(index, { value: ids.join(",") }), index);
-      case "notify":
-        return multiPick(notifyTargets(action.value).map(notifyItem), notifyOptions, (ids) => update(index, { value: ids.join(",") }), index);
+      case "assign-to": {
+        const chosen = action.value ? people[action.value] : undefined;
+        return (
+          <div className="flex-1 min-w-0">
+            <StaffLookupField
+              workspaceSlug={workspaceSlug}
+              value={chosen ?? null}
+              onChange={(p) => { if (p) onPersonPicked(p); update(index, { value: p?.userId }); }}
+              ariaLabel={valueName(index)}
+              placeholder={action.value && !chosen ? notFound(action.value) : t("emailRules.choose")}
+            />
+          </div>
+        );
+      }
+      case "add-participants": {
+        const chosen = listValue(action.value);
+        const set = (ids: string[]) => update(index, { value: ids.join(",") });
+        return chips(chosen, personName, set, index, (
+          <PersonLookupField
+            key={`pick-${picks}`}
+            workspaceSlug={workspaceSlug}
+            value={null}
+            onChange={(p) => { if (!p) return; onPersonPicked(p); set([...chosen, p.userId]); pickedIn(index); }}
+            excludeIds={chosen}
+            placeholder={t("emailRules.choose")}
+            ariaLabel={valueName(index)}
+            autoFocus={refocusPicker === index}
+          />
+        ));
+      }
+      case "notify": {
+        const chosen = notifyTargets(action.value).map(notifyItem);
+        const set = (ids: string[]) => update(index, { value: ids.join(",") });
+        return chips(chosen, notifyName, set, index, (
+          <NotifyLookupField
+            key={`pick-${picks}`}
+            workspaceSlug={workspaceSlug}
+            departments={options.departments}
+            excludeIds={chosen}
+            onPick={(c) => {
+              if (c.kind === "user") onPersonPicked(c.person);
+              set([...chosen, notifyItem(c.kind === "user" ? { kind: "user", id: c.person.userId } : { kind: "department", id: c.id })]);
+              pickedIn(index);
+            }}
+            placeholder={t("emailRules.choose")}
+            ariaLabel={valueName(index)}
+            autoFocus={refocusPicker === index}
+          />
+        ));
+      }
       case "set-custom-field": {
         const field = options.customFields.find((f) => f.id === action.fieldId);
         return (
@@ -268,6 +361,7 @@ export default function RuleActionsEditor({ actions, onChange, options, rulesAbo
   const hint = (action: RuleAction) => {
     const type = action.type;
     if (type === "notify") return t("emailRules.notifyHint");
+    if (type === "add-comment") return t("emailRules.commentHint");
     if (type === "do-not-email") return t(doNotEmailScope(action) === "sender" ? "emailRules.doNotEmailHint" : "emailRules.doNotEmailTicketHint");
     if (type === "add-participants") return t("emailRules.participantsHint");
     return null;
@@ -295,7 +389,7 @@ export default function RuleActionsEditor({ actions, onChange, options, rulesAbo
                   options={typesFor(index)}
                   label={(type) => typeLabel(type, index)}
                   value={(type) => type === action.type}
-                  onChange={(type) => update(index, { type, value: undefined, fieldId: undefined })}
+                  onChange={(type) => update(index, { type, value: undefined, fieldId: undefined, countInMetrics: undefined, notifyTeam: undefined })}
                   ariaLabel={t("emailRules.actionNumber").replace("{n}", String(index + 1))}
                   searchable={false}
                   size="sm"
@@ -312,6 +406,24 @@ export default function RuleActionsEditor({ actions, onChange, options, rulesAbo
                 <WarningIcon className="w-3.5 h-3.5 mt-px shrink-0" />
                 {warningText(warning)}
               </p>
+            )}
+            {resolvesTicket(action, options.statuses) && (
+              <Checkbox
+                className="mt-1.5 ml-1 mr-10"
+                checked={action.countInMetrics === true}
+                onChange={(checked) => update(index, { countInMetrics: checked || undefined })}
+                label={t("emailRules.countInMetrics")}
+                hint={t("emailRules.countInMetricsHint")}
+              />
+            )}
+            {resolvesTicket(action, options.statuses) && (
+              <Checkbox
+                className="mt-1.5 ml-1 mr-10"
+                checked={action.notifyTeam === true}
+                onChange={(checked) => update(index, { notifyTeam: checked || undefined })}
+                label={t("emailRules.notifyTeamResolved")}
+                hint={t("emailRules.notifyTeamResolvedHint")}
+              />
             )}
             {leavesUnassigned(action, actions, options.statuses) && (
               <p className={AMBER_NOTE}>

@@ -26,6 +26,7 @@ export type NavIconName =
   | "notifications"
   | "deletedWorkspaces"
   | "adminUsers"
+  | "aiUsage"
   | "adminWorkspaces"
   | "adminBranding"
   | "adminAnalytics"
@@ -176,6 +177,13 @@ const PATHS: Record<NavIconName, ReactElement> = {
     <>
       <path d="M3.5 5.5h13M8 5.5V4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M5 5.5l.8 10.6a1.5 1.5 0 0 0 1.5 1.4h5.4a1.5 1.5 0 0 0 1.5-1.4L15 5.5"/>
       <path d="M8.5 9v5M11.5 9v5"/>
+    </>
+  ),
+  aiUsage: (
+    <>
+      <path d="M3 16.5h14"/>
+      <path d="M5.5 13.5v-3M10 13.5v-7M14.5 13.5V9"/>
+      <path d="m14.5 2.5.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5Z"/>
     </>
   ),
   adminUsers: (

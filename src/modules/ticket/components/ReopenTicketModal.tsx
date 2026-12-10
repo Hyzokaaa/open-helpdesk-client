@@ -4,13 +4,13 @@ import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
-import type { WorkspaceMember } from "@modules/workspace/services/workspace.service";
+import type { PersonCard, PersonSummary } from "@modules/shared/domain/person-summary";
+import StaffLookupField, { type StaffChoice } from "@modules/workspace/components/StaffLookupField";
+import { isTeamRole } from "@modules/workspace/domain/team-role";
 import { REOPEN_NOTE_MIN_LENGTH, TEAM_REOPEN_REASONS, type TicketReopenReason } from "../services/ticket.service";
 import { initialReopenStatus, reopenNoteLength, reopenTargetsFor, type ReopenTarget } from "../domain/ticket-reopen";
 import type { TicketStatusDto } from "@modules/ticket-status/services/ticket-status.service";
 import { statusesFor, ticketStatusLabel } from "@modules/ticket-status/domain/ticket-statuses";
-
-const TEAM_ROLES = ["admin", "supervisor", "agent"];
 
 export interface ReopenTicketTarget {
   ticketNumber: string;
@@ -21,12 +21,17 @@ export interface ReopenTicketTarget {
   resolvedAt: string | null;
   /** Whether whoever resolved it left a comment then; unknown when left out. */
   resolvedWithComment?: boolean;
+  /** Its people still in the workspace, with their role: who is still on the team. */
+  people?: Record<string, PersonCard>;
+  /** The names the ticket carries, also of those who left. */
+  assignee?: PersonSummary | null;
+  resolvedBy?: PersonSummary | null;
 }
 
 interface Props {
   ticket: ReopenTicketTarget;
-  /** The workspace's people, to name them and to choose who takes it. */
-  members: WorkspaceMember[];
+  /** To search the team for who takes it. */
+  workspaceSlug: string;
   /** Whether the viewer may choose who takes it (ticket.assign). */
   canChooseAssignee: boolean;
   /** The board column the card was dropped on (a status, or a behaviour): the modal starts there. */
@@ -43,7 +48,7 @@ const SELECT_CLASS = "flex-1 h-8 rounded-md border border-border-input bg-surfac
  * Reopening is deliberate: a reason and an explanation of at least 20 characters, both
  * required, unlike the one-click discard. It says what will happen before it does.
  */
-export default function ReopenTicketModal({ ticket, members, canChooseAssignee, droppedOn, statuses, onConfirm, onCancel }: Props) {
+export default function ReopenTicketModal({ ticket, workspaceSlug, canChooseAssignee, droppedOn, statuses, onConfirm, onCancel }: Props) {
   const { t, tEnum, lang } = useTranslation();
   const formatDate = useFormatDate();
   const id = useId();
@@ -53,13 +58,19 @@ export default function ReopenTicketModal({ ticket, members, canChooseAssignee, 
   const [triedSubmit, setTriedSubmit] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const team = members.filter((m) => TEAM_ROLES.includes(m.role));
+  const people = ticket.people ?? {};
+  const onTeam = (userId: string | null): userId is string => !!userId && !!people[userId] && isTeamRole(people[userId].role);
+  // The ones the picker chose stay known by name too
+  const [picked, setPicked] = useState<StaffChoice | null>(null);
   const nameOf = (userId: string | null) => {
-    const m = userId ? members.find((x) => x.userId === userId) : undefined;
-    return m ? `${m.firstName} ${m.lastName}`.trim() : null;
+    if (!userId) return null;
+    const p = people[userId]
+      ?? (picked?.userId === userId ? picked : undefined)
+      ?? [ticket.assignee, ticket.resolvedBy].find((s) => s?.id === userId);
+    return p ? `${p.firstName} ${p.lastName}`.trim() : null;
   };
   // Whoever had it, or resolved it, if still on the team; otherwise the queue
-  const defaultAssignee = [ticket.assigneeId, ticket.resolvedById].find((u) => u && team.some((m) => m.userId === u)) ?? null;
+  const defaultAssignee = [ticket.assigneeId, ticket.resolvedById].find(onTeam) ?? null;
   // Where it goes follows the column it was dropped on; who takes it, whoever had it
   const options = statusesFor(statuses, reopenTargetsFor(canChooseAssignee));
   const [targetId, setTargetId] = useState<string>(() => initialReopenStatus(options, droppedOn, canChooseAssignee));
@@ -68,6 +79,9 @@ export default function ReopenTicketModal({ ticket, members, canChooseAssignee, 
   const targetStatus = options.find((s) => s.id === targetId);
   const target = (targetStatus?.behaviour ?? "in-progress") as ReopenTarget;
   const [assignee, setAssignee] = useState<string>(defaultAssignee ?? "");
+  const assigneeChoice: StaffChoice | null = !assignee ? null
+    : picked?.userId === assignee ? picked
+    : people[assignee] ? { ...people[assignee], email: people[assignee].email ?? undefined } : null;
 
   useEffect(() => { firstRadio.current?.focus(); }, []);
 
@@ -182,17 +196,20 @@ export default function ReopenTicketModal({ ticket, members, canChooseAssignee, 
           {target === "open" ? (
             <p className="text-xs text-muted">{t("reopen.queueTakesNobody")}</p>
           ) : canChooseAssignee ? (
-            <label className="flex items-center gap-2 text-secondary-text">
-              <span className="w-24 shrink-0">{t("reopen.assignedTo")}</span>
-              <select value={assignee} onChange={(e) => setAssignee(e.target.value)} className={SELECT_CLASS}>
-                {!assignee && <option value="" disabled>{t("reopen.chooseSomeone")}</option>}
-                {team.map((m) => (
-                  <option key={m.userId} value={m.userId}>
-                    {`${m.firstName} ${m.lastName}`.trim()}{m.userId === ticket.resolvedById ? ` (${t("reopen.whoResolved")})` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="flex items-center gap-2 text-secondary-text">
+              <span id={`${id}-assignee`} className="w-24 shrink-0">{t("reopen.assignedTo")}</span>
+              <div className="flex-1 min-w-0">
+                <StaffLookupField
+                  workspaceSlug={workspaceSlug}
+                  value={assigneeChoice}
+                  onChange={(p) => { setPicked(p); setAssignee(p?.userId ?? ""); }}
+                  placeholder={t("reopen.chooseSomeone")}
+                  ariaLabel={t("reopen.assignedTo")}
+                  inline
+                />
+              </div>
+              {assignee && assignee === ticket.resolvedById && <span className="text-xs text-muted shrink-0">({t("reopen.whoResolved")})</span>}
+            </div>
           ) : goesTo ? (
             <p className="text-secondary-text">{t("reopen.assignedTo")} {nameOf(goesTo)}</p>
           ) : null}

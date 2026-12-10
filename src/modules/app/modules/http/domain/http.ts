@@ -11,6 +11,7 @@ import {
 import { clearSession, saveSession, type SessionTokens } from "@modules/app/domain/core/session";
 import { renewalFailure, type SessionRenewal } from "@modules/app/domain/core/session-renewal";
 
+import { isShortWorkspacePath } from "@modules/workspace/domain/workspace-path";
 export interface HttpResponseError {
   message: string;
   status: number;
@@ -75,7 +76,8 @@ function handleExpiredSession(): void {
   clearSession();
 
   const { pathname, search } = window.location;
-  if (!pathname.startsWith("/dashboard")) {
+  // The panel: /dashboard…, and on a workspace's own domain its team pages at the root
+  if (!pathname.startsWith("/dashboard") && !isShortWorkspacePath(pathname)) {
     sessionExpired = false;
     return;
   }

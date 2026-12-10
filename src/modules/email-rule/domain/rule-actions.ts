@@ -11,20 +11,29 @@ export type RuleActionType =
   | "set-custom-field"
   | "notify"
   | "add-participants"
-  | "do-not-email";
+  | "do-not-email"
+  /** An automatic message on the new ticket, with this text (value). */
+  | "add-comment";
 
 export interface RuleAction {
   type: RuleActionType;
   value?: string;
   /** Only for set-custom-field: the field the value goes in. */
   fieldId?: string;
+  /** Only for set-status to a resolved status: the ticket still counts in the reports. */
+  countInMetrics?: boolean;
+  /** Only for set-status to a resolved status: the team is told of the new ticket. */
+  notifyTeam?: boolean;
 }
 
 /** The order the actions are offered in. */
 export const ACTION_TYPES: RuleActionType[] = [
   "set-organization", "set-department", "assign-to", "set-status", "set-project", "set-priority", "set-category",
-  "set-custom-field", "add-tags", "add-participants", "notify", "do-not-email", "reject",
+  "set-custom-field", "add-tags", "add-participants", "notify", "add-comment", "do-not-email", "reject",
 ];
+
+/** The longest text an "add comment" action may carry (the server's limit). */
+export const MAX_COMMENT_TEXT = 5000;
 
 /** Actions that set one field of the ticket: a later one overwrites an earlier one. */
 const SINGLE_VALUE: RuleActionType[] = [
@@ -124,9 +133,15 @@ export interface RuleStatus {
   isActive: boolean;
 }
 
-/** Statuses a rule can put a ticket in: active ones, never a "done" one (nobody did the work). */
+/** Statuses a rule can put a ticket in: the active ones, a resolved one too (see resolvesTicket). */
 export function statusesForRules<T extends RuleStatus>(statuses: T[]): T[] {
-  return statuses.filter((s) => s.isActive && s.behaviour !== "resolved");
+  return statuses.filter((s) => s.isActive);
+}
+
+/** Whether this set-status action resolves the ticket on arrival: it then asks whether it counts in the reports. */
+export function resolvesTicket(action: RuleAction, statuses: RuleStatus[]): boolean {
+  if (action.type !== "set-status" || !action.value) return false;
+  return statuses.find((s) => s.id === action.value)?.behaviour === "resolved";
 }
 
 /** Behaviours that mean someone works on the ticket. */

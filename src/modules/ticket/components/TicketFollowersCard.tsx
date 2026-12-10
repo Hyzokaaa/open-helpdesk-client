@@ -3,10 +3,9 @@ import { toast } from "react-toastify";
 import Card from "@modules/app/modules/ui/components/Card/Card";
 import UserAvatar from "@modules/user/components/UserAvatar";
 import { isTeamRole } from "@modules/workspace/domain/team-role";
-import type { WorkspaceMember } from "@modules/workspace/services/workspace.service";
+import type { CardMember } from "./MemberLink";
 import MemberLink, { MemberCardTrigger } from "./MemberLink";
 import TicketMemberPickerModal from "./TicketMemberPickerModal";
-import NotMemberHint from "@modules/workspace/components/NotMemberHint";
 import { addParticipant, removeParticipant } from "../services/ticket.service";
 import type { TicketParticipant } from "../services/ticket.service";
 import { canRemoveFollower } from "../domain/can-remove-follower";
@@ -24,7 +23,7 @@ interface TicketFollowersCardProps {
   fetchParticipants: () => void;
   t: (key: any) => string;
   /** For the same hover card and stats link as the assignee and the reporter */
-  members?: WorkspaceMember[];
+  members?: readonly CardMember[];
   getPerson?: (id: string) => { avatarUrl?: string | null; role?: string } | undefined;
   navigate?: (path: string) => void;
 }
@@ -46,13 +45,8 @@ export default function TicketFollowersCard({
   const [removing, setRemoving] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
 
-  // Only the team is offered: following lets someone read the ticket
-  const candidates = members.filter((m) =>
-    m.role !== "user"
-    && m.userId !== reporterId
-    && m.userId !== assigneeId
-    && !participants.some((p) => p.userId === m.userId),
-  );
+  // The picker offers only the staff (following lets someone read the ticket), minus who already follows it
+  const excluded = [reporterId, assigneeId, ...participants.map((p) => p.userId)].filter((id): id is string => !!id);
 
   const remove = async (p: TicketParticipant) => {
     if (!workspaceSlug || !ticketId) return;
@@ -70,9 +64,8 @@ export default function TicketFollowersCard({
     }
   };
 
-  const add = async (userId: string | null) => {
+  const add = async (userId: string | null, member?: { firstName: string; lastName: string } | null) => {
     if (!workspaceSlug || !ticketId || !userId) return;
-    const member = members.find((m) => m.userId === userId);
     try {
       await addParticipant(workspaceSlug, ticketId, userId);
       toast.success(t("ticketDetail.followerAdded").replace("{name}", member ? `${member.firstName} ${member.lastName}`.trim() : ""));
@@ -89,7 +82,7 @@ export default function TicketFollowersCard({
         <p className="text-xs text-muted font-body-bold uppercase tracking-wider">
           {t("ticketDetail.followers")} ({participants.length})
         </p>
-        {canManageFollowers && candidates.length > 0 && (
+        {canManageFollowers && (
           <button type="button" onClick={() => setPicking(true)} className="text-exs text-primary hover:underline cursor-pointer">
             + {t("ticketDetail.addFollower")}
           </button>
@@ -131,12 +124,11 @@ export default function TicketFollowersCard({
       ) : (
         <p className="text-exs text-muted">{t("ticketDetail.followerHint")}</p>
       )}
-      {/* With nobody left to add there is no picker to explain it in, so a system admin off the team is told here */}
-      {canManageFollowers && candidates.length === 0 && <NotMemberHint variant="follow" className="mt-2" />}
       {picking && (
         <TicketMemberPickerModal
           mode="follow"
-          assignableMembers={candidates}
+          workspaceSlug={workspaceSlug ?? ""}
+          excludeIds={excluded}
           currentUserId={currentUserId ?? ""}
           onSubmit={add}
           onClose={() => setPicking(false)}

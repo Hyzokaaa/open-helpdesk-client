@@ -2,8 +2,9 @@ import { nameIn } from "@modules/app/i18n/localized-name";
 import NameTranslationsField from "@modules/app/components/NameTranslationsField";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
 import { P } from "@modules/workspace/domain/permissions";
+import clsx from "clsx";
 import { useEffect, useState } from "react";
-import { useParams } from "react-router";
+
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
@@ -21,6 +22,18 @@ import {
   updateCategory,
   deleteCategory,
 } from "../services/project.service";
+
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
+
+/** The colour dot has no header and never moves, so it is not one of these. */
+const COLUMNS: TableColumn[] = [
+  { key: "name", labelKey: "categories.name", hideable: false },
+  { key: "slug", labelKey: "categories.slug", className: "hidden md:table-cell" },
+];
 
 function slugify(name: string): string {
   return name
@@ -57,7 +70,8 @@ const COLOR_MAP: Record<string, string> = {
 
 export default function WorkspaceCategoriesPage() {
   const { t, lang } = useTranslation();
-  const { workspaceSlug } = useParams();
+  const table = useTableLayout("workspace.categories", COLUMNS);
+  const workspaceSlug = useWorkspaceSlug();
   const [categories, setCategories] = useState<TicketCategoryDto[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -162,15 +176,16 @@ export default function WorkspaceCategoriesPage() {
               action={canManage && <Button size="sm" onClick={openCreate}>{t("categories.new")}</Button>}
             />
           ) : (
-          <div className="bg-surface border border-border-card rounded-lg overflow-hidden">
-            <table className="w-full">
+          <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
+            <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full", table.tableClassName)}>
               <thead>
-                <tr className="border-b border-border-card bg-surface-hover">
-                  <th className="px-4 py-2 text-left text-xs font-body-semibold text-subtle uppercase w-10" />
-                  <th className="px-4 py-2 text-left text-xs font-body-semibold text-subtle uppercase">{t("categories.name")}</th>
-                  <th className="px-4 py-2 text-left text-xs font-body-semibold text-subtle uppercase hidden md:table-cell">{t("categories.slug")}</th>
-                  <th className="px-2 py-2 w-10" />
-                </tr>
+                <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)} before={<th className="px-4 py-2 w-10" />}>
+                  {(col) => (
+                    <ColumnHeader key={col.key} layout={table.headerProps(col.key)} className={col.className}>
+                      {t(col.labelKey)}
+                    </ColumnHeader>
+                  )}
+                </LayoutHeaderRow>
               </thead>
               <tbody>
                 {categories.map((cat) => (
@@ -178,12 +193,12 @@ export default function WorkspaceCategoriesPage() {
                     <td className="px-4 py-2.5">
                       <span className="w-3.5 h-3.5 rounded-full inline-block" style={{ backgroundColor: COLOR_MAP[cat.color] || cat.color }} />
                     </td>
-                    <td className="px-4 py-2.5">
-                      <span className="text-sm font-body-medium text-heading">{nameIn(cat, lang)}</span>
-                    </td>
-                    <td className="px-4 py-2.5 hidden md:table-cell">
-                      <span className="text-sm text-muted">{cat.slug}</span>
-                    </td>
+                    {table.columns.map((col) => (
+                      <td key={col.key} className={clsx("px-4 py-2.5", col.className)}>
+                        {col.key === "name" && <span className="text-sm font-body-medium text-heading">{nameIn(cat, lang)}</span>}
+                        {col.key === "slug" && <span className="text-sm text-muted">{cat.slug}</span>}
+                      </td>
+                    ))}
                     <td className="px-2 py-2.5 text-right">
                       {canManage && (
                         <ActionMenu label={t("common.moreActions")} items={[

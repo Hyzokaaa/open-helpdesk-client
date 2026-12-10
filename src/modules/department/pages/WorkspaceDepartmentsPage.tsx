@@ -1,8 +1,9 @@
+import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { useMembershipChanged } from "@modules/workspace/domain/membership-events";
 import useWorkspaceMembership from "@modules/workspace/hooks/useWorkspaceMembership";
 import useUser from "@modules/user/hooks/useUser";
-import { useParams } from "react-router";
+
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
@@ -23,33 +24,42 @@ import {
   deleteDepartment,
   setDepartmentMembers,
 } from "../services/department.service";
-import {
-  listMembers,
-  type WorkspaceMember,
-} from "@modules/workspace/services/workspace.service";
-import AgentMultiSelect, { type AgentMultiSelectHandle } from "../components/AgentMultiSelect";
+import AgentMultiSelect, { type AgentMultiSelectHandle, type DepartmentAgentChoice } from "../components/AgentMultiSelect";
 import { agentsChanged } from "../domain/department-agents";
 import UserAvatar from "@modules/user/components/UserAvatar";
 import { isTeamRole } from "@modules/workspace/domain/team-role";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
 type SheetState = { mode: "create" } | { mode: "edit"; dept: Department };
 
+/** The table's columns; `className` goes on the header and the cells (hidden on small screens…). */
+const COLUMNS: TableColumn[] = [
+  { key: "name", labelKey: "departments.name", hideable: false },
+  { key: "description", labelKey: "departments.description", className: "hidden md:table-cell" },
+  { key: "agents", labelKey: "departments.agents" },
+];
+
 export default function WorkspaceDepartmentsPage() {
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { user } = useUser();
   const { can } = usePermissions(workspaceSlug);
   const { needsJoin, join, joining } = useWorkspaceMembership(workspaceSlug);
   const agentsRef = useRef<AgentMultiSelectHandle>(null);
   const { t } = useTranslation();
+  const table = useTableLayout("workspace.departments", COLUMNS);
 
   const [departments, setDepartments] = useState<Department[]>([]);
-  const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [agentIds, setAgentIds] = useState<string[]>([]);
+  const [agents, setAgents] = useState<DepartmentAgentChoice[]>([]);
+  const agentIds = agents.map((a) => a.userId);
   const [original, setOriginal] = useState({ name: "", description: "", agentIds: [] as string[] });
   const [submitting, setSubmitting] = useState(false);
 
@@ -70,16 +80,17 @@ export default function WorkspaceDepartmentsPage() {
 
   useEffect(() => {
     fetchDepartments();
-    if (workspaceSlug) listMembers(workspaceSlug).then(setMembers);
   }, [workspaceSlug]);
-  useMembershipChanged(workspaceSlug, () => { if (workspaceSlug) listMembers(workspaceSlug).then(setMembers); });
+  // Joining or a role change shows in the agents' roles
+  useMembershipChanged(workspaceSlug, fetchDepartments);
 
   const openSheet = (next: SheetState, focusAgents = false) => {
     const dept = next.mode === "edit" ? next.dept : null;
-    const ids = dept?.members?.map((m) => m.userId) ?? [];
+    const chosen = dept?.members ?? [];
+    const ids = chosen.map((m) => m.userId);
     setName(dept?.name ?? "");
     setDescription(dept?.description ?? "");
-    setAgentIds(ids);
+    setAgents(chosen);
     setOriginal({ name: dept?.name ?? "", description: dept?.description ?? "", agentIds: ids });
     setSheet(next);
     if (focusAgents) requestAnimationFrame(() => agentsRef.current?.focus());
@@ -127,16 +138,15 @@ export default function WorkspaceDepartmentsPage() {
     }
   };
 
-  // Names of chosen agents that may not be among the members (they left the workspace)
-  const knownNames = Object.fromEntries(
-    (sheet?.mode === "edit" ? sheet.dept.members ?? [] : []).map((m) => [m.userId, `${m.firstName} ${m.lastName}`]),
-  );
-  if (user) knownNames[user.id] = `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim() || user.email;
-
   const joinOffer = needsJoin && user ? {
     label: t("departments.notMemberSelf"),
     joining,
-    onJoin: async () => { if (await join()) setAgentIds((ids) => (ids.includes(user.id) ? ids : [...ids, user.id])); },
+    onJoin: async () => {
+      if (await join()) {
+        const me = { userId: user.id, firstName: user.firstName ?? "", lastName: user.lastName ?? "", email: user.email };
+        setAgents((chosen) => (chosen.some((a) => a.userId === user.id) ? chosen : [...chosen, me]));
+      }
+    },
   } : undefined;
 
   return (
@@ -164,41 +174,40 @@ export default function WorkspaceDepartmentsPage() {
             action={canManage && <Button size="sm" onClick={() => openSheet({ mode: "create" })}>{t("departments.new")}</Button>}
           />
         ) : (
-        <div className="bg-surface border border-border-card rounded-lg overflow-hidden">
-          <table className="w-full">
+        <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
+          <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full", table.tableClassName)}>
             <thead>
-              <tr className="border-b border-border-card bg-surface-hover">
-                <th className="px-4 py-2 text-left text-xs font-body-semibold text-subtle uppercase">{t("departments.name")}</th>
-                <th className="px-4 py-2 text-left text-xs font-body-semibold text-subtle uppercase hidden md:table-cell">{t("departments.description")}</th>
-                <th className="px-4 py-2 text-left text-xs font-body-semibold text-subtle uppercase">{t("departments.agents")}</th>
-                {canManage && <th className="px-2 py-2 w-10" />}
-              </tr>
+              <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)}>
+                {(col) => (
+                  <ColumnHeader key={col.key} layout={table.headerProps(col.key)} className={col.className}>
+                    {t(col.labelKey)}
+                  </ColumnHeader>
+                )}
+              </LayoutHeaderRow>
             </thead>
             <tbody>
               {departments.map((dept) => (
                 <tr key={dept.id} className="border-b border-border-row last:border-0 hover:bg-surface-hover transition-colors">
-                  <td className="px-4 py-2.5">
-                    <span className="text-sm font-body-medium text-heading">{dept.name}</span>
-                  </td>
-                  <td className="px-4 py-2.5 hidden md:table-cell">
-                    {dept.description ? (
-                      <span className="text-sm text-muted truncate block max-w-xs">{dept.description}</span>
-                    ) : (
-                      <span className="text-xs text-muted">—</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <AgentsCell dept={dept} members={members} canManage={canManage} onManage={() => openSheet({ mode: "edit", dept }, true)} />
-                  </td>
-                  {canManage && (
-                    <td className="px-2 py-2.5 text-right">
+                  {table.columns.map((col) => (
+                    <td key={col.key} className={clsx("px-4 py-2.5", col.className)}>
+                      {col.key === "name" && <span className="text-sm font-body-medium text-heading">{dept.name}</span>}
+                      {col.key === "description" && (dept.description ? (
+                        <span className={clsx("text-sm text-muted truncate block", !table.tableStyle && "max-w-xs")}>{dept.description}</span>
+                      ) : (
+                        <span className="text-xs text-muted">—</span>
+                      ))}
+                      {col.key === "agents" && <AgentsCell dept={dept} canManage={canManage} onManage={() => openSheet({ mode: "edit", dept }, true)} />}
+                    </td>
+                  ))}
+                  <td className="px-2 py-2.5 text-right">
+                    {canManage && (
                       <ActionMenu label={t("common.moreActions")} items={[
                         { label: t("common.edit"), onClick: () => openSheet({ mode: "edit", dept }) },
                         { label: t("departments.manageAgents"), onClick: () => openSheet({ mode: "edit", dept }, true) },
                         { label: t("common.delete"), onClick: () => setDeleteId(dept.id), danger: true },
                       ]} />
-                    </td>
-                  )}
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -226,15 +235,13 @@ export default function WorkspaceDepartmentsPage() {
                 <AgentMultiSelect
                   ref={agentsRef}
                   workspaceSlug={workspaceSlug}
-                  members={members}
-                  value={agentIds}
-                  onChange={setAgentIds}
-                  knownNames={knownNames}
+                  value={agents}
+                  onChange={setAgents}
                   join={joinOffer}
                   canInvite={can(P.WORKSPACE_INVITATIONS_MANAGE)}
                 />
               ) : (
-                <p className="text-sm text-muted">{agentIds.map((id) => knownNames[id]).filter(Boolean).join(", ") || t("departments.noAgentsChip")}</p>
+                <p className="text-sm text-muted">{agents.map((a) => `${a.firstName} ${a.lastName}`.trim()).filter(Boolean).join(", ") || t("departments.noAgentsChip")}</p>
               )}
               <p className="text-xs text-muted mt-1.5">{t("departments.agentsHelp")}</p>
             </FormInput>
@@ -276,7 +283,7 @@ export default function WorkspaceDepartmentsPage() {
 }
 
 /** The agents of a row: "No agents" with a way to add them, or their avatars and how many they are. */
-function AgentsCell({ dept, members, canManage, onManage }: { dept: Department; members: WorkspaceMember[]; canManage: boolean; onManage: () => void }) {
+function AgentsCell({ dept, canManage, onManage }: { dept: Department; canManage: boolean; onManage: () => void }) {
   const { t } = useTranslation();
   const count = dept.memberCount ?? 0;
   if (count === 0) {
@@ -301,11 +308,9 @@ function AgentsCell({ dept, members, canManage, onManage }: { dept: Department; 
     <>
       <span className="flex -space-x-1.5" aria-hidden="true">
         {shown.map((m) => {
-          // The department only lists names: the photo and the role come from the workspace members
-          const member = members.find((w) => w.userId === m.userId);
           return (
             <span key={m.userId} title={`${m.firstName} ${m.lastName}`} className="rounded-full ring-2 ring-surface">
-              <UserAvatar avatarUrl={member?.avatarUrl} userId={m.userId} firstName={m.firstName} lastName={m.lastName} team={isTeamRole(member?.role)} size="sm" />
+              <UserAvatar avatarUrl={m.avatarUrl} userId={m.userId} firstName={m.firstName} lastName={m.lastName} team={isTeamRole(m.role)} size="sm" />
             </span>
           );
         })}

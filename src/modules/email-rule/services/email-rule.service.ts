@@ -1,4 +1,5 @@
 import { http } from "@modules/app/modules/http/domain/http";
+import type { StaffLookupItem } from "@modules/workspace/services/workspace.service";
 import type { RuleConditionSet } from "../domain/rule-conditions";
 import type { RuleAction } from "../domain/rule-actions";
 
@@ -20,8 +21,14 @@ export interface EmailRule {
 
 type RuleInput = Pick<EmailRule, "name" | "conditions" | "actions"> & Partial<Pick<EmailRule, "mailboxIds" | "stopProcessing">>;
 
-export async function listEmailRules(workspaceSlug: string): Promise<EmailRule[]> {
-  const res = await http.get<EmailRule[]>(`/workspaces/${workspaceSlug}/email-rules`);
+export interface EmailRuleList {
+  rules: EmailRule[];
+  /** The people the actions point at, by id; who left the workspace is not here. */
+  people: Record<string, StaffLookupItem>;
+}
+
+export async function listEmailRules(workspaceSlug: string): Promise<EmailRuleList> {
+  const res = await http.get<EmailRuleList>(`/workspaces/${workspaceSlug}/email-rules`);
   return res.data;
 }
 

@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { useParams } from "react-router";
+
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { LocalStorage } from "@modules/app/domain/core/local-storage";
 import useWorkspaceMembership from "../hooks/useWorkspaceMembership";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 const hiddenKey = (slug: string) => `not_member_bar_hidden:${slug}`;
 
 function readHidden(slug: string): boolean {
@@ -14,7 +15,7 @@ function readHidden(slug: string): boolean {
 
 /** A slim bar on every page of a workspace the system admin is not on the team of. Hidden per workspace. */
 export default function NotMemberBar() {
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { t } = useTranslation();
   const { needsJoin, isUserRole, joining, failed, join } = useWorkspaceMembership(workspaceSlug);
   const [hiddenFor, setHiddenFor] = useState<Record<string, boolean>>({});

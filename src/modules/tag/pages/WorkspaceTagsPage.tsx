@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router";
+
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import Input from "@modules/app/modules/ui/components/Input/Input";
@@ -14,8 +14,9 @@ import { P } from "@modules/workspace/domain/permissions";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 export default function WorkspaceTagsPage() {
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { can } = usePermissions(workspaceSlug);
   const { t } = useTranslation();
   const [tags, setTags] = useState<Tag[]>([]);

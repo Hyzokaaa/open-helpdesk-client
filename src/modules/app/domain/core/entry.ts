@@ -76,18 +76,19 @@ export function signInEntry(state: SessionState & { search: URLSearchParams; clo
 
 // ── The root of the app ──────────────────────────────────────────────────────────────────────
 
-export type RootEntry = { kind: "navigate"; to: string } | { kind: "portal-selector" };
+export type RootEntry = { kind: "navigate"; to: string } | { kind: "portal" };
 
 /**
- * "/": on a custom domain, its portal while open (the selector, with several). With every portal
- * closed, and elsewhere, the root is the panel's: the panel with a session, else a plain sign-in
- * page, which on a custom domain first looks for the installation's session. Only /portal speaks
- * of the closed portal.
+ * "/": on a custom domain (one domain, one workspace), its portal while open, shown right there;
+ * closed, its tickets with a session, else a plain sign-in page, which on a custom
+ * domain first looks for the installation's session. Elsewhere the panel with a session, else sign-in.
  */
 export function rootEntry(domainWorkspaces: DomainWorkspaceAccess[] | null, hasSession: boolean): RootEntry {
-  const open = domainWorkspaces?.filter((w) => portalAccessOf(w).portalEnabled) ?? [];
-  if (domainWorkspaces?.length === 1 && open.length === 1) return { kind: "navigate", to: "/portal" };
-  if (open.length > 0) return { kind: "portal-selector" };
+  const workspace = domainWorkspaces?.[0];
+  if (workspace) {
+    if (portalAccessOf(workspace).portalEnabled) return { kind: "portal" };
+    return { kind: "navigate", to: hasSession ? "/tickets" : "/login" };
+  }
   // A session that turns out to be expired is sent back to sign in by the panel itself
   return { kind: "navigate", to: hasSession ? "/dashboard" : "/login" };
 }
@@ -120,6 +121,6 @@ export function portalEntry(state: {
 
   const isKb = pathname === `${basePath}/kb` || pathname.startsWith(`${basePath}/kb/`);
   if (isKb ? access.publicKbEnabled : access.portalEnabled) return { kind: "enter" };
-  if (isKb && access.portalEnabled) return { kind: "navigate", to: basePath };
+  if (isKb && access.portalEnabled) return { kind: "navigate", to: basePath || "/" };
   return { kind: "navigate", to: portalSignInPath({ workspaceSlug: slug }) };
 }

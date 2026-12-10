@@ -18,7 +18,7 @@ describe("system settings sections", () => {
     expect(found("smtp", "en")[0]).toBe("email-sending");
     expect(found("matrix", "en")[0]).toBe("matrix");
     expect(found("idioma", "es")[0]).toBe("language");
-    expect(found("token", "es")).toEqual(["Token de acceso"]);
+    expect(found("token", "es")).toEqual(["Token de acceso", "Precio por millón de tokens (USD)"]);
     expect(found("contraseña", "es")).toEqual(["Contraseña SMTP"]);
     expect(found("password", "en")).toEqual(["SMTP password"]);
   });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useNavigate } from "react-router";
 import useUser from "@modules/user/hooks/useUser";
 import UserAvatar from "@modules/user/components/UserAvatar";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
@@ -10,6 +10,7 @@ import { useLeaveGuard } from "@modules/app/hooks/useUnsavedChanges";
 import { ACCOUNT_PAGES } from "@modules/user/domain/account-pages";
 import NavIcon from "./nav-icons";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 interface Props {
   onMenuToggle?: () => void;
   /** Whether the phone menu is open, for screen readers. */
@@ -21,7 +22,7 @@ export default function Navbar({ onMenuToggle, drawerOpen = false }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   // Inside a workspace your avatar is the one its people see: with the headset if you are on the team
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { role } = usePermissions(workspaceSlug);
   const confirmLeave = useLeaveGuard();
   const [menuOpen, setMenuOpen] = useState(false);

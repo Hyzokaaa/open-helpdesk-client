@@ -1,3 +1,5 @@
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
+
 /** What each notification type is called in the bell, as a translation key */
 const LABEL_KEYS: Record<string, string> = {
   "ticket-created": "notifications.ticketCreated",
@@ -25,10 +27,10 @@ export function notificationLabel(
 
 /** Where opening a notification takes you: its ticket, or the page that deals with it */
 export function notificationTarget(n: { type: string; ticketId: string | null; workspaceSlug: string | null; link?: string | null }): string | null {
-  if (n.ticketId) return `/dashboard/workspaces/${n.workspaceSlug}/tickets?open=${n.ticketId}`;
+  if (n.ticketId) return workspacePath(n.workspaceSlug, `tickets?open=${n.ticketId}`);
   // A notice that is not about a ticket says where it goes
   if (n.link) return n.link;
-  if (n.type === "invitation-expired" && n.workspaceSlug) return `/dashboard/workspaces/${n.workspaceSlug}/invitations`;
+  if (n.type === "invitation-expired" && n.workspaceSlug) return workspacePath(n.workspaceSlug, `invitations`);
   if (n.type === "upgrade-available") return "/dashboard/admin/updates";
   return null;
 }
@@ -38,7 +40,8 @@ const BADGE_MAX = 99;
 
 /** What the bell's badge says: nothing when all is read, the count up to 99, then "99+" */
 export function unreadBadge(count: number): string | null {
-  if (count <= 0) return null;
+  // Only a real count shows: an answer without one (undefined, NaN) leaves the bell bare
+  if (!(count > 0)) return null;
   return count > BADGE_MAX ? `${BADGE_MAX}+` : String(count);
 }
 

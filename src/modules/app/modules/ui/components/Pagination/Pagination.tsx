@@ -1,7 +1,7 @@
-import { ReactNode } from "react";
+import { ReactNode, useId, useState } from "react";
 import clsx from "clsx";
 import useTranslation from "@modules/app/i18n/useTranslation";
-import { PAGE_SIZES, getPageRange, pageItemRange, totalPages } from "@modules/app/domain/core/pagination";
+import { PAGE_SIZES, getPageRange, pageItemRange, parseGoToPage, totalPages } from "@modules/app/domain/core/pagination";
 
 interface Props {
   page: number;
@@ -41,6 +41,8 @@ const Chevron = ({ d }: { d: string }) => (
  */
 export default function Pagination({ page, total, limit, onPageChange, onLimitChange, noun, size = "md", className }: Props) {
   const { t } = useTranslation();
+  const goToId = useId();
+  const [goTo, setGoTo] = useState("");
   const pages = totalPages(total, limit);
   if (total === 0 || (pages <= 1 && (!onLimitChange || total <= PAGE_SIZES[0]))) return null;
 
@@ -112,6 +114,37 @@ export default function Pagination({ page, total, limit, onPageChange, onLimitCh
         </div>
         {arrow(page + 1, t("pagination.next"), "m8 5 5 5-5 5")}
       </div>
+
+      {/* Once the page numbers no longer all fit, any page can be typed: page 50 of 100 is one step away */}
+      {!sm && pages > 7 && (
+        <form
+          className="flex items-center gap-1.5 text-xs text-muted"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const target = parseGoToPage(goTo, pages);
+            if (target !== null) go(target);
+            setGoTo("");
+          }}
+        >
+          <label htmlFor={goToId} className="hidden md:inline">{t("pagination.goTo")}</label>
+          <input
+            id={goToId}
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            value={goTo}
+            onChange={(e) => setGoTo(e.target.value.replace(/[^0-9]/g, ""))}
+            placeholder={String(page)}
+            aria-label={fillText(t("pagination.goTo"), {})}
+            aria-describedby={`${goToId}-of`}
+            className="h-8 w-14 rounded-md border border-border-input bg-surface text-sm text-body text-center tabular-nums focus:placeholder:text-transparent"
+          />
+          <span id={`${goToId}-of`} className="sr-only">{pageOf}</span>
+          <button type="submit" className="h-8 px-2 rounded-md text-sm text-body hover:bg-surface-hover hover:text-heading cursor-pointer focus-visible:outline-2 focus-visible:outline-primary-600">
+            {t("pagination.go")}
+          </button>
+        </form>
+      )}
 
       {onLimitChange && !sm && (
         <label className="hidden sm:flex items-center gap-2 text-xs text-muted">

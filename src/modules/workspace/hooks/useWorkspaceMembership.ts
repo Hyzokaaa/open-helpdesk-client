@@ -3,8 +3,7 @@ import useUser from "@modules/user/hooks/useUser";
 import usePermissions from "./usePermissions";
 import { addMember, changeMemberRole } from "../services/workspace.service";
 import { notifyMembershipChanged } from "../domain/membership-events";
-
-const TEAM_ROLES = ["admin", "agent"];
+import { isTeamRole } from "../domain/team-role";
 
 /**
  * A system admin can see any workspace without being on its team, but then cannot be
@@ -17,7 +16,7 @@ export default function useWorkspaceMembership(workspaceSlug: string | undefined
   const [joining, setJoining] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  const needsJoin = !!user?.isSystemAdmin && !!workspaceSlug && !loading && !TEAM_ROLES.includes(role ?? "");
+  const needsJoin = !!user?.isSystemAdmin && !!workspaceSlug && !loading && !isTeamRole(role);
   // Already in the workspace as a customer: the role is changed instead of adding them again
   const isUserRole = role === "user";
 

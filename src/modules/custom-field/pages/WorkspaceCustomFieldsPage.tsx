@@ -1,5 +1,6 @@
+import clsx from "clsx";
 import { useEffect, useState } from "react";
-import { useParams } from "react-router";
+
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import Input from "@modules/app/modules/ui/components/Input/Input";
@@ -24,6 +25,19 @@ import {
 import Checkbox from "@modules/app/modules/ui/components/Checkbox/Checkbox";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
+
+const COLUMNS: TableColumn[] = [
+  { key: "name", labelKey: "customFields.nameLabel", hideable: false },
+  { key: "type", labelKey: "customFields.typeLabel" },
+  { key: "options", labelKey: "customFields.optionsLabel" },
+  { key: "required", labelKey: "customFields.required" },
+];
+
 const FIELD_TYPES = ["text", "number", "select", "multi-select", "date", "checkbox"] as const;
 
 const TYPE_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -45,9 +59,10 @@ const TYPE_COLORS: Record<string, "blue" | "green" | "yellow" | "red" | "gray" |
 };
 
 export default function WorkspaceCustomFieldsPage() {
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { can } = usePermissions(workspaceSlug);
   const { t } = useTranslation();
+  const table = useTableLayout("workspace.custom-fields", COLUMNS);
   const [fields, setFields] = useState<CustomFieldDefinition[]>([]);
   const [loading, setLoading] = useState(true);
   const [showSheet, setShowSheet] = useState(false);
@@ -170,47 +185,41 @@ export default function WorkspaceCustomFieldsPage() {
         <EmptyState bordered icon="customFields" title={t("emptyState.customFields.title")} description={t("emptyState.customFields.description")} />
       ) : (
         <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
-          <table className="w-full">
+          <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full", table.tableClassName)}>
             <thead>
-              <tr className="border-b border-border-card bg-surface-hover">
-                <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">
-                  {t("customFields.nameLabel")}
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">
-                  {t("customFields.typeLabel")}
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">
-                  {t("customFields.optionsLabel")}
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">
-                  {t("customFields.required")}
-                </th>
-                <th className="px-2 py-3 w-10" />
-              </tr>
+              <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)}>
+                {(col) => (
+                  <ColumnHeader key={col.key} layout={table.headerProps(col.key)} className={col.className}>
+                    {t(col.labelKey)}
+                  </ColumnHeader>
+                )}
+              </LayoutHeaderRow>
             </thead>
             <tbody>
               {fields.map((f) => (
                 <tr key={f.id} className="border-b border-border-row">
-                  <td className="px-4 py-3">
-                    <span className="text-sm font-body-semibold text-heading">{f.name}</span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge
-                      label={TYPE_LABEL_KEYS[f.type] ? t(TYPE_LABEL_KEYS[f.type]) : f.type}
-                      color={TYPE_COLORS[f.type] ?? "gray"}
-                      size="xs"
-                    />
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="text-sm text-subtle">
-                      {f.options?.join(", ") ?? "—"}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="text-sm text-subtle">
-                      {f.required ? t("common.yes") : t("common.no")}
-                    </span>
-                  </td>
+                  {table.columns.map((col) => (
+                    <td key={col.key} className={clsx("px-4 py-3", col.className)}>
+                      {col.key === "name" && <span className="text-sm font-body-semibold text-heading">{f.name}</span>}
+                      {col.key === "type" && (
+                        <StatusBadge
+                          label={TYPE_LABEL_KEYS[f.type] ? t(TYPE_LABEL_KEYS[f.type]) : f.type}
+                          color={TYPE_COLORS[f.type] ?? "gray"}
+                          size="xs"
+                        />
+                      )}
+                      {col.key === "options" && (
+                        <span className="text-sm text-subtle">
+                          {f.options?.join(", ") ?? "—"}
+                        </span>
+                      )}
+                      {col.key === "required" && (
+                        <span className="text-sm text-subtle">
+                          {f.required ? t("common.yes") : t("common.no")}
+                        </span>
+                      )}
+                    </td>
+                  ))}
                   <td className="px-2 py-3">
                     {can(P.CUSTOM_FIELD_MANAGE) && (
                       <ActionMenu label={t("common.moreActions")}

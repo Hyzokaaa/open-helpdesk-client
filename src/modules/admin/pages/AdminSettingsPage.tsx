@@ -11,6 +11,7 @@ import SystemBrandingSettings from "../components/SystemBrandingSettings";
 import SystemTicketSettings from "../components/SystemTicketSettings";
 import SystemMatrixSettings from "../components/SystemMatrixSettings";
 import SystemSafetySettings from "../components/SystemSafetySettings";
+import SystemAiSettings from "../components/SystemAiSettings";
 import AuditRetentionSettings from "@modules/audit-log/components/AuditRetentionSettings";
 import DeletedItemsRetention from "../components/DeletedItemsRetention";
 import { SYSTEM_SETTINGS_GROUPS, SYSTEM_SETTINGS_SECTIONS, SystemSettingsSectionId } from "../domain/system-settings-sections";
@@ -40,6 +41,8 @@ export default function AdminSettingsPage() {
         return <SystemEmailPage embedded />;
       case "matrix":
         return <SystemMatrixSettings />;
+      case "ai":
+        return <SystemAiSettings />;
       case "audit-retention":
         return <AuditRetentionSettings />;
       case "deleted-items":

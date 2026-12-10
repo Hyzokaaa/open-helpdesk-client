@@ -227,14 +227,14 @@ export default function CustomDomainSettings({ slug, currentDomain, verified, ve
                 </span>
               </div>
               <div className="flex items-center gap-2 text-xs">
-                <code className="text-exs text-primary bg-primary/5 px-1.5 py-0.5 rounded font-body-medium">{currentDomain}/portal/kb</code>
+                <code className="text-exs text-primary bg-primary/5 px-1.5 py-0.5 rounded font-body-medium">{currentDomain}/kb</code>
                 <span className="text-muted">→</span>
                 <span className="text-body">
                   {portalAccess.publicKbEnabled ? t("routing.publicKb") : portalAccess.portalEnabled ? t("routing.portalKbPrivate") : t("routing.signIn")}
                 </span>
               </div>
               <div className="flex items-center gap-2 text-xs">
-                <code className="text-exs text-primary bg-primary/5 px-1.5 py-0.5 rounded font-body-medium">{currentDomain}/dashboard</code>
+                <code className="text-exs text-primary bg-primary/5 px-1.5 py-0.5 rounded font-body-medium">{currentDomain}/tickets</code>
                 <span className="text-muted">→</span>
                 <span className="text-body">{t("routing.agentDashboard")}</span>
               </div>

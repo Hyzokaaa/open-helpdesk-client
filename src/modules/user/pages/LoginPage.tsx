@@ -129,16 +129,19 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-dvh flex flex-col bg-page">
-      <div className="flex-1 flex items-center justify-center">
-        <div className="w-full max-w-sm">
+      <div className="flex-1 flex items-center justify-center py-14">
+        <div className="relative w-full max-w-sm">
+          {/* The language above the card, as on the portal, without moving it: the card stays centred
+              and a wide logo keeps its whole width */}
+          <div className="absolute bottom-full right-0 mb-3">
+            <LanguageToggle />
+          </div>
           <div className="bg-surface rounded-card border-card p-8">
-            <div className="flex justify-between items-start mb-4">
-              <div className="flex-1" />
-              {brandLogo ? <BrandLogo src={brandLogo} size="xl" /> : <div />}
-              <div className="flex-1 flex justify-end">
-                <LanguageToggle />
+            {brandLogo && (
+              <div className="flex justify-center mb-4">
+                <BrandLogo src={brandLogo} size="xl" />
               </div>
-            </div>
+            )}
             <h1 className="text-xl font-body-bold text-heading text-center">
               {brandSubtitle ? `${brandName} ${brandSubtitle}` : brandName}
             </h1>

@@ -15,6 +15,8 @@ const EVENT_KEYS = [
   // For the team: a mention arrives instead of the comment, on each channel turned on here
   { key: "Mentioned", labelKey: "notifications.mentioned" },
   { key: "TransferRequest", labelKey: "notifications.transferRequest" },
+  // Not an event: whether the rows above also reach the person for what they did themselves
+  { key: "OwnActions", labelKey: "notifications.ownActions" },
   // In-app only: tells whoever invited someone that the link stopped working
   { key: "InvitationExpired", labelKey: "notifications.invitationExpired", inAppOnly: true, noMatrix: true },
 ] as const;
@@ -23,6 +25,7 @@ const OTHER_KEYS = new Set([
   "notifications.ticketAssigned", "notifications.mentioned",
   "notifications.ticketCreatedDesc", "notifications.ticketAssignedDesc", "notifications.statusChangedDesc",
   "notifications.commentCreatedDesc", "notifications.mentionedDesc", "notifications.transferRequestDesc", "notifications.invitationExpiredDesc",
+  "notifications.ownActions", "notifications.ownActionsDesc",
 ]);
 
 const EMAIL_ONLY_KEYS = [

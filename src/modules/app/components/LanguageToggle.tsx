@@ -52,9 +52,20 @@ export default function LanguageToggle({ buttonClassName, menuPlacement = "below
         aria-expanded={open}
         aria-label={current.label}
         title={current.label}
-        className={buttonClassName ?? "h-8 px-2 flex items-center justify-center rounded-button border border-border-input bg-surface hover:bg-surface-hover transition-all duration-300 cursor-pointer text-xs font-body-bold text-muted hover:text-body"}
+        className={buttonClassName ?? "h-8 px-2.5 flex items-center justify-center gap-1.5 whitespace-nowrap rounded-button border border-border-input bg-surface hover:bg-surface-hover transition-all duration-300 cursor-pointer text-xs font-body-bold text-muted hover:text-body"}
       >
+        {/* The default look carries a globe and a caret; a page with its own look keeps just the code */}
+        {!buttonClassName && (
+          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+          </svg>
+        )}
         {current.short}
+        {!buttonClassName && (
+          <svg className={clsx("w-3 h-3 transition-transform", open && "rotate-180")} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m6 8 4 4 4-4" />
+          </svg>
+        )}
       </button>
       {open && (
         <div

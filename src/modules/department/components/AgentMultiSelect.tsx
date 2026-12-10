@@ -1,20 +1,25 @@
-import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import clsx from "clsx";
 import useTranslation from "@modules/app/i18n/useTranslation";
-import type { WorkspaceMember } from "@modules/workspace/services/workspace.service";
-import { canBeDepartmentAgent, matchesPerson } from "../domain/department-agents";
+import useDebouncedValue from "@modules/app/hooks/useDebouncedValue";
+import { STAFF_LOOKUP_LIMIT, lookupStaff, type StaffLookupItem } from "@modules/workspace/services/workspace.service";
+import { canBeDepartmentAgent } from "../domain/department-agents";
+
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
+/**
+ * An agent as the chips show it: from the department (with their role now, null if they left the
+ * workspace) or from the search.
+ */
+export type DepartmentAgentChoice = Pick<StaffLookupItem, "userId" | "firstName" | "lastName">
+  & { email?: string; role?: string | null; avatarUrl?: string | null };
 
 interface Props {
   workspaceSlug: string;
-  /** Everyone in the workspace; only the team can be picked. */
-  members: WorkspaceMember[];
   /** The agents chosen, in the order they were added. */
-  value: string[];
-  onChange: (userIds: string[]) => void;
-  /** Names of chosen agents that are not in `members` any more (left the workspace). */
-  knownNames?: Record<string, string>;
+  value: DepartmentAgentChoice[];
+  onChange: (agents: DepartmentAgentChoice[]) => void;
   /** A system admin off the team: offered to join from the list, and then added. */
   join?: { label: string; onJoin: () => void; joining?: boolean };
   canInvite?: boolean;
@@ -27,12 +32,12 @@ export interface AgentMultiSelectHandle {
 const fullName = (m: { firstName: string; lastName: string }) => `${m.firstName} ${m.lastName}`.trim();
 
 /**
- * Picks several agents with a search, as chips. The list stays open while choosing; Enter ticks
- * or unticks, Backspace in the empty search takes out the last chip, Esc closes. People who can
- * not be agents only show when the search finds them, with the reason.
+ * Picks several agents with a search, as chips. Opening it lists the first of the team by name and
+ * typing narrows it on the server, so a team of any size works the same. The list stays open while
+ * choosing; Enter ticks or unticks, Backspace in the empty search takes out the last chip, Esc closes.
  */
 const AgentMultiSelect = forwardRef<AgentMultiSelectHandle, Props>(function AgentMultiSelect(
-  { workspaceSlug, members, value, onChange, knownNames = {}, join, canInvite },
+  { workspaceSlug, value, onChange, join, canInvite },
   ref,
 ) {
   const { t, tEnum } = useTranslation();
@@ -81,20 +86,30 @@ const AgentMultiSelect = forwardRef<AgentMultiSelectHandle, Props>(function Agen
     return () => { window.removeEventListener("scroll", onScroll, true); window.removeEventListener("resize", place); };
   }, [open, place]);
 
-  const byId = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members]);
-  const eligible = members.filter((m) => canBeDepartmentAgent(m.role) && matchesPerson(m, query));
-  const ineligible = query.trim() ? members.filter((m) => !canBeDepartmentAgent(m.role) && matchesPerson(m, query)) : [];
-  const hiddenUsers = members.filter((m) => !canBeDepartmentAgent(m.role)).length;
+  // The team as the server finds it, asked when typing pauses; a late answer to an older search is dropped
+  const search = useDebouncedValue(query.trim(), 250);
+  const [found, setFound] = useState<{ search: string; people: StaffLookupItem[] } | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    lookupStaff(workspaceSlug, search)
+      .then((people) => { if (current) setFound({ search, people }); })
+      .catch(() => { if (current) setFound({ search, people: [] }); });
+    return () => { current = false; };
+  }, [open, search, workspaceSlug]);
+  const loading = !found || found.search !== query.trim();
+  const eligible = found?.people ?? [];
   const activeIndex = Math.min(active, Math.max(0, eligible.length - 1));
   const optionId = (i: number) => `${id}-opt-${i}`;
+  const isChosen = (userId: string) => value.some((v) => v.userId === userId);
 
-  const toggle = (userId: string) => {
-    const name = byId.get(userId) ? fullName(byId.get(userId)!) : knownNames[userId] ?? "";
-    if (value.includes(userId)) {
-      onChange(value.filter((v) => v !== userId));
+  const toggle = (person: DepartmentAgentChoice) => {
+    const name = fullName(person);
+    if (isChosen(person.userId)) {
+      onChange(value.filter((v) => v.userId !== person.userId));
       setAnnounce(t("departments.agentRemovedNamed").replace("{name}", name));
     } else {
-      onChange([...value, userId]);
+      onChange([...value, person]);
       setAnnounce(t("departments.agentAddedNamed").replace("{name}", name));
     }
   };
@@ -105,7 +120,7 @@ const AgentMultiSelect = forwardRef<AgentMultiSelectHandle, Props>(function Agen
       setOpen(true);
       if (eligible.length) setActive((i) => (Math.min(i, eligible.length - 1) + (e.key === "ArrowDown" ? 1 : eligible.length - 1)) % eligible.length);
     } else if (e.key === "Enter") {
-      if (open && eligible[activeIndex]) { e.preventDefault(); toggle(eligible[activeIndex].userId); }
+      if (open && eligible[activeIndex]) { e.preventDefault(); toggle(eligible[activeIndex]); }
     } else if (e.key === "Backspace" && !query && value.length) {
       toggle(value[value.length - 1]);
     } else if (e.key === "Escape" && open) {
@@ -129,19 +144,19 @@ const AgentMultiSelect = forwardRef<AgentMultiSelectHandle, Props>(function Agen
       >
         {value.length > 0 && (
           <ul aria-label={t("departments.selectedAgents")} className="contents">
-            {value.map((userId) => {
-              const m = byId.get(userId);
-              const name = m ? fullName(m) : knownNames[userId] ?? userId;
-              const notTeam = m && !canBeDepartmentAgent(m.role);
+            {value.map((agent) => {
+              const name = fullName(agent) || agent.email || agent.userId;
+              // Still in the workspace but with the User role now (someone who left keeps a plain chip)
+              const notTeam = typeof agent.role === "string" && !canBeDepartmentAgent(agent.role);
               return (
-                <li key={userId} className={clsx(
+                <li key={agent.userId} className={clsx(
                   "inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-xs border",
                   notTeam ? "bg-amber-50 text-amber-800 border-amber-200" : "bg-surface-active text-primary border-primary/20",
                 )}>
                   <span title={notTeam ? t("departments.notTeamAnymore") : undefined}>{name}</span>
                   <button
                     type="button"
-                    onClick={(e) => { e.stopPropagation(); toggle(userId); }}
+                    onClick={(e) => { e.stopPropagation(); toggle(agent); }}
                     aria-label={t("departments.removeAgentNamed").replace("{name}", name)}
                     className="w-6 h-6 -my-1 flex items-center justify-center rounded-full hover:text-red-500 cursor-pointer"
                   >
@@ -179,10 +194,10 @@ const AgentMultiSelect = forwardRef<AgentMultiSelectHandle, Props>(function Agen
         >
           <ul id={`${id}-listbox`} role="listbox" aria-multiselectable="true" aria-label={t("departments.agents")} className="flex-1 min-h-0 overflow-y-auto py-1">
             {eligible.length === 0 && (
-              <li className="px-3 py-2 text-xs text-muted">{t("departments.noMatch")}</li>
+              <li className="px-3 py-2 text-xs text-muted">{t(loading ? "userLookup.searching" : "departments.noMatch")}</li>
             )}
             {eligible.map((m, i) => {
-              const selected = value.includes(m.userId);
+              const selected = isChosen(m.userId);
               return (
                 <li
                   key={m.userId}
@@ -190,7 +205,7 @@ const AgentMultiSelect = forwardRef<AgentMultiSelectHandle, Props>(function Agen
                   role="option"
                   aria-selected={selected}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => toggle(m.userId)}
+                  onClick={() => toggle(m)}
                   onMouseEnter={() => setActive(i)}
                   className={clsx("flex items-center gap-2 px-3 py-1.5 cursor-pointer", i === activeIndex && "bg-surface-hover")}
                 >
@@ -205,19 +220,6 @@ const AgentMultiSelect = forwardRef<AgentMultiSelectHandle, Props>(function Agen
                 </li>
               );
             })}
-            {ineligible.length > 0 && (
-              <li role="group" aria-labelledby={`${id}-cant`}>
-                <p id={`${id}-cant`} className="px-3 pt-2 pb-1 text-exs uppercase text-subtle font-body-medium">{t("departments.cantBeAdded")}</p>
-                <ul>
-                  {ineligible.map((m) => (
-                    <li key={m.userId} role="option" aria-selected={false} aria-disabled="true" className="px-3 py-1.5 opacity-70 cursor-default">
-                      <span className="block text-sm text-heading truncate">{fullName(m)}</span>
-                      <span className="block text-xs text-muted">{t("departments.userRoleReason")}</span>
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            )}
           </ul>
           <div className="shrink-0 border-t border-border-card px-3 py-2 space-y-1.5 text-xs">
             {join && (
@@ -228,18 +230,19 @@ const AgentMultiSelect = forwardRef<AgentMultiSelectHandle, Props>(function Agen
                 </button>
               </p>
             )}
-            {ineligible.length > 0 && (
-              <p className="text-muted">
-                <Link to={`/dashboard/workspaces/${workspaceSlug}/members`} className="text-primary hover:underline">{t("departments.changeRoleInMembers")}</Link>
-              </p>
+            {!loading && !query.trim() && eligible.length >= STAFF_LOOKUP_LIMIT && (
+              <p className="text-muted">{t("departments.typeForMore")}</p>
             )}
-            {!query.trim() && hiddenUsers > 0 && (
-              <p className="text-muted">{t("departments.usersHidden").replace("{count}", String(hiddenUsers))}</p>
+            {!loading && !!query.trim() && eligible.length === 0 && (
+              <p className="text-muted">
+                {t("departments.onlyTeam")}{" "}
+                <Link to={workspacePath(workspaceSlug, `members`)} className="text-primary hover:underline">{t("departments.changeRoleInMembers")}</Link>
+              </p>
             )}
             {canInvite && (
               <p className="text-muted">
                 {t("departments.someoneMissing")}{" "}
-                <Link to={`/dashboard/workspaces/${workspaceSlug}/invitations`} className="text-primary hover:underline">{t("departments.inviteMember")}</Link>
+                <Link to={workspacePath(workspaceSlug, `invitations`)} className="text-primary hover:underline">{t("departments.inviteMember")}</Link>
               </p>
             )}
           </div>

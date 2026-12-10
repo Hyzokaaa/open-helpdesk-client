@@ -1,44 +1,37 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import Select from "@modules/app/modules/ui/components/Select/Select";
 import FormInput from "@modules/app/modules/ui/components/FormInput/FormInput";
 import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
-import { UserListItem, listUsers, addMember } from "../services/workspace.service";
+import { addMember, lookupMemberCandidates } from "../services/workspace.service";
+import UserLookupField from "@modules/user/components/UserLookupField";
+import type { UserLookupItem } from "@modules/user/services/user-lookup.service";
 import useTranslation from "@modules/app/i18n/useTranslation";
 
 const ROLES = ["admin", "supervisor", "agent"] as const;
 
 interface Row {
-  userId: string | null;
+  user: UserLookupItem | null;
   role: string;
 }
 
 interface Props {
   workspaceSlug: string;
-  existingMemberIds: string[];
   onClose: () => void;
   onAdded?: () => void;
 }
 
-export default function AddMemberSheet({ workspaceSlug, existingMemberIds, onClose, onAdded }: Props) {
+export default function AddMemberSheet({ workspaceSlug, onClose, onAdded }: Props) {
   const { t } = useTranslation();
-  const [users, setUsers] = useState<UserListItem[]>([]);
-  const [rows, setRows] = useState<Row[]>([{ userId: null, role: "agent" }]);
+  const [rows, setRows] = useState<Row[]>([{ user: null, role: "agent" }]);
   const [adding, setAdding] = useState(false);
 
-  useEffect(() => {
-    listUsers().then(setUsers);
-  }, []);
+  // The server leaves out who is in the workspace already; people chosen in the other rows are left out here
+  const excludedFor = (rowIndex: number) => rows.filter((r, i) => i !== rowIndex && r.user).map((r) => r.user!.id);
+  const searchCandidates = (q: string) => lookupMemberCandidates(workspaceSlug, q, 10);
 
-  const selectedUserIds = rows.map((r) => r.userId).filter(Boolean) as string[];
-  const availableUsers = (rowIndex: number) =>
-    users.filter((u) =>
-      !existingMemberIds.includes(u.id) &&
-      (!selectedUserIds.includes(u.id) || rows[rowIndex].userId === u.id),
-    );
-
-  const updateRow = (index: number, field: keyof Row, value: string | null) => {
+  const updateRow = <K extends keyof Row>(index: number, field: K, value: Row[K]) => {
     setRows((prev) => prev.map((r, i) => (i === index ? { ...r, [field]: value } : r)));
   };
 
@@ -47,10 +40,10 @@ export default function AddMemberSheet({ workspaceSlug, existingMemberIds, onClo
   };
 
   const addRow = () => {
-    setRows((prev) => [...prev, { userId: null, role: "agent" }]);
+    setRows((prev) => [...prev, { user: null, role: "agent" }]);
   };
 
-  const validRows = rows.filter((r) => r.userId);
+  const validRows = rows.filter((r) => r.user);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,12 +52,11 @@ export default function AddMemberSheet({ workspaceSlug, existingMemberIds, onClo
     let added = 0;
     for (const row of validRows) {
       try {
-        await addMember(workspaceSlug, { userId: row.userId!, role: row.role });
+        await addMember(workspaceSlug, { userId: row.user!.id, role: row.role });
         added++;
       } catch (err: any) {
         if (!err?.handled) {
-          const user = users.find((u) => u.id === row.userId);
-          toast.error(`${t("members.addError")}: ${user?.email ?? row.userId}`);
+          toast.error(`${t("members.addError")}: ${row.user!.email}`);
         }
       }
     }
@@ -84,14 +76,15 @@ export default function AddMemberSheet({ workspaceSlug, existingMemberIds, onClo
         <form onSubmit={handleSubmit}>
           <div className="space-y-3">
             {rows.map((row, i) => (
-              <div key={i} className="flex gap-3 items-end">
+              <div key={i} className="flex gap-3 items-start">
                 <FormInput label={i === 0 ? t("members.user") : undefined} required className="flex-[3] !mb-0">
-                  <Select
-                    options={availableUsers(i)}
-                    label={(u) => `${u.firstName} ${u.lastName} (${u.email})`}
-                    value={(u) => u.id === row.userId}
-                    onChange={(u) => updateRow(i, "userId", u.id)}
+                  <UserLookupField
+                    value={row.user}
+                    onChange={(u) => updateRow(i, "user", u)}
+                    excludeIds={excludedFor(i)}
+                    search={searchCandidates}
                     placeholder={t("members.selectUser")}
+                    inline
                   />
                 </FormInput>
                 <FormInput label={i === 0 ? t("members.role") : undefined} required className="flex-1 !mb-0">

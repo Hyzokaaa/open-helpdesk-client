@@ -7,6 +7,7 @@ import useTranslation from "@modules/app/i18n/useTranslation";
 import { MatrixSetupDto } from "@modules/notification/services/matrix-account.service";
 import { MATRIX_SETUP_FROM_ACCOUNT } from "@modules/workspace/domain/matrix-setup-return";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
 interface Props {
   setup: MatrixSetupDto;
 }
@@ -14,7 +15,7 @@ interface Props {
 /** Beyond this many workspaces, the picker gets a search box. */
 const SEARCH_FROM = 6;
 
-const workspaceMatrixPath = (slug: string) => `/dashboard/workspaces/${slug}/settings/matrix?${MATRIX_SETUP_FROM_ACCOUNT}`;
+const workspaceMatrixPath = (slug: string) => workspacePath(slug, `settings/matrix?${MATRIX_SETUP_FROM_ACCOUNT}`);
 
 /**
  * Shown to the team when no bot can write to them yet: personal notices on Matrix exist, and this is

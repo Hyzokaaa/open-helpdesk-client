@@ -1,8 +1,9 @@
-import { useParams } from "react-router";
+
 import { toast } from "react-toastify";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useWorkspaceMembership from "../hooks/useWorkspaceMembership";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 interface Props {
   /** Referenced by the picker's aria-describedby, so screen readers read it with the list */
   id?: string;
@@ -15,7 +16,7 @@ interface Props {
 
 /** One quiet line where a system admin who is not on the team would expect to see themselves. */
 export default function NotMemberHint({ id, variant = "list", onJoined, className = "" }: Props) {
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { t } = useTranslation();
   const { needsJoin, isUserRole, joining, failed, join } = useWorkspaceMembership(workspaceSlug);
 

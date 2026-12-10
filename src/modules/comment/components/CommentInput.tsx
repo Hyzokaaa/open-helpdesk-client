@@ -8,7 +8,9 @@ import Mention from "@tiptap/extension-mention";
 import { SuggestionProps, SuggestionKeyDownProps } from "@tiptap/suggestion";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import Button from "@modules/app/modules/ui/components/Button/Button";
-import { WorkspaceMember } from "@modules/workspace/services/workspace.service";
+import { lookupStaff } from "@modules/workspace/services/workspace.service";
+import useWorkspaceMembership from "@modules/workspace/hooks/useWorkspaceMembership";
+import useDebouncedValue from "@modules/app/hooks/useDebouncedValue";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { CannedResponse } from "@modules/canned-response/services/canned-response.service";
 import DropZone from "@modules/app/modules/ui/components/DropZone/DropZone";
@@ -18,7 +20,7 @@ import { htmlToText } from "@modules/shared/domain/rich-text";
 import useUser from "@modules/user/hooks/useUser";
 import UserAvatar from "@modules/user/components/UserAvatar";
 import NotMemberHint from "@modules/workspace/components/NotMemberHint";
-import { mentionCandidates } from "../domain/mention-candidates";
+import { mentionCandidates, type MentionCandidate } from "../domain/mention-candidates";
 import type { TicketStatusDto } from "@modules/ticket-status/services/ticket-status.service";
 import { statusColorHex, ticketStatusLabel } from "@modules/ticket-status/domain/ticket-statuses";
 
@@ -31,8 +33,20 @@ type SubmitCommentAs = (content: string, uploadTokens: string[], statusId: strin
 
 const noStaging: StageFile = () => Promise.reject(new Error("Attachments are not enabled"));
 
+/** Someone the "@" popup can offer; a contact shows their organization beside the name, never an email. */
+type MentionPerson = MentionCandidate & { organizationName?: string | null };
+/** How long after the last key the team is searched, and how many it brings. */
+const MENTION_SEARCH_DELAY = 200;
+const MENTION_SEARCH_LIMIT = 10;
+const NO_PEOPLE: readonly MentionPerson[] = [];
+/** What goes beside a name in the popup: a contact's organization; the team, nothing. */
+const orgOf = (m: MentionPerson) => (m.role === "user" ? m.organizationName ?? null : null);
+
 interface Props {
-  members: WorkspaceMember[];
+  /** To search the team for "@" while typing. */
+  workspaceSlug?: string;
+  /** The people the ticket page already knows, with their workspace role: its own and those its comments name. */
+  ticketPeople?: readonly MentionPerson[];
   loading: boolean;
   onSubmit: SubmitComment;
   /** With sendAsStatuses, the caret beside Send offers sending it as one of them. */
@@ -44,8 +58,10 @@ interface Props {
   cannedResponses?: CannedResponse[];
   /** Off for members who cannot list the workspace members: "@" is then plain text, no popup. */
   allowMentions?: boolean;
-  /** The ticket's people, most involved first: the "@" popup offers them first, and customers only from here. */
+  /** The ticket's people, most involved first: the "@" popup offers them first. */
   ticketUserIds?: string[];
+  /** The ticket's organization: its contacts come after the ticket's people. */
+  organizationId?: string | null;
   /** Kept at the bottom of the screen as a thin bar that opens on click, with a full-screen mode for long replies. */
   docked?: boolean;
   /** A short warning shown over the editor, such as a contact who gets no emails. */
@@ -56,7 +72,7 @@ interface Props {
 
 // ── Component ─────────────────────────────────────────────────
 
-export default function CommentInput({ members, loading, onSubmit, onSubmitAs, onStageFile, sendAsStatuses = [], cannedResponses = [], allowMentions = true, ticketUserIds = [], docked = false, notice = null, noticeDetail = null }: Props) {
+export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, loading, onSubmit, onSubmitAs, onStageFile, sendAsStatuses = [], cannedResponses = [], allowMentions = true, ticketUserIds = [], organizationId = null, docked = false, notice = null, noticeDetail = null }: Props) {
   const { t, lang } = useTranslation();
   const staged = useStagedUploads(onStageFile ?? noStaging);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -79,12 +95,36 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAs, o
 
   // You never mention yourself, so a system admin off the team only misses themselves when typing their own name
   const { user } = useUser();
-  const filteredMembers = useMemo(
-    () => (mentionQuery !== null ? mentionCandidates(members.filter((m) => m.userId !== user?.id), ticketUserIds, mentionQuery) : []),
-    [members, ticketUserIds, mentionQuery, user?.id],
-  );
-  const typingOwnName = mentionQuery !== null && mentionQuery.length >= 2 && !!user
-    && !members.some((m) => m.userId === user.id)
+  const { needsJoin } = useWorkspaceMembership(workspaceSlug);
+
+  // The team matching what follows "@", asked of the server a moment after typing stops; with nothing
+  // typed only when the ticket has nobody else to offer. A slower, older answer never replaces a newer one.
+  const searchFor = useDebouncedValue(mentionQuery, MENTION_SEARCH_DELAY);
+  const [found, setFound] = useState<{ q: string; staff: MentionPerson[] }>({ q: "", staff: [] });
+  useEffect(() => {
+    if (!allowMentions || !workspaceSlug || searchFor === null) return;
+    const q = searchFor.trim();
+    // With nothing typed the team is not needed while the ticket has people, but its organization's contacts are
+    if (!q && ticketUserIds.length > 0 && !organizationId) return;
+    let current = true;
+    lookupStaff(workspaceSlug, q, MENTION_SEARCH_LIMIT, organizationId)
+      .then((staff) => { if (current) setFound({ q, staff }); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [allowMentions, workspaceSlug, searchFor, ticketUserIds.length, organizationId]);
+
+  const filteredMembers = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.trim();
+    // While the answer for what is typed now is on its way, the previous one is narrowed by name
+    const staff = found.q === q ? found.staff
+      : found.staff.filter((m) => `${m.firstName} ${m.lastName}`.toLowerCase().includes(q.toLowerCase()));
+    const notSelf = (m: MentionPerson) => m.userId !== user?.id;
+    return mentionCandidates(ticketPeople.filter(notSelf), staff.filter(notSelf), ticketUserIds, mentionQuery);
+  }, [ticketPeople, found, ticketUserIds, mentionQuery, user?.id]);
+  // Answers arriving while choosing can shorten the list under the highlighted row
+  const activeIndex = Math.max(0, Math.min(mentionIndex, filteredMembers.length - 1));
+  const typingOwnName = mentionQuery !== null && mentionQuery.length >= 2 && !!user && needsJoin
     && `${user.firstName} ${user.lastName}`.toLowerCase().includes(mentionQuery.toLowerCase());
 
   const filteredCanned = useMemo(
@@ -95,8 +135,8 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAs, o
   // ── Refs for mention suggestion (stale closure fix) ──────
 
   const mentionIndexRef = useRef(0);
-  const filteredMembersRef = useRef<WorkspaceMember[]>([]);
-  mentionIndexRef.current = mentionIndex;
+  const filteredMembersRef = useRef<MentionPerson[]>([]);
+  mentionIndexRef.current = activeIndex;
   filteredMembersRef.current = filteredMembers;
 
   // ── Tiptap Mention Extension ──────────────────────────────
@@ -111,14 +151,8 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAs, o
           return `@${node.attrs.label}`;
         },
         suggestion: {
-          items: ({ query }: { query: string }) => {
-            return members
-              .filter((m) => {
-                const name = `${m.firstName} ${m.lastName}`.toLowerCase();
-                return name.includes(query.toLowerCase());
-              })
-              .slice(0, 8);
-          },
+          // The popup below lists the people itself (filteredMembers), so the extension needs none
+          items: () => [],
           render: () => {
             return {
               onStart: (props: SuggestionProps) => {
@@ -150,7 +184,7 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAs, o
                   return true;
                 }
                 if (props.event.key === "ArrowUp") {
-                  setMentionIndex((i) => Math.max(i - 1, 0));
+                  setMentionIndex((i) => Math.max(Math.min(i, filteredMembersRef.current.length - 1) - 1, 0));
                   return true;
                 }
                 if (props.event.key === "Enter" || props.event.key === "Tab") {
@@ -170,7 +204,7 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAs, o
           },
         },
       }),
-    [members],
+    [],
   );
 
   // ── Refs for editor keydown handler (always current values) ──
@@ -581,26 +615,29 @@ export default function CommentInput({ members, loading, onSubmit, onSubmitAs, o
       <div className={clsx("relative border border-border-input rounded-lg bg-surface", docked && !expanded && "shadow-md")} ref={editorContainerRef}>
         {mentionQuery !== null && (filteredMembers.length > 0 || typingOwnName) && mentionPos && (
           <div
-            className="absolute bg-surface border border-border-input rounded-lg shadow-lg w-64 max-h-40 overflow-auto z-50"
-            style={{ top: mentionPos.top + 4, left: mentionPos.left }}
+            className="absolute bg-surface border border-border-input rounded-lg shadow-lg w-80 max-w-full max-h-48 overflow-y-auto overflow-x-hidden z-50"
+            style={{ top: mentionPos.top + 4, left: Math.max(0, Math.min(mentionPos.left, (editorContainerRef.current?.clientWidth ?? Infinity) - 320)) }}
           >
             {filteredMembers.map((m, i) => (
               <button
                 key={m.userId}
                 type="button"
+                // One person per line; a contact with their organization beside, so namesakes tell apart
+                // without sharing addresses; whole on hover
+                title={orgOf(m) ? `${m.firstName} ${m.lastName} · ${orgOf(m)}` : `${m.firstName} ${m.lastName}`}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   mentionCommandRef.current?.({ id: m.userId, label: `${m.firstName} ${m.lastName}` });
                 }}
                 className={clsx(
-                  "w-full text-left px-3 py-2 text-sm cursor-pointer",
-                  i === mentionIndex
+                  "flex w-full items-baseline gap-2 text-left px-3 py-1.5 text-sm cursor-pointer",
+                  i === activeIndex
                     ? "bg-surface-active text-primary"
                     : "text-body hover:bg-surface-hover",
                 )}
               >
-                <span className="font-body-semibold">{m.firstName} {m.lastName}</span>
-                <span className="text-xs text-subtle ml-2">{m.email}</span>
+                <span className="truncate max-w-[65%] shrink-0">{m.firstName} {m.lastName}</span>
+                {orgOf(m) && <span className="truncate min-w-0 text-xs text-subtle">{orgOf(m)}</span>}
               </button>
             ))}
             {typingOwnName && (

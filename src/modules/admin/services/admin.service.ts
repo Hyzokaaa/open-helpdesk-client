@@ -1,6 +1,7 @@
 import type { SignupMethod, SignupSourceInfo } from "../domain/signup-origin";
 import type { PreferenceValues } from "@modules/user/domain/preference-options";
 import { http } from "@modules/app/modules/http/domain/http";
+import type { Workspace } from "@modules/workspace/services/workspace.service";
 
 export interface UserItem {
   id: string;
@@ -21,11 +22,57 @@ export interface UserItem {
   planId?: string;
 }
 
-export async function listAllUsers(sort?: {
-  sortBy?: string;
-  sortOrder?: "ASC" | "DESC";
-}): Promise<UserItem[]> {
-  const res = await http.get<UserItem[]>("/users", { params: sort });
+/** Who the directory shows. */
+export type UserDirectoryStatus = "all" | "active" | "inactive" | "admins";
+
+export interface UserDirectoryParams {
+  q?: string;
+  status?: UserDirectoryStatus;
+  sort?: string;
+  order?: "asc" | "desc";
+  page: number;
+  limit: number;
+}
+
+/** A page of the installation's people, with how many active administrators there are in all. */
+export interface UserDirectoryPage<T extends UserItem = UserItem> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+  /** The last one cannot lose the role nor be deactivated. */
+  activeAdmins: number;
+}
+
+export async function listUsersPage<T extends UserItem = UserItem>(params: UserDirectoryParams): Promise<UserDirectoryPage<T>> {
+  const res = await http.get<UserDirectoryPage<T>>("/users", { params: { ...params, status: params.status === "all" ? undefined : params.status } });
+  return res.data;
+}
+
+/** Which workspaces the directory shows; deleted ones are in Deleted items. */
+export type WorkspaceDirectoryStatus = "all" | "active" | "suspended";
+
+export interface WorkspaceDirectoryParams {
+  q?: string;
+  /** Only the workspaces the admin asking is not a member of */
+  membership?: "others";
+  status?: WorkspaceDirectoryStatus;
+  sort?: string;
+  order?: "asc" | "desc";
+  page: number;
+  limit: number;
+}
+
+export interface WorkspaceDirectoryPage {
+  items: Workspace[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+/** Every workspace of the installation, searched and paged (system administrators). */
+export async function listWorkspaceDirectory(params: WorkspaceDirectoryParams): Promise<WorkspaceDirectoryPage> {
+  const res = await http.get<WorkspaceDirectoryPage>("/admin/workspaces", { params: { ...params, status: params.status === "all" ? undefined : params.status } });
   return res.data;
 }
 

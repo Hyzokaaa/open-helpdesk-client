@@ -132,23 +132,17 @@ describe("the root of the app", () => {
     expect(rootEntry(null, false)).toEqual({ kind: "navigate", to: "/login" });
   });
 
-  it("on a custom domain of one workspace: its portal while open, else the panel or a plain sign-in page", () => {
-    expect(rootEntry([open], false)).toEqual({ kind: "navigate", to: "/portal" });
-    expect(rootEntry([open], true)).toEqual({ kind: "navigate", to: "/portal" });
-    // Closed: the root says nothing of the portal; only /portal does
+  it("on a custom domain: its portal right there while open, else the team's pages or a plain sign-in page", () => {
+    expect(rootEntry([open], false)).toEqual({ kind: "portal" });
+    expect(rootEntry([open], true)).toEqual({ kind: "portal" });
+    // Closed: the root says nothing of the portal; only its own pages do
     expect(rootEntry([closed], false)).toEqual({ kind: "navigate", to: "/login" });
-    expect(rootEntry([closed], true)).toEqual({ kind: "navigate", to: "/dashboard" });
+    expect(rootEntry([closed], true)).toEqual({ kind: "navigate", to: "/tickets" });
     expect(rootEntry([closedKbPublic], false)).toEqual({ kind: "navigate", to: "/login" });
   });
 
-  it("on a custom domain of several: the selector while any portal is open, else the panel or a plain sign-in page", () => {
-    expect(rootEntry([open, { ...closed, slug: "beta" }], false)).toEqual({ kind: "portal-selector" });
-    expect(rootEntry([closed, { ...closed, slug: "beta" }], false)).toEqual({ kind: "navigate", to: "/login" });
-    expect(rootEntry([closed, { ...closed, slug: "beta" }], true)).toEqual({ kind: "navigate", to: "/dashboard" });
-  });
-
   it("treats workspaces from older servers, which do not say, as open", () => {
-    expect(rootEntry([{ slug: "acme" }], false)).toEqual({ kind: "navigate", to: "/portal" });
+    expect(rootEntry([{ slug: "acme" }], false)).toEqual({ kind: "portal" });
   });
 });
 

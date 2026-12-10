@@ -11,13 +11,24 @@ import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
 import { createInvitationBatch, InvitationItem, listInvitations } from "../services/invitation.service";
 import { resendInvitationAndNotify } from "./resend-invitation";
 import { getEmailSender } from "../services/email-sender.service";
-import { listMembers, WorkspaceMember } from "../services/workspace.service";
+import { getWorkspace } from "../services/workspace.service";
+import usePermissions from "../hooks/usePermissions";
 import useExtensions from "@modules/app/extensions/useExtensions";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useConfig from "@modules/app/hooks/useConfig";
 import useUser from "@modules/user/hooks/useUser";
 import { invitableRoles } from "../domain/invitable-roles";
 import { isValidEmail } from "@modules/shared/domain/is-valid-email";
+
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
+interface InviteRow {
+  email: string;
+  role: string;
+  /** Why the server refused it on sending: already-member, already-invited. */
+  code?: string;
+  /** The server's own words, for a refusal without a code. */
+  error?: string;
+}
 
 interface Props {
   workspaceSlug: string;
@@ -33,9 +44,10 @@ export default function InviteSheet({ workspaceSlug, onClose, onSent, fixedRole 
   const { getAgentLimit } = useExtensions();
   const { user } = useUser();
   const defaultRole = fixedRole ?? "agent";
-  const [rows, setRows] = useState([{ email: "", role: defaultRole }]);
+  // `code`: why the server refused the row when it was sent, until its email is changed
+  const [rows, setRows] = useState<InviteRow[]>([{ email: "", role: defaultRole }]);
   const [sending, setSending] = useState(false);
-  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const { role: myRole } = usePermissions(workspaceSlug);
   const [pendingInvitations, setPendingInvitations] = useState<InvitationItem[]>([]);
   const [agentSlots, setAgentSlots] = useState<number | null>(null);
   const [hasWorkspaceSender, setHasWorkspaceSender] = useState(false);
@@ -47,12 +59,11 @@ export default function InviteSheet({ workspaceSlug, onClose, onSent, fixedRole 
     const isAgent = (role: string) => role === "admin" || role === "agent";
 
     const load = async () => {
-      const [m, inv] = await Promise.all([
-        listMembers(workspaceSlug),
+      const [workspace, inv] = await Promise.all([
+        getWorkspace(workspaceSlug),
         listInvitations(workspaceSlug),
         getEmailSender(workspaceSlug).then((s) => setHasWorkspaceSender(!!s)).catch(() => {}).finally(() => setCheckingEmail(false)),
       ]);
-      setMembers(m);
       // An expired invitation no longer holds the email: inviting it again replaces it
       const now = Date.now();
       setPendingInvitations(inv.filter((i) => new Date(i.expiresAt).getTime() > now));
@@ -60,7 +71,8 @@ export default function InviteSheet({ workspaceSlug, onClose, onSent, fixedRole 
       try {
         const limit = await getAgentLimit();
         if (limit !== null) {
-          const agentMembers = m.filter((member) => isAgent(member.role)).length;
+          const counts = workspace.memberCounts;
+          const agentMembers = counts ? counts.admin + counts.agent : 0;
           const pendingAgents = inv.filter((i) => isAgent(i.role) && new Date(i.expiresAt).getTime() > Date.now()).length;
           setAgentSlots(limit - agentMembers - pendingAgents);
         }
@@ -70,13 +82,7 @@ export default function InviteSheet({ workspaceSlug, onClose, onSent, fixedRole 
     load();
   }, [workspaceSlug]);
 
-  const myRole = members.find((m) => m.userId === user?.id)?.role;
-  const roleOptions = invitableRoles(myRole, !!user?.isSystemAdmin);
-
-  const memberEmails = useMemo(
-    () => new Set(members.map((m) => m.email.toLowerCase())),
-    [members],
-  );
+  const roleOptions = invitableRoles(myRole ?? undefined, !!user?.isSystemAdmin);
 
   const pendingEmails = useMemo(
     () => new Set(pendingInvitations.map((i) => i.email.toLowerCase())),
@@ -84,7 +90,8 @@ export default function InviteSheet({ workspaceSlug, onClose, onSent, fixedRole 
   );
 
   const updateRow = (index: number, field: "email" | "role", value: string) => {
-    setRows((prev) => prev.map((r, i) => (i === index ? { ...r, [field]: value } : r)));
+    // A new email is a new question for the server
+    setRows((prev) => prev.map((r, i) => (i === index ? { ...r, [field]: value, ...(field === "email" && { code: undefined, error: undefined }) } : r)));
   };
 
   const removeRow = (index: number) => {
@@ -123,8 +130,11 @@ export default function InviteSheet({ workspaceSlug, onClose, onSent, fixedRole 
     const normalized = email.trim().toLowerCase();
     if (!normalized) return null;
     if (!isValidEmail(normalized)) return t("invitations.invalidEmail");
-    if (memberEmails.has(normalized)) return t("invitations.alreadyMember");
-    if (pendingEmails.has(normalized)) return t("invitations.alreadyInvited");
+    // Whether they are already in the workspace only the server knows: it says so on sending
+    const refused = rows[index];
+    if (refused?.code === "already-member") return t("invitations.alreadyMember");
+    if (pendingEmails.has(normalized) || refused?.code === "already-invited") return t("invitations.alreadyInvited");
+    if (refused?.error) return refused.error;
     const seen = validRows.slice(0, index).map((r) => r.email.trim().toLowerCase());
     if (seen.includes(normalized)) return t("invitations.duplicateEmail");
     return null;
@@ -156,12 +166,18 @@ export default function InviteSheet({ workspaceSlug, onClose, onSent, fixedRole 
       for (const message of describeEmailFailures(failures, t)) showEmailFailure(message, t);
       const unexplained = notEmailed.filter((r) => !r.emailFailure).map((r) => r.email);
       if (unexplained.length > 0) toast.success(t("invitations.createdNotSent"));
-      for (const err of errors) {
-        toast.error(`${err.email}: ${err.error}`);
-      }
-      if (created.length > 0) {
-        onSent?.();
-        onClose();
+      if (created.length > 0) onSent?.();
+      if (errors.length === 0) {
+        if (created.length > 0) onClose();
+      } else {
+        // Only the refused rows stay, each with why; those sent are done
+        setRows(validRows.flatMap((row, i) => {
+          const result = results[i];
+          return result?.status === "error" ? [{ ...row, code: result.code, error: result.code ? undefined : result.error }] : [];
+        }));
+        if (errors.some((r) => r.code === "already-invited")) {
+          listInvitations(workspaceSlug).then((inv) => setPendingInvitations(inv.filter((i) => new Date(i.expiresAt).getTime() > Date.now()))).catch(() => {});
+        }
       }
     } catch (err: any) {
       if (!err?.handled) toast.error(t("invitations.sendError"));
@@ -182,7 +198,7 @@ export default function InviteSheet({ workspaceSlug, onClose, onSent, fixedRole 
               <button
                 type="button"
                 className="underline font-body-semibold hover:opacity-80 cursor-pointer"
-                onClick={() => { onClose(); navigate(`/dashboard/workspaces/${workspaceSlug}/settings/email?sheet=default-sender`); }}
+                onClick={() => { onClose(); navigate(workspacePath(workspaceSlug, `settings/email?sheet=default-sender`)); }}
               >{t("invitations.configureEmail")}</button>
             </p>
           </div>

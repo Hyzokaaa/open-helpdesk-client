@@ -5,8 +5,8 @@ export interface Department {
   name: string;
   description: string;
   memberCount?: number;
-  /** Its agents by name (from the list of departments). */
-  members?: { userId: string; firstName: string; lastName: string }[];
+  /** Its agents with their photo and their role now (null when they left the workspace), from the list of departments. */
+  members?: { userId: string; firstName: string; lastName: string; avatarUrl: string | null; role: string | null }[];
   /** Whether the viewer is one of its agents. */
   isMember?: boolean;
 }

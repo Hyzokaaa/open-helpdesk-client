@@ -1,3 +1,6 @@
+/** The project's own site, which "Powered by Open Helpdesk" links to: the same for every installation. */
+export const PROJECT_URL = "https://openhelpdesk.dev";
+
 export const API_URL = import.meta.env.VITE_API_URL as string || "http://localhost:3000";
 
 export const APP_FULL_NAME = import.meta.env.VITE_APP_NAME as string || "Open Helpdesk";

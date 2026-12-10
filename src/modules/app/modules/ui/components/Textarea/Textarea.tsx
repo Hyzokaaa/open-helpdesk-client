@@ -9,6 +9,9 @@ interface Props {
   size?: Size;
   height?: number;
   disabled?: boolean;
+  /** Its name for assistive technology when no visible label points at it. */
+  ariaLabel?: string;
+  maxLength?: number;
 }
 
 export default function Textarea({
@@ -18,6 +21,8 @@ export default function Textarea({
   onChange,
   height = 90,
   disabled = false,
+  ariaLabel,
+  maxLength,
 }: Props) {
   const formId = useFormInputId();
   return (
@@ -39,6 +44,8 @@ export default function Textarea({
         },
       )}
       value={value ?? ""}
+      aria-label={ariaLabel}
+      maxLength={maxLength}
       spellCheck={false}
       style={{ height: `${height}px` }}
       onChange={(e) => onChange?.(e.target.value)}

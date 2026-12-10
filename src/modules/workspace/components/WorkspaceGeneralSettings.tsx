@@ -1,4 +1,5 @@
-import { ReactNode, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { toast } from "react-toastify";
 import Input from "@modules/app/modules/ui/components/Input/Input";
 import Textarea from "@modules/app/modules/ui/components/Textarea/Textarea";
@@ -6,12 +7,16 @@ import Button from "@modules/app/modules/ui/components/Button/Button";
 import FormInput from "@modules/app/modules/ui/components/FormInput/FormInput";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useUnsavedChanges from "@modules/app/hooks/useUnsavedChanges";
-import { WorkspaceDetail, WorkspaceMember, getWorkspace, updateWorkspace } from "../services/workspace.service";
+import useConfig from "@modules/app/hooks/useConfig";
+import useUser from "@modules/user/hooks/useUser";
+import { WorkspaceDetail, getWorkspace, updateWorkspace } from "../services/workspace.service";
+import { slugProblem, slugSaveErrorKey } from "../domain/workspace-slug";
+import { rememberWorkspaceSlug } from "../domain/workspace-slug-cache";
+import { domainWorkspaceSlug, workspacePath } from "../domain/workspace-path";
 
 interface Props {
   workspace: WorkspaceDetail;
-  members: WorkspaceMember[];
-  /** Only a system admin renames the workspace; everyone else who opens settings reads it. */
+  /** Its admins and the system administrators rename it and change its address; everyone else reads them. */
   canEdit: boolean;
   onUpdated: (workspace: WorkspaceDetail) => void;
   /** Where to manage who is in it; absent for whoever may not see the members. */
@@ -19,38 +24,72 @@ interface Props {
 }
 
 /** The workspace's name and description, its address and who is in it. */
-export default function WorkspaceGeneralSettings({ workspace, members, canEdit, onUpdated, membersLink }: Props) {
-  const { t } = useTranslation();
+export default function WorkspaceGeneralSettings({ workspace, canEdit, onUpdated, membersLink }: Props) {
+  const { t, lang } = useTranslation();
   const [name, setName] = useState(workspace.name);
   const [description, setDescription] = useState(workspace.description);
+  const [slug, setSlug] = useState(workspace.slug);
   const [saving, setSaving] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { appUrl } = useConfig();
+  const { user } = useUser();
 
-  const hasChanges = name !== workspace.name || description !== workspace.description;
+  const typedSlug = slug.trim().toLowerCase();
+  const slugChanged = typedSlug !== workspace.slug;
+  const hasChanges = name !== workspace.name || description !== workspace.description || slugChanged;
   const nameValid = name.trim().length > 0;
+  const slugError = slugChanged ? slugProblem(typedSlug) : null;
   useUnsavedChanges(canEdit && hasChanges);
+  // Renamed on its own domain: the page reloads to read the domain again, once the form is clean,
+  // so leaving does not ask about changes that were saved
+  const [reloadWhenClean, setReloadWhenClean] = useState(false);
+  useEffect(() => {
+    if (reloadWhenClean && !hasChanges) window.location.reload();
+  }, [reloadWhenClean, hasChanges]);
 
   const handleSave = async () => {
-    if (!nameValid) return;
+    if (!nameValid || slugError) return;
     setSaving(true);
     try {
-      await updateWorkspace(workspace.slug, { name: name.trim(), description: description.trim() });
+      await updateWorkspace(workspace.slug, { name: name.trim(), description: description.trim(), ...(slugChanged && { slug: typedSlug }) });
       toast.success(t("workspaceSettings.updated"));
-      const updated = await getWorkspace(workspace.slug);
+      const updated = await getWorkspace(slugChanged ? typedSlug : workspace.slug);
       setName(updated.name);
       setDescription(updated.description);
+      setSlug(updated.slug);
       onUpdated(updated);
-    } catch {
-      toast.error(t("workspaceSettings.updateError"));
+      // The page moves to the new address; the old one would also lead here
+      // On its own domain the address has no slug, but what the page knew of the domain is now old: read it again
+      if (updated.slug !== workspace.slug && domainWorkspaceSlug() === workspace.slug) {
+        setReloadWhenClean(true);
+        return;
+      }
+      if (updated.slug !== workspace.slug) {
+        rememberWorkspaceSlug(workspace.slug, updated.slug);
+        rememberWorkspaceSlug(updated.slug, updated.slug);
+        // Its settings at the new address, whichever (old) address the page was reached by
+        const moved = location.pathname.includes(`/workspaces/${workspace.slug}`)
+          ? location.pathname.replace(`/workspaces/${workspace.slug}`, `/workspaces/${updated.slug}`)
+          : workspacePath(updated.slug, "settings/general");
+        navigate(moved + location.search, { replace: true });
+      }
+    } catch (e) {
+      const message = (e as { message?: string })?.message;
+      const day = message?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+      toast.error(t(slugSaveErrorKey(message)).replace("{date}", day ? new Date(`${day}T12:00:00`).toLocaleDateString(lang) : ""));
     } finally {
       setSaving(false);
     }
   };
 
-  const counts = [
-    { label: t("workspaceSettings.admins"), value: members.filter((m) => m.role === "admin").length },
-    { label: t("workspaceSettings.agents"), value: members.filter((m) => m.role === "agent").length },
-    { label: t("workspaceSettings.users"), value: members.filter((m) => m.role === "user").length },
-  ];
+  // Counted by the server, for whoever may see the members
+  const memberCounts = workspace.memberCounts;
+  const counts = memberCounts ? [
+    { label: t("workspaceSettings.admins"), value: memberCounts.admin },
+    { label: t("workspaceSettings.agents"), value: memberCounts.agent },
+    { label: t("workspaceSettings.users"), value: memberCounts.user },
+  ] : null;
 
   return (
     <div className="space-y-5">
@@ -66,11 +105,37 @@ export default function WorkspaceGeneralSettings({ workspace, members, canEdit, 
               <Textarea value={description} onChange={setDescription} height={80} />
             </FormInput>
           </div>
+          <div data-setting="workspace-slug">
+            <FormInput label={t("workspaceSettings.slug")}>
+              <Input value={slug} onChange={setSlug} size="sm" maxLength={50} invalid={!!slugError} describedBy="workspace-slug-hint" />
+              <p id="workspace-slug-hint" className={slugError ? "text-exs text-red-600 dark:text-red-400 mt-1" : "text-exs text-muted mt-1"}>
+                {slugError
+                  ? t(slugError)
+                  : `${t("workspaceSettings.slugHint")} ${t(user?.isSystemAdmin ? "workspaceSettings.slugLimitSystemAdmin" : "workspaceSettings.slugLimit")}`}
+              </p>
+              {/* What it is for, and that a verified domain of its own hides it: it cannot be removed, only explained */}
+              <p className="text-exs text-muted mt-1">
+                {t("workspaceSettings.slugPurpose")}
+                {workspace.customDomain && workspace.customDomainVerified && ` ${t("workspaceSettings.slugOnDomain").replace("{domain}", workspace.customDomain)}`}
+              </p>
+              {/* Where its links lead, as typed: the installation's address carries the slug, its own domain does not */}
+              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-exs">
+                <dt className="text-muted">{t("workspaceSettings.slugExampleApp")}</dt>
+                <dd className="font-mono text-body break-all">{(appUrl ?? window.location.origin).replace(/\/$/, "")}/dashboard/workspaces/<strong>{typedSlug || "…"}</strong>/tickets</dd>
+                {workspace.customDomain && (
+                  <>
+                    <dt className="text-muted">{t("workspaceSettings.slugExampleDomain")}</dt>
+                    <dd className="font-mono text-body break-all">https://{workspace.customDomain}/tickets</dd>
+                  </>
+                )}
+              </dl>
+            </FormInput>
+          </div>
           <div className="flex justify-end gap-2">
-            <Button size="xs" color="light" disabled={!hasChanges || saving} onClick={() => { setName(workspace.name); setDescription(workspace.description); }}>
+            <Button size="xs" color="light" disabled={!hasChanges || saving} onClick={() => { setName(workspace.name); setDescription(workspace.description); setSlug(workspace.slug); }}>
               {t("discard.confirm")}
             </Button>
-            <Button size="xs" color="primary" onClick={handleSave} disabled={!hasChanges || !nameValid} loading={saving}>
+            <Button size="xs" color="primary" onClick={handleSave} disabled={!hasChanges || !nameValid || !!slugError} loading={saving}>
               {t("settings.save")}
             </Button>
           </div>
@@ -92,10 +157,13 @@ export default function WorkspaceGeneralSettings({ workspace, members, canEdit, 
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-border-card pt-4">
+        {!canEdit && (
         <div data-setting="workspace-slug">
           <p className="text-xs text-muted mb-1">{t("workspaceSettings.slug")}</p>
           <p className="text-sm text-body font-body-medium font-mono">{workspace.slug}</p>
         </div>
+        )}
+        {counts && (
         <div data-setting="workspace-members">
           <p className="text-xs text-muted mb-1">{t("sidebar.members")}</p>
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -105,6 +173,7 @@ export default function WorkspaceGeneralSettings({ workspace, members, canEdit, 
           </ul>
           {membersLink && <p className="text-xs mt-1.5">{membersLink}</p>}
         </div>
+        )}
       </div>
     </div>
   );

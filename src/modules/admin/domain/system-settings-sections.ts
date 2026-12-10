@@ -2,7 +2,7 @@ import type { TranslationKey } from "@modules/app/i18n/translations";
 import { MenuSection } from "@modules/settings/domain/settings-menu";
 
 /** The system settings menu, for system admins: section ids are part of the URL (`/admin/settings/:section`). */
-export type SystemSettingsSectionId = "language" | "branding" | "tickets" | "workspace-creation" | "email-sending" | "matrix" | "audit-retention" | "deleted-items" | "safety";
+export type SystemSettingsSectionId = "language" | "branding" | "tickets" | "workspace-creation" | "email-sending" | "matrix" | "ai" | "audit-retention" | "deleted-items" | "safety";
 
 export type SystemSettingsGroupId = "general" | "workspaces" | "email" | "integrations" | "data";
 
@@ -94,6 +94,22 @@ export const SYSTEM_SETTINGS_SECTIONS: SystemSettingsSection[] = [
       { id: "system-matrix-server", label: "matrix.homeserverUrl", at: "system-matrix-bot" },
       { id: "system-matrix-bot-id", label: "matrix.userId", at: "system-matrix-bot" },
       { id: "system-matrix-access-token", label: "matrix.accessToken", at: "system-matrix-bot" },
+    ],
+  },
+  {
+    id: "ai",
+    title: "adminSettings.ai",
+    group: "integrations",
+    keywords: ["ai", "ia", "claude", "anthropic", "openai", "gpt", "gemini", "groq", "mistral", "openrouter", "ollama", "llm", "model", "modelo", "translate", "traducir", "improve", "mejorar", "api key", "clave"],
+    fields: [
+      { id: "system-ai", label: "settingsSearch.aiProvider" },
+      { id: "system-ai-provider", label: "systemAi.provider", at: "system-ai" },
+      { id: "system-ai-base-url", label: "systemAi.baseUrl", at: "system-ai" },
+      { id: "system-ai-model", label: "systemAi.model", at: "system-ai" },
+      { id: "system-ai-key", label: "systemAi.apiKey", at: "system-ai" },
+      { id: "system-ai-test", label: "systemAi.test", at: "system-ai" },
+      { id: "system-ai-price", label: "systemAi.price.title", at: "system-ai" },
+      { id: "system-ai-price-refresh", label: "systemAi.prices.autoRefresh", at: "system-ai" },
     ],
   },
   {

@@ -28,6 +28,8 @@ import {
 import { needsDarkText } from "@modules/workspace/domain/color-scale";
 import { portalText } from "../domain/portal-language";
 
+import { portalPath } from "@modules/workspace/domain/workspace-path";
+import { PROJECT_URL } from "@modules/app/domain/constants/env";
 const t = portalText;
 
 function applyPortalPalette(def: PaletteDefinition) {
@@ -315,6 +317,7 @@ export default function PortalTicketPage() {
       <div className="w-full max-w-2xl mx-auto">
         {/* Header */}
         <div className="text-center mb-8">
+          {ticket.workspaceLogo && <img src={ticket.workspaceLogo} alt="" className="mx-auto mb-3 h-12 max-w-[240px] object-contain" />}
           <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">{ticket.workspaceName}</h1>
         </div>
 
@@ -440,7 +443,7 @@ export default function PortalTicketPage() {
           {ticket.status === "resolved" && ticket.reopenUntil !== undefined && (
             <PortalReopenPanel
               reopenUntil={ticket.reopenUntil}
-              newTicketPath={`/portal/${ticket.workspaceSlug}`}
+              newTicketPath={portalPath(ticket.workspaceSlug)}
               onReopen={async (message) => {
                 if (!portalToken) return;
                 await reopenPortalTicket(portalToken, message);
@@ -454,7 +457,7 @@ export default function PortalTicketPage() {
             ticket.reopenUntil === undefined || ticket.status === "discarded" ? (
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
                 {t("portalTicket.closedNoReply")}{" "}
-                <a href={`/portal/${ticket.workspaceSlug}`} className="text-primary-600 hover:underline">{t("portalReopen.newTicket")}</a>
+                <a href={portalPath(ticket.workspaceSlug)} className="text-primary-600 hover:underline">{t("portalReopen.newTicket")}</a>
               </p>
             ) : null
           ) : (
@@ -520,8 +523,8 @@ export default function PortalTicketPage() {
           )}
         </div>
 
-        <p className="text-center text-xs text-gray-400 dark:text-gray-600 mt-6">
-          {t("portal.poweredBy")}
+        <p className="text-center text-xs mt-6">
+          <a href={PROJECT_URL} target="_blank" rel="noopener noreferrer" className="text-gray-400 dark:text-gray-600 hover:text-gray-600 dark:hover:text-gray-400 transition-colors">{t("portal.poweredBy")}</a>
         </p>
       </div>
     </div>

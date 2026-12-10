@@ -66,3 +66,10 @@ export function savePageSize(key: string, size: number): void {
     // Storage can be blocked; the size then lasts until the page is left
   }
 }
+
+/** A page typed to jump to: a whole number, brought within the pages there are; null for anything else. */
+export function parseGoToPage(typed: string, pages: number): number | null {
+  const n = Number(typed.trim());
+  if (!typed.trim() || !Number.isInteger(n)) return null;
+  return Math.min(Math.max(1, n), Math.max(1, pages));
+}

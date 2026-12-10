@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router";
+
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import Input from "@modules/app/modules/ui/components/Input/Input";
@@ -22,8 +22,9 @@ import {
   listArticles, getArticle, createArticle, updateArticle, deleteArticle,
 } from "../services/kb.service";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 export default function WorkspaceKbPage() {
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { t } = useTranslation();
   const [categories, setCategories] = useState<KbCategory[]>([]);
   const [articles, setArticles] = useState<KbArticleListItem[]>([]);

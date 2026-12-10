@@ -1,5 +1,6 @@
 import LogEntryPanel from "../components/LogEntryPanel";
 import { actionLabelKey, codeLabel, isSkippedEmailSend } from "../domain/audit-summary";
+import clsx from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import Pagination from "@modules/app/modules/ui/components/Pagination/Pagination";
@@ -9,7 +10,7 @@ import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState
 import { DEFAULT_PAGE_SIZE, readPageSize, savePageSize } from "@modules/app/domain/core/pagination";
 import { LOCAL_STORAGE_KEY } from "@modules/app/domain/core/local-storage";
 import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
-import FilterPopover, { FilterChip, buildInitialState, getActiveFilterCount, getFilterChips, type FilterSection, type FilterState } from "@modules/app/modules/ui/components/FilterPopover/FilterPopover";
+import FilterPopover, { FilterChip, buildInitialState, getActiveFilterCount, getFilterChips, removeFilterChip, selectedValues, type FilterSection, type FilterState } from "@modules/app/modules/ui/components/FilterPopover/FilterPopover";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import { inputClass } from "@modules/app/modules/ui/shared/domain/input-class";
@@ -20,6 +21,21 @@ import {
 } from "../services/audit-log.service";
 import { MetadataSummary, SourceBadge } from "./WorkspaceAuditLogPage";
 import { actionOptions, entityTypeLabel } from "../domain/audit-actions";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
+
+/** The "View" button is not a column: it sits in the last cell, under the columns button. */
+const COLUMNS: TableColumn[] = [
+  { key: "date", labelKey: "auditLog.col.date" },
+  { key: "level", labelKey: "auditLog.col.level" },
+  { key: "category", labelKey: "auditLog.col.category" },
+  { key: "action", labelKey: "auditLog.col.action", hideable: false },
+  { key: "entity", labelKey: "auditLog.col.entity" },
+  { key: "user", labelKey: "auditLog.col.user" },
+  { key: "details", labelKey: "auditLog.col.details" },
+];
 
 const CATEGORIES = [
   "ticket",
@@ -135,6 +151,7 @@ function actionColor(action: string, metadata: Record<string, unknown> | null): 
 
 export default function SystemLogsPage() {
   const { t } = useTranslation();
+  const table = useTableLayout("system.logs", COLUMNS);
   const formatDate = useFormatDate();
 
   const [items, setItems] = useState<AuditLogItem[]>([]);
@@ -156,10 +173,7 @@ export default function SystemLogsPage() {
 
   const handleFilterChange = (newState: FilterState) => {
     setFilterState(newState);
-    const getSelected = (key: string) => {
-      const val = newState[key];
-      return val?.type === "multi" && val.selected.length > 0 ? val.selected : undefined;
-    };
+    const getSelected = (key: string) => selectedValues(newState, key);
     setFilters({
       ...filters,
       actions: getSelected("actions"),
@@ -246,18 +260,7 @@ export default function SystemLogsPage() {
             <FilterChip
               key={chip.key}
               label={chip.label}
-              onRemove={() => {
-                if (chip.summary) {
-                  handleFilterChange({ ...filterState, [chip.sectionKey]: { type: "multi", selected: [] } });
-                } else {
-                  const val = filterState[chip.sectionKey];
-                  if (val?.type === "multi") {
-                    handleFilterChange({ ...filterState, [chip.sectionKey]: { type: "multi", selected: val.selected.filter(v => v !== chip.value) } });
-                  } else {
-                    handleFilterChange({ ...filterState, [chip.sectionKey]: { type: "single", value: undefined } });
-                  }
-                }
-              }}
+              onRemove={() => handleFilterChange(removeFilterChip(filterState, chip))}
             />
           ))}
           <button
@@ -293,60 +296,57 @@ export default function SystemLogsPage() {
           {/* While the next page loads, the rows stay in place, dimmed */}
           <div ref={listTopRef} aria-busy={loading || undefined} className="bg-surface border border-border-card rounded-lg">
           <div className={`overflow-x-auto rounded-lg transition-opacity ${loading ? "opacity-50 pointer-events-none" : ""}`}>
-            <table className="w-full">
+            <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full", table.tableClassName)}>
               <thead>
-                <tr className="border-b border-border-card bg-surface-hover">
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("auditLog.col.date")}</th>
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("auditLog.col.level")}</th>
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("auditLog.col.category")}</th>
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("auditLog.col.action")}</th>
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("auditLog.col.entity")}</th>
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("auditLog.col.user")}</th>
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("auditLog.col.details")}</th>
-                  <th className="px-4 py-3" />
-                </tr>
+                <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)}>
+                  {(col) => (
+                    <ColumnHeader key={col.key} layout={table.headerProps(col.key)} className={col.className}>
+                      {t(col.labelKey)}
+                    </ColumnHeader>
+                  )}
+                </LayoutHeaderRow>
               </thead>
               <tbody>
                 {items.map((item) => (
                   <tr key={item.id} className="border-b border-border-row">
-                    <td className="px-4 py-3">
-                      <span className="text-xs text-muted whitespace-nowrap">
-                        {formatDate(item.createdAt)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`text-xs ${LEVEL_COLORS[item.level] ?? "text-muted"}`}>
-                        {t(`auditLog.level.${item.level}` as any)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge
-                        label={item.category}
-                        color={CATEGORY_COLORS[item.category] ?? "gray"}
-                        size="xs"
-                      />
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-1">
-                        <StatusBadge
-                          label={t(actionLabelKey(item.action, item.metadata) as any) ?? item.action}
-                          color={actionColor(item.action, item.metadata)}
-                          size="xs"
-                        />
-                        <SourceBadge source={item.source} t={t} />
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="text-xs text-muted">{entityTypeLabel(item.entityType, t as (k: string) => string)}</span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="text-sm text-body">
-                        {item.userName ?? (item.userId ? item.userId.slice(0, 8) + "..." : t("auditLog.system"))}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <MetadataSummary metadata={item.metadata} action={item.action} t={t} search={filters.search} />
-                    </td>
+                    {table.columns.map((col) => (
+                      <td key={col.key} className={clsx("px-4 py-3", col.className)}>
+                        {col.key === "date" && (
+                          <span className="text-xs text-muted whitespace-nowrap">
+                            {formatDate(item.createdAt)}
+                          </span>
+                        )}
+                        {col.key === "level" && (
+                          <span className={`text-xs ${LEVEL_COLORS[item.level] ?? "text-muted"}`}>
+                            {t(`auditLog.level.${item.level}` as any)}
+                          </span>
+                        )}
+                        {col.key === "category" && (
+                          <StatusBadge
+                            label={item.category}
+                            color={CATEGORY_COLORS[item.category] ?? "gray"}
+                            size="xs"
+                          />
+                        )}
+                        {col.key === "action" && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <StatusBadge
+                              label={t(actionLabelKey(item.action, item.metadata) as any) ?? item.action}
+                              color={actionColor(item.action, item.metadata)}
+                              size="xs"
+                            />
+                            <SourceBadge source={item.source} t={t} />
+                          </div>
+                        )}
+                        {col.key === "entity" && <span className="text-xs text-muted">{entityTypeLabel(item.entityType, t as (k: string) => string)}</span>}
+                        {col.key === "user" && (
+                          <span className="text-sm text-body">
+                            {item.userName ?? (item.userId ? item.userId.slice(0, 8) + "..." : t("auditLog.system"))}
+                          </span>
+                        )}
+                        {col.key === "details" && <MetadataSummary metadata={item.metadata} action={item.action} t={t} search={filters.search} />}
+                      </td>
+                    ))}
                     <td className="px-4 py-3">
                       {(() => {
                         const hasMetadataMatch = filters.search && item.metadata && JSON.stringify(item.metadata).toLowerCase().includes(filters.search.toLowerCase());

@@ -6,6 +6,7 @@ import { P } from "@modules/workspace/domain/permissions";
 import { getWorkspace } from "@modules/workspace/services/workspace.service";
 import { PortalStateBadge } from "@modules/workspace/components/PortalAccessSettings";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
 /** Whether what is published here is public, so whoever writes knows; changed in the settings */
 export default function KbVisibilityLine({ slug }: { slug: string }) {
   const { t } = useTranslation();
@@ -22,7 +23,7 @@ export default function KbVisibilityLine({ slug }: { slug: string }) {
       <PortalStateBadge on={isPublic} onLabel={t("portalAccess.kbPublic")} offLabel={t("portalAccess.kbPrivate")} />
       <span>{t(isPublic ? "kb.visibilityPublic" : "kb.visibilityPrivate")}</span>
       {can(P.WORKSPACE_SETTINGS_MANAGE) && (
-        <Link to={`/dashboard/workspaces/${slug}/settings/portal`} className="text-primary hover:underline">{t("kb.visibilityChange")}</Link>
+        <Link to={workspacePath(slug, `settings/portal`)} className="text-primary hover:underline">{t("kb.visibilityChange")}</Link>
       )}
     </p>
   );

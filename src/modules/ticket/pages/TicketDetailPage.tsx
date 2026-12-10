@@ -66,6 +66,8 @@ import { sanitizeHtml } from "@modules/app/security/sanitize-html";
 import { isSameRichText } from "../domain/normalize-rich-text";
 import { customerNoticesOriginText, replyNotEmailedReason } from "@modules/shared/domain/customer-notices";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 interface Props {
   workspaceSlugProp?: string;
   ticketIdProp?: string;
@@ -76,7 +78,8 @@ interface Props {
 
 export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onClose, onDirtyChange, initialMode = "view" }: Props = {}) {
   const params = useParams();
-  const workspaceSlug = workspaceSlugProp || params.workspaceSlug;
+  const routeSlug = useWorkspaceSlug();
+  const workspaceSlug = workspaceSlugProp || routeSlug;
   const ticketStatuses = useTicketStatuses(workspaceSlug);
   const ticketId = ticketIdProp || params.ticketId;
   const { user } = useUser();
@@ -118,7 +121,6 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
     handleDroppedFiles,
     getMemberName,
     getPerson,
-    assignableMembers,
   } = useTicketDetail({ workspaceSlug, ticketId, isPlanLimitError, t });
 
   const {
@@ -161,7 +163,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
   };
 
   // From the panel, the same ticket on its own page: unsaved edits ask first, as closing does
-  const fullPagePath = `/dashboard/workspaces/${workspaceSlug}/tickets/${ticketId}`;
+  const fullPagePath = workspacePath(workspaceSlug, `tickets/${ticketId}`);
   const openFullPage = () => {
     const go = () => navigate(fullPagePath);
     if (!hasUnsavedChanges()) return go();
@@ -255,7 +257,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
           await deleteTicket(workspaceSlug, ticketId);
           toast.success(t("ticketDetail.ticketDeleted"));
           if (onClose) onClose();
-          else navigate(`/dashboard/workspaces/${workspaceSlug}/tickets`);
+          else navigate(workspacePath(workspaceSlug, `tickets`));
         } catch {
           toast.error(t("ticketDetail.deleteTicketError"));
         } finally {
@@ -345,7 +347,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
     assigneeId: ticket?.assigneeId,
     reporterId: ticket?.reporterId,
     followerIds: participants.map((p) => p.userId),
-    commentAuthorIds: comments.map((c) => c.authorId),
+    commentAuthorIds: comments.flatMap((c) => (c.authorId ? [c.authorId] : [])),
     selfId: user?.id,
   }), [ticket?.assigneeId, ticket?.reporterId, participants, comments, user?.id]);
 
@@ -489,7 +491,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
       {ticket.followUpOf && workspaceSlug && (
         <p className="text-xs text-muted mb-2">
           {t("ticketClosed.followUpOf")}{" "}
-          <Link to={`/dashboard/workspaces/${workspaceSlug}/tickets/${ticket.followUpOf.id}`} className="text-primary hover:underline font-body-medium">
+          <Link to={workspacePath(workspaceSlug, `tickets/${ticket.followUpOf.id}`)} className="text-primary hover:underline font-body-medium">
             {ticket.followUpOf.reference} · {ticket.followUpOf.name}
           </Link>
         </p>
@@ -548,7 +550,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
       {showTransferModal && workspaceSlug && ticketId && (
         <TicketMemberPickerModal
           mode="transfer"
-          assignableMembers={assignableMembers}
+          workspaceSlug={workspaceSlug!}
           currentUserId={user?.id ?? ""}
           t={t}
           onClose={() => setShowTransferModal(false)}
@@ -567,9 +569,9 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
       {showAssignModal && workspaceSlug && ticketId && (
         <TicketMemberPickerModal
           mode="assign"
-          assignableMembers={assignableMembers}
+          workspaceSlug={workspaceSlug!}
           currentUserId={user?.id ?? ""}
-          initialTarget={ticket.assigneeId}
+          initialTarget={ticket.assignee ? { userId: ticket.assignee.id, firstName: ticket.assignee.firstName, lastName: ticket.assignee.lastName } : null}
           allowUnassign={!!ticket.assigneeId}
           t={t}
           onClose={() => setShowAssignModal(false)}
@@ -617,7 +619,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
       {showReopen && workspaceSlug && ticketId && (
         <ReopenTicketModal
           ticket={ticket}
-          members={members}
+          workspaceSlug={workspaceSlug}
           canChooseAssignee={can(P.TICKET_ASSIGN)}
           statuses={ticketStatuses.statuses}
           onCancel={() => setShowReopen(false)}
@@ -815,7 +817,15 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
                               {t("ticketDetail.aiDismiss")}
                             </button>
                           </div>
-                          <p className="text-sm text-body whitespace-pre-wrap">{entry.result}</p>
+                          {/* The description is HTML and the AI keeps it: shown like the description, sanitised; older plain results stay text */}
+                          {/<\/?[a-z][^>]*>/i.test(entry.result) ? (
+                            <div
+                              className="text-sm text-body leading-relaxed max-w-[80ch] break-words overflow-hidden tiptap"
+                              dangerouslySetInnerHTML={{ __html: sanitizeHtml(entry.result) }}
+                            />
+                          ) : (
+                            <p className="text-sm text-body whitespace-pre-wrap">{entry.result}</p>
+                          )}
                         </div>
                       ))}
                     </>
@@ -835,6 +845,24 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
               {comments.map((c) => (
                 <Card key={c.id} className="p-4 sm:px-5">
                   <div className="flex items-center justify-between mb-2">
+                    {!c.authorId ? (
+                    // An automatic message: the workspace speaks, the rule that wrote it said for the team
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-active text-primary" aria-hidden="true">
+                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
+                        </svg>
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-body-semibold text-heading">{t("comment.automatic")}</p>
+                        <p className="text-exs text-subtle">
+                          {c.automatedBy && t("comment.automaticByRule").replace("{rule}", c.automatedBy.ruleName)}
+                          {c.automatedBy && c.createdAt && " · "}
+                          {c.createdAt && formatDate(c.createdAt)}
+                        </p>
+                      </div>
+                    </div>
+                    ) : (
                     <div data-card-anchor className="flex items-center gap-2">
                       <MemberCardTrigger userId={c.authorId} members={members} navigate={navigate} workspaceSlug={workspaceSlug} anchor="left" focusable={false} className="flex shrink-0 pr-2 -mr-2">
                         {(() => { const cm = getPerson(c.authorId); return <UserAvatar avatarUrl={cm?.avatarUrl} userId={c.authorId} firstName={cm?.firstName} lastName={cm?.lastName} team={isTeamRole(cm?.role)} size="md" />; })()}
@@ -856,6 +884,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
                         </button>
                       )}
                     </div>
+                    )}
                     <div className="flex items-center gap-2">
                       {c.authorId === user?.id && editingCommentId !== c.id && (
                         <button
@@ -929,9 +958,11 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
             ) : (
             /* Read-only participants still take part in the conversation */
             <CommentInput
-              members={members}
+              workspaceSlug={workspaceSlug}
+              ticketPeople={members}
               allowMentions={can(P.WORKSPACE_MEMBERS_VIEW)}
               ticketUserIds={mentionIds}
+              organizationId={ticket.organizationId}
               loading={sendingComment}
               onSubmit={handleAddComment}
               onSubmitAs={handleAddCommentAs}

@@ -2,10 +2,11 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import Pagination from "@modules/app/modules/ui/components/Pagination/Pagination";
 import { useParams } from "react-router";
 import { getDateRange } from "../domain/get-date-range";
-import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
-import { SortableContext, horizontalListSortingStrategy } from "@dnd-kit/sortable";
-import useColumnDrag from "@modules/shared/hooks/useColumnDrag";
-import SortableTh from "@modules/app/modules/ui/components/SortableTh/SortableTh";
+import clsx from "clsx";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
 import {
   AreaChart,
   Area,
@@ -32,8 +33,18 @@ import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
 import PageLoader from "@modules/shared/components/PageLoader/PageLoader";
 import useUser from "@modules/user/hooks/useUser";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 // Opened in a sheet over the stats, as from the ticket list
 const TicketDetailPage = lazy(() => import("@modules/ticket/pages/TicketDetailPage"));
+
+/** The person's tickets table: every column sorts by its own key. */
+const TICKET_COLUMNS: TableColumn[] = [
+  { key: "ticketNumber", labelKey: "tickets.col.number" },
+  { key: "name", labelKey: "tickets.col.name", hideable: false },
+  { key: "status", labelKey: "tickets.col.status" },
+  { key: "priority", labelKey: "tickets.col.priority" },
+  { key: "createdAt", labelKey: "tickets.col.created" },
+];
 
 const CARD_BORDERS = [
   "border-l-green-500",
@@ -45,7 +56,8 @@ const CARD_BORDERS = [
 ];
 
 export default function UserStatsPage() {
-  const { workspaceSlug, userId } = useParams();
+  const { userId } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { user } = useUser();
   // My own stats have no id in the address; the table lists my tickets all the same
   const listUserId = userId ?? user?.id;
@@ -73,15 +85,7 @@ export default function UserStatsPage() {
   const [ticketStatus, setTicketStatus] = useState("");
   const [ticketView, setTicketView] = useState<"assigned" | "reported">("assigned");
 
-  const TICKET_COLUMNS = [
-    { key: "ticketNumber", label: t("tickets.col.number"), sortable: true },
-    { key: "name", label: t("tickets.col.name"), sortable: true },
-    { key: "status", label: t("tickets.col.status"), sortable: true },
-    { key: "priority", label: t("tickets.col.priority"), sortable: true },
-    { key: "createdAt", label: t("tickets.col.created"), sortable: true },
-  ];
-  const sensors = useSensors(useSensor(PointerSensor));
-  const { order: colOrder, handleDragEnd, reorder } = useColumnDrag(TICKET_COLUMNS.map((c) => c.key));
+  const table = useTableLayout("report.user-stats", TICKET_COLUMNS);
 
   const toggleTicketSort = (key: string) => {
     if (ticketSortBy === key) {
@@ -302,25 +306,27 @@ export default function UserStatsPage() {
                 </select>
                 </div>
               </div>
-              <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-              <table className="w-full table-fixed">
+              {/* Scrolls on its own, so wider columns never push the card's heading and pagination */}
+              <div className="overflow-x-auto">
+              <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full table-fixed", table.tableClassName)}>
                 <thead>
-                  <SortableContext items={colOrder} strategy={horizontalListSortingStrategy}>
-                  <tr className="border-b border-border-card bg-surface-hover">
-                    {reorder(TICKET_COLUMNS).map((col) => (
-                      <SortableTh key={col.key} id={col.key} sortable={col.sortable} onClick={() => col.sortable && toggleTicketSort(col.key)}>
-                        {col.label}
-                        {col.sortable && ticketSortBy === col.key && (
-                          <span className="text-primary ml-1">{ticketSortOrder === "ASC" ? "↑" : "↓"}</span>
-                        )}
-                      </SortableTh>
-                    ))}
-                  </tr>
-                  </SortableContext>
+                  <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)}>
+                    {(col) => (
+                      <ColumnHeader
+                        key={col.key}
+                        layout={table.headerProps(col.key)}
+                        field={col.key}
+                        sort={{ by: ticketSortBy, order: ticketSortOrder === "ASC" ? "asc" : "desc" }}
+                        onSort={toggleTicketSort}
+                      >
+                        {t(col.labelKey)}
+                      </ColumnHeader>
+                    )}
+                  </LayoutHeaderRow>
                 </thead>
                 <tbody>
                   {tickets.length === 0 && (
-                    <tr><td colSpan={TICKET_COLUMNS.length} className="px-4 py-8 text-center text-sm text-muted">{t("stats.noTickets")}</td></tr>
+                    <tr><td colSpan={table.columns.length + 1} className="px-4 py-8 text-center text-sm text-muted">{t("stats.noTickets")}</td></tr>
                   )}
                   {tickets.map((tk) => (
                     <tr
@@ -328,7 +334,7 @@ export default function UserStatsPage() {
                       className="border-b border-border-row hover:bg-surface-hover cursor-pointer transition-colors"
                       onClick={() => setOpenTicketId(tk.id)}
                     >
-                      {reorder(TICKET_COLUMNS).map((col) => (
+                      {table.columns.map((col) => (
                         <td key={col.key} className="px-4 py-2">
                           {col.key === "ticketNumber" && <span className="text-xs text-muted">{tk.ticketNumber}</span>}
                           {col.key === "name" && <span className="text-sm text-heading block truncate">{tk.name}</span>}
@@ -337,11 +343,12 @@ export default function UserStatsPage() {
                           {col.key === "createdAt" && <span className="text-xs text-muted">{tk.createdAt ? formatDate(tk.createdAt) : "—"}</span>}
                         </td>
                       ))}
+                      <td />
                     </tr>
                   ))}
                 </tbody>
               </table>
-              </DndContext>
+              </div>
               <Pagination page={ticketPage} total={ticketTotal} limit={10} onPageChange={setTicketPage} noun={t("pagination.tickets")} />
             </div>
           )}

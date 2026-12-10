@@ -1,5 +1,5 @@
 import { createContext, useEffect, useRef, useState, ReactNode } from "react";
-import { useParams, useLocation } from "react-router";
+import { useLocation } from "react-router";
 import { getWorkspace } from "../services/workspace.service";
 import { getPalette, DEFAULT_PALETTE, PALETTES, PaletteDefinition } from "../domain/palettes";
 import { needsDarkText } from "../domain/color-scale";
@@ -9,6 +9,7 @@ import { isAvatarStyle, type AvatarStyle } from "@modules/user/domain/avatar-sty
 import { TicketOpenModeContext } from "@modules/ticket/context/ticket-open-mode-context";
 import { isTicketOpenMode, type TicketOpenMode } from "@modules/ticket/domain/ticket-open-mode";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 interface PaletteContextValue {
   palette: string;
   setPalette: (name: string) => void;
@@ -46,7 +47,7 @@ function clearPalette() {
 }
 
 export function PaletteProvider({ children }: { children: ReactNode }) {
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const location = useLocation();
   const { domainWorkspaces } = useConfig();
   const [palette, setPaletteState] = useState<string>(DEFAULT_PALETTE);

@@ -1,12 +1,15 @@
 import { http } from "@modules/app/modules/http/domain/http";
 import { PaginatedResult } from "@modules/shared/domain/pagination-result";
-import type { PersonSummary } from "@modules/shared/domain/person-summary";
+import type { PersonCard, PersonSummary } from "@modules/shared/domain/person-summary";
 import { trackEvent } from "@modules/analytics/domain/analytics";
 
 export interface CommentItem {
   id: string;
   content: string;
-  authorId: string;
+  /** Null for an automatic message, which automatedBy names. */
+  authorId: string | null;
+  /** The email rule that added an automatic message; missing on older servers. */
+  automatedBy?: { ruleId: string; ruleName: string } | null;
   mentionedUserIds: string[];
   createdAt: string | null;
   editedAt: string | null;
@@ -22,13 +25,18 @@ export interface CommentEditItem {
   createdAt: string;
 }
 
+/** A page of comments with their authors and the people they mention, for their cards. */
+export interface CommentPage extends PaginatedResult<CommentItem> {
+  people?: Record<string, PersonCard>;
+}
+
 export async function listComments(
   workspaceId: string,
   ticketId: string,
   page = 1,
   limit = 50,
-): Promise<PaginatedResult<CommentItem>> {
-  const res = await http.get<PaginatedResult<CommentItem>>(
+): Promise<CommentPage> {
+  const res = await http.get<CommentPage>(
     `/workspaces/${workspaceId}/tickets/${ticketId}/comments?page=${page}&limit=${limit}`,
   );
   return res.data;

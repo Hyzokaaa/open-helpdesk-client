@@ -4,7 +4,7 @@ import enGb from "./translations.en-gb";
 
 /** American spellings the app uses, outside {placeholders}; each needs its British text. */
 const AMERICAN = /\b(organi[zs]\w*|colors?|colored|canceled|canceling|centers?|(un)?authoriz\w*|\w+iz(e|ed|es|ing|ation)|behavior|favorite|license|analyze|catalog|gray)\b/i;
-const BRITISH_SAME = new Set(["size", "sizes", "seize", "prize", "capsize"]);
+const BRITISH_SAME = new Set(["size", "sizes", "resize", "resized", "resizes", "resizing", "seize", "prize", "capsize"]);
 
 const americanWord = (text: string) =>
   (text.replace(/\{[^}]*\}/g, " ").match(new RegExp(AMERICAN, "gi")) ?? []).find((w) => !BRITISH_SAME.has(w.toLowerCase()) && /z|or\b|ors\b|ored\b|eled|eling|er\b|ers\b|ense|og\b|ray/i.test(w));

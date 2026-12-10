@@ -15,6 +15,8 @@ export interface PortalInfo {
   publicKbEnabled?: boolean;
   /** The language the portal starts in, when an admin picked one; missing on older servers */
   defaultLanguage?: string | null;
+  /** Its logo, shown above its name; missing on older servers */
+  logo?: string | null;
 }
 
 export interface PortalCustomField {
@@ -93,6 +95,8 @@ export interface PortalTicketDetail {
   workspaceName: string;
   workspaceSlug: string;
   workspacePalette: string | null;
+  /** Its logo, shown above its name; missing on older servers */
+  workspaceLogo?: string | null;
   attachments: PortalTicketAttachment[];
   comments: PortalTicketComment[];
   /** For the requester: until when they can say it is not solved (null: too late, or not resolved). Absent for others. */

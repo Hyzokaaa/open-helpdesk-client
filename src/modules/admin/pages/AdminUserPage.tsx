@@ -34,6 +34,7 @@ import {
   verifyUserEmail,
 } from "../services/admin.service";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
 
@@ -196,7 +197,7 @@ export default function AdminUserPage() {
           <ul className="divide-y divide-border-row">
             {person.workspaces.map((ws) => (
               <li key={ws.id}>
-                <Link to={`/dashboard/workspaces/${ws.slug}/members/${userId}`} state={{ backTo: `/dashboard/admin/users/${userId}?tab=access`, backLabel: name }} className="flex items-center gap-3 py-2.5 group">
+                <Link to={workspacePath(ws.slug, `members/${userId}`)} state={{ backTo: `/dashboard/admin/users/${userId}?tab=access`, backLabel: name }} className="flex items-center gap-3 py-2.5 group">
                   <span aria-hidden="true" className="w-7 h-7 rounded-md bg-primary/10 text-primary text-exs font-body-bold grid place-items-center shrink-0">{initials(ws.name)}</span>
                   <span className="flex-1 min-w-0 truncate text-sm font-body-semibold text-heading group-hover:text-primary">{ws.name}</span>
                   {ws.workspaceSuspended && <StatusBadge label={t("suspension.workspaceBadge")} color="red" size="xs" />}
@@ -217,7 +218,7 @@ export default function AdminUserPage() {
         <ul className="mt-3 divide-y divide-border-row">
           {person.workspaces.map((ws) => (
             <li key={ws.id}>
-              <Link to={`/dashboard/workspaces/${ws.slug}/members/${userId}?tab=notifications`} state={{ backTo: `/dashboard/admin/users/${userId}?tab=notifications`, backLabel: name }} className="flex items-center gap-3 py-2.5 text-sm font-body-semibold text-heading hover:text-primary">
+              <Link to={workspacePath(ws.slug, `members/${userId}?tab=notifications`)} state={{ backTo: `/dashboard/admin/users/${userId}?tab=notifications`, backLabel: name }} className="flex items-center gap-3 py-2.5 text-sm font-body-semibold text-heading hover:text-primary">
                 <span className="flex-1 min-w-0 truncate">{ws.name}</span>
                 <span aria-hidden="true" className="text-subtle">›</span>
               </Link>

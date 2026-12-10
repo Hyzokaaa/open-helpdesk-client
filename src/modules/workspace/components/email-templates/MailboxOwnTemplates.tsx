@@ -6,6 +6,7 @@ import Checkbox from "@modules/app/modules/ui/components/Checkbox/Checkbox";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { EmailTemplatesOverview, listEmailTemplates, setMailboxOwnTemplates } from "../../services/email-template.service";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
 interface Props {
   slug: string;
   mailboxId: string;
@@ -52,7 +53,7 @@ export default function MailboxOwnTemplates({ slug, mailboxId, confirmLeave }: P
   // Opening an email turns it on first: the editor writes this address's own text
   const open = (kind: string) => confirmLeave(async () => {
     if (!enabled && !(await set(true))) return;
-    navigate(`/dashboard/workspaces/${slug}/settings/email-templates/${kind}?mailbox=${encodeURIComponent(mailboxId)}`);
+    navigate(workspacePath(slug, `settings/email-templates/${kind}?mailbox=${encodeURIComponent(mailboxId)}`));
   });
 
   return (

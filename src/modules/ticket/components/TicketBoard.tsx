@@ -21,14 +21,12 @@ import { canDropOn } from "../domain/board-columns";
 import { useTicketStatuses } from "@modules/ticket-status/hooks/useTicketStatuses";
 import { statusColorHex, ticketStatusLabel } from "@modules/ticket-status/domain/ticket-statuses";
 import type { Tag } from "@modules/tag/services/tag.service";
-import type { WorkspaceMember } from "@modules/workspace/services/workspace.service";
 import type { TicketCategoryDto } from "@modules/project/services/project.service";
 
 interface Props {
   workspaceSlug: string;
   filters: Omit<TicketFilters, "page" | "limit" | "excludeStatus">;
   tags: Tag[];
-  members: WorkspaceMember[];
   categories: TicketCategoryDto[];
   onTicketClick: (ticketId: string) => void;
   canChangeStatus: boolean;
@@ -40,7 +38,7 @@ interface Props {
   onReopenRequest?: (ticketId: string, droppedOn: string) => void;
 }
 
-export default function TicketBoard({ workspaceSlug, filters, tags, members, categories, onTicketClick, canChangeStatus, canMoveToOpen, canViewAll, userId, refreshTrigger, onReopenRequest }: Props) {
+export default function TicketBoard({ workspaceSlug, filters, tags, categories, onTicketClick, canChangeStatus, canMoveToOpen, canViewAll, userId, refreshTrigger, onReopenRequest }: Props) {
   const { t, tEnum, lang } = useTranslation();
   const ticketStatuses = useTicketStatuses(workspaceSlug);
   const { columns, boardStatuses, loading, truncatedInfo, commitMove, reorderColumn, setColumns, setDragging, refetch } = useBoardTickets(workspaceSlug, filters, ticketStatuses.statuses);
@@ -229,7 +227,6 @@ export default function TicketBoard({ workspaceSlug, filters, tags, members, cat
             inactive={!status.isActive}
             tickets={columns[status.id] ?? []}
             tags={tags}
-            members={members}
             categories={categories}
             onTicketClick={onTicketClick}
             tEnum={tEnum}
@@ -246,7 +243,6 @@ export default function TicketBoard({ workspaceSlug, filters, tags, members, cat
             <TicketCard
               ticket={activeTicket}
               tags={tags}
-              members={members}
               categoryName={categories.find((c) => c.id === activeTicket.categoryId)?.name}
               onClick={() => {}}
               tEnum={tEnum}

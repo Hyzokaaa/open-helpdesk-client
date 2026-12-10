@@ -4,6 +4,9 @@ import { noticeLabel, notificationLabel, notificationTarget, unreadBadge } from 
 describe("notification display", () => {
   it("counts the unread on the bell up to 99, and shows nothing when all is read", () => {
     expect(unreadBadge(0)).toBeNull();
+    // An answer without a count leaves the bell bare instead of reading "undefined"
+    expect(unreadBadge(undefined as unknown as number)).toBeNull();
+    expect(unreadBadge(Number.NaN)).toBeNull();
     expect(unreadBadge(7)).toBe("7");
     expect(unreadBadge(99)).toBe("99");
     expect(unreadBadge(100)).toBe("99+");

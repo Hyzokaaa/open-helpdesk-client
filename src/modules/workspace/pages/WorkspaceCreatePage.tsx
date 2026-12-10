@@ -40,6 +40,7 @@ import useUser from "@modules/user/hooks/useUser";
 import { canCreateWorkspace } from "../domain/can-create-workspace";
 import { findInvalidEmails } from "@modules/shared/domain/is-valid-email";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
 type Step = "workspace" | "departments" | "email" | "invite" | "done";
 const STEPS: Step[] = ["workspace", "departments", "email", "invite", "done"];
 const ROLES = ["admin", "supervisor", "agent"] as const;
@@ -231,7 +232,7 @@ export default function WorkspaceCreatePage() {
     } catch { toast.error(t("invitations.sendError")); }
   };
 
-  const goToWorkspace = () => navigate(`/dashboard/workspaces/${slug}/tickets`);
+  const goToWorkspace = () => navigate(workspacePath(slug, `tickets`));
   const handleClose = () => navigate(-1);
   const goBack = () => { const prev = STEPS[stepIndex - 1]; if (prev && prev !== "workspace") setStep(prev); };
 

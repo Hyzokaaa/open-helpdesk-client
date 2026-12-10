@@ -1,7 +1,8 @@
+import clsx from "clsx";
 import { useEffect, useState } from "react";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
 import { P } from "@modules/workspace/domain/permissions";
-import { useParams } from "react-router";
+
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
@@ -26,6 +27,18 @@ import {
   localizeCategories,
 } from "../services/project.service";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
+
+const COLUMNS: TableColumn[] = [
+  { key: "name", labelKey: "projects.name", hideable: false },
+  { key: "description", labelKey: "projects.description", className: "hidden md:table-cell" },
+  { key: "categories", labelKey: "projects.categories", className: "w-28" },
+];
+
 const COLOR_MAP: Record<string, string> = {
   red: "#ef4444",
   yellow: "#eab308",
@@ -40,7 +53,8 @@ const COLOR_MAP: Record<string, string> = {
 
 export default function WorkspaceProjectsPage() {
   const { t, lang } = useTranslation();
-  const { workspaceSlug } = useParams();
+  const table = useTableLayout("workspace.projects", COLUMNS);
+  const workspaceSlug = useWorkspaceSlug();
   const { can } = usePermissions(workspaceSlug);
   const canManage = can(P.PROJECT_MANAGE);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -190,40 +204,40 @@ export default function WorkspaceProjectsPage() {
               action={canManage && <Button size="sm" onClick={openCreate}>{t("projects.new")}</Button>}
             />
           ) : (
-          <div className="bg-surface border border-border-card rounded-lg overflow-hidden">
-            <table className="w-full">
+          <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
+            <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full", table.tableClassName)}>
               <thead>
-                <tr className="border-b border-border-card bg-surface-hover">
-                  <th className="px-4 py-2 text-left text-xs font-body-semibold text-subtle uppercase">{t("projects.name")}</th>
-                  <th className="px-4 py-2 text-left text-xs font-body-semibold text-subtle uppercase hidden md:table-cell">{t("projects.description")}</th>
-                  <th className="px-4 py-2 text-left text-xs font-body-semibold text-subtle uppercase w-28">{t("projects.categories")}</th>
-                  {canManage && <th className="px-2 py-2 w-10" />}
-                </tr>
+                <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)}>
+                  {(col) => (
+                    <ColumnHeader key={col.key} layout={table.headerProps(col.key)} className={col.className}>
+                      {t(col.labelKey)}
+                    </ColumnHeader>
+                  )}
+                </LayoutHeaderRow>
               </thead>
               <tbody>
                 {projects.map((p) => (
                   <tr key={p.id} className="border-b border-border-row last:border-0 hover:bg-surface-hover transition-colors">
-                    <td className="px-4 py-2.5">
-                      <span className="text-sm font-body-medium text-heading">{p.name}</span>
-                    </td>
-                    <td className="px-4 py-2.5 hidden md:table-cell">
-                      {p.description ? (
-                        <span className="text-sm text-muted truncate block max-w-xs">{p.description}</span>
-                      ) : (
-                        <span className="text-xs text-muted">—</span>
+                    {table.columns.map((col) => (
+                      <td key={col.key} className={clsx("px-4 py-2.5", col.className)}>
+                        {col.key === "name" && <span className="text-sm font-body-medium text-heading">{p.name}</span>}
+                        {col.key === "description" && (p.description ? (
+                          <span className={clsx("text-sm text-muted truncate block", !table.tableStyle && "max-w-xs")}>{p.description}</span>
+                        ) : (
+                          <span className="text-xs text-muted">—</span>
+                        ))}
+                        {col.key === "categories" && <span className="text-sm text-muted">{p.categoryCount ?? 0}</span>}
+                      </td>
+                    ))}
+                    {/* Always present: the header's last cell holds the columns button */}
+                    <td className="px-2 py-2.5 text-right">
+                      {canManage && (
+                        <ActionMenu label={t("common.moreActions")} items={[
+                          { label: t("common.edit"), onClick: () => openEdit(p) },
+                          { label: t("common.delete"), onClick: () => setDeleteId(p.id), danger: true },
+                        ]} />
                       )}
                     </td>
-                    <td className="px-4 py-2.5">
-                      <span className="text-sm text-muted">{p.categoryCount ?? 0}</span>
-                    </td>
-                    {canManage && (
-                    <td className="px-2 py-2.5 text-right">
-                      <ActionMenu label={t("common.moreActions")} items={[
-                        { label: t("common.edit"), onClick: () => openEdit(p) },
-                        { label: t("common.delete"), onClick: () => setDeleteId(p.id), danger: true },
-                      ]} />
-                    </td>
-                    )}
                   </tr>
                 ))}
               </tbody>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import clsx from "clsx";
 import { toast } from "react-toastify";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import Button from "@modules/app/modules/ui/components/Button/Button";
@@ -8,6 +9,20 @@ import { HttpResponseError } from "@modules/app/modules/http/domain/http";
 import { DeletedWorkspace, listDeletedWorkspaces, restoreDeletedWorkspace } from "../services/workspace.service";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
+
+/** The table's columns; `className` goes on the cells. */
+const COLUMNS: TableColumn[] = [
+  { key: "name", labelKey: "admin.col.name", hideable: false, className: "font-body-semibold text-heading" },
+  { key: "slug", labelKey: "admin.col.slug", className: "text-muted" },
+  { key: "deletedAt", labelKey: "workspaceDelete.deletedOn", className: "text-muted" },
+  { key: "purgeAt", labelKey: "workspaceDelete.purgeDate", className: "text-muted" },
+];
+
 /**
  * The workspaces the user owns that were deleted and can still be restored, each with the day it
  * will be erased for good. With `scope="all"` (system admins), every deleted workspace; `embedded`
@@ -16,6 +31,7 @@ import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState
 export default function DeletedWorkspacesPage({ scope, embedded = false }: { scope?: "all"; embedded?: boolean } = {}) {
   const { t } = useTranslation();
   const formatDate = useFormatDate();
+  const table = useTableLayout("workspace.deleted-workspaces", COLUMNS);
   const [items, setItems] = useState<DeletedWorkspace[] | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
 
@@ -30,15 +46,13 @@ export default function DeletedWorkspacesPage({ scope, embedded = false }: { sco
       const restored = await restoreDeletedWorkspace(ws.id);
       toast.success(t("workspaceDelete.restored"));
       // A full load, so the workspace is back in every list of the app
-      window.location.assign(`/dashboard/workspaces/${restored.slug}`);
+      window.location.assign(workspacePath(restored.slug));
     } catch (err) {
       const e = err as HttpResponseError;
       if (!e?.handled) toast.error(e?.message || t("workspaceDelete.restoreError"));
       setRestoring(null);
     }
   };
-
-  const th = "px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase";
 
   // The same shape as the other lists (canned responses, organisations…): a heading with the count and a full-width table
   return (
@@ -55,23 +69,27 @@ export default function DeletedWorkspacesPage({ scope, embedded = false }: { sco
         <EmptyState bordered icon="deletedWorkspaces" title={t("emptyState.deletedWorkspaces.title")} description={t("emptyState.deletedWorkspaces.description")} />
       ) : (
         <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
-          <table className="w-full">
+          <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full", table.tableClassName)}>
             <thead>
-              <tr className="border-b border-border-card bg-surface-hover">
-                <th className={th}>{t("admin.col.name")}</th>
-                <th className={th}>{t("admin.col.slug")}</th>
-                <th className={th}>{t("workspaceDelete.deletedOn")}</th>
-                <th className={th}>{t("workspaceDelete.purgeDate")}</th>
-                <th className="px-4 py-3 w-px" />
-              </tr>
+              <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)}>
+                {(col) => (
+                  <ColumnHeader key={col.key} layout={table.headerProps(col.key)}>
+                    {t(col.labelKey)}
+                  </ColumnHeader>
+                )}
+              </LayoutHeaderRow>
             </thead>
             <tbody>
               {items.map((ws) => (
                 <tr key={ws.id} className="border-b border-border-row last:border-b-0">
-                  <td className="px-4 py-3 text-sm font-body-semibold text-heading">{ws.name}</td>
-                  <td className="px-4 py-3 text-sm text-muted">{ws.slug}</td>
-                  <td className="px-4 py-3 text-sm text-muted">{ws.deletedAt ? formatDate(ws.deletedAt) : "—"}</td>
-                  <td className="px-4 py-3 text-sm text-muted">{ws.purgeAt ? formatDate(ws.purgeAt) : "—"}</td>
+                  {table.columns.map((col) => (
+                    <td key={col.key} className={clsx("px-4 py-3 text-sm", col.className)}>
+                      {col.key === "name" && ws.name}
+                      {col.key === "slug" && ws.slug}
+                      {col.key === "deletedAt" && (ws.deletedAt ? formatDate(ws.deletedAt) : "—")}
+                      {col.key === "purgeAt" && (ws.purgeAt ? formatDate(ws.purgeAt) : "—")}
+                    </td>
+                  ))}
                   <td className="px-4 py-3 text-right">
                     <Button size="xs" loading={restoring === ws.id} disabled={!!restoring} onClick={() => restore(ws)}>
                       {t("workspaceDelete.restore")}

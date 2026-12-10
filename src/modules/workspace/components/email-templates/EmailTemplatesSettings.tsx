@@ -10,6 +10,7 @@ import { addressesWithOwnTexts, footerHoursMissing, mailboxesOf, templateStatus 
 import EmailFooterSheet from "./EmailFooterSheet";
 import { TemplateBadges } from "./TemplateBadges";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
 interface Props {
   slug: string;
 }
@@ -41,7 +42,7 @@ export default function EmailTemplatesSettings({ slug }: Props) {
   if (!overview) return <div className="flex justify-center py-8"><Spinner width={20} /></div>;
 
   const editorPath = (kind: string, mailboxId?: string) =>
-    `/dashboard/workspaces/${slug}/settings/email-templates/${kind}${mailboxId ? `?mailbox=${encodeURIComponent(mailboxId)}` : ""}`;
+    workspacePath(slug, `settings/email-templates/${kind}${mailboxId ? `?mailbox=${encodeURIComponent(mailboxId)}` : ""}`);
   const addressOf = (id: string) => mailboxes.find((m) => m.id === id)?.address ?? t("emailTemplates.removedAddress");
   const kindName = (kind: string) => t(`emailTemplates.kind.${kind}` as any);
   const { footer, languages } = overview;
@@ -143,7 +144,7 @@ export default function EmailTemplatesSettings({ slug }: Props) {
 
       <p className="text-xs text-muted">
         {t("emailTemplates.auditNote")}{" "}
-        <Link to={`/dashboard/workspaces/${slug}/audit-log`} className="text-primary hover:underline">{t("emailTemplates.auditLink")} →</Link>
+        <Link to={workspacePath(slug, `audit-log`)} className="text-primary hover:underline">{t("emailTemplates.auditLink")} →</Link>
       </p>
 
       {editingFooter && (

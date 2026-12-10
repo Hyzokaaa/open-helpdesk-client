@@ -1,5 +1,4 @@
 import useTranslation from "@modules/app/i18n/useTranslation";
-import { canBeAssignee } from "../domain/can-be-assignee";
 import { collectTicketPeople, findPerson } from "../domain/ticket-people";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
@@ -21,8 +20,6 @@ import {
   uploadToTicket,
 } from "@modules/attachment/services/attachment.service";
 import {
-  WorkspaceMember,
-  listMembers,
   SlaPolicy,
   getSlaPolicy,
 } from "@modules/workspace/services/workspace.service";
@@ -36,6 +33,8 @@ import { listCategories, listProjects, type TicketCategoryDto, type Project } fr
 import useWebSocket from "@modules/shared/hooks/useWebSocket";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
 import { useMembershipChanged } from "@modules/workspace/domain/membership-events";
+import type { PersonCard } from "@modules/shared/domain/person-summary";
+import type { CardMember } from "../components/MemberLink";
 import { P } from "@modules/workspace/domain/permissions";
 
 interface UseTicketDetailOptions {
@@ -53,7 +52,8 @@ export default function useTicketDetail({ workspaceSlug, ticketId, isPlanLimitEr
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [attachments, setAttachments] = useState<TicketAttachment[]>([]);
   const [participants, setParticipants] = useState<TicketParticipant[]>([]);
-  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  // The authors and the mentioned of the comments, as the comments page brings them
+  const [commentPeople, setCommentPeople] = useState<Record<string, PersonCard>>({});
   const [workspaceTags, setWorkspaceTags] = useState<Tag[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
@@ -82,7 +82,7 @@ export default function useTicketDetail({ workspaceSlug, ticketId, isPlanLimitEr
 
   const fetchComments = () => {
     if (!workspaceSlug || !ticketId) return;
-    listComments(workspaceSlug, ticketId).then((res) => setComments(res.items));
+    listComments(workspaceSlug, ticketId).then((res) => { setComments(res.items); setCommentPeople(res.people ?? {}); });
   };
 
   const fetchAttachments = () => {
@@ -102,16 +102,18 @@ export default function useTicketDetail({ workspaceSlug, ticketId, isPlanLimitEr
     fetchParticipants();
   }, [workspaceSlug, ticketId]);
 
-  // A system admin joining the workspace now shows up as an assignee, follower and mention
+  // A system admin joining the workspace now shows up with their card and as a mention
   useMembershipChanged(workspaceSlug, () => {
-    if (workspaceSlug) listMembers(workspaceSlug).then(setMembers).catch(() => {});
+    if (!workspaceSlug) return;
+    fetchTicket();
+    fetchComments();
+    fetchParticipants();
   });
 
   // Only the lists this member may read: a refused request is recorded as a denied access.
   // Customers get their ticket's names from the ticket itself.
   useEffect(() => {
     if (!workspaceSlug || permLoading) return;
-    if (can(P.WORKSPACE_MEMBERS_VIEW)) listMembers(workspaceSlug).then(setMembers).catch(() => {});
     if (can(P.TAG_VIEW)) listTags(workspaceSlug).then(setWorkspaceTags).catch(() => {});
     if (can(P.DEPARTMENT_VIEW)) listDepartments(workspaceSlug).then(setDepartments).catch(() => {});
     if (can(P.ORGANIZATION_VIEW)) listOrganizations(workspaceSlug).then(setOrganizations).catch(() => {});
@@ -162,8 +164,19 @@ export default function useTicketDetail({ workspaceSlug, ticketId, isPlanLimitEr
     [workspaceSlug, ticketId],
   );
 
-  // Members without workspace.members.view get no member list; the ticket and its
-  // comments carry the names of the people involved instead.
+  // The people of the ticket with their card, as the ticket, its comments and its followers bring them.
+  // Whoever may not see the members gets no cards, as before: only the names below.
+  const canSeeMembers = !permLoading && can(P.WORKSPACE_MEMBERS_VIEW);
+  const members = useMemo<CardMember[]>(() => {
+    if (!canSeeMembers) return [];
+    const cards = new Map<string, CardMember>();
+    for (const p of participants) {
+      if (p.workspaceRole) cards.set(p.userId, { userId: p.userId, firstName: p.firstName, lastName: p.lastName, email: p.email, role: p.workspaceRole, avatarUrl: p.avatarUrl ?? null });
+    }
+    for (const p of [...Object.values(commentPeople), ...Object.values(ticket?.people ?? {})]) cards.set(p.userId, p);
+    return [...cards.values()];
+  }, [canSeeMembers, participants, commentPeople, ticket?.people]);
+  // The ticket and its comments carry the names of the people involved, also of those who left
   const people = useMemo(() => collectTicketPeople({ ticket, comments }), [ticket, comments]);
   const getPerson = (userId: string) => findPerson(userId, members, people);
 
@@ -171,10 +184,6 @@ export default function useTicketDetail({ workspaceSlug, ticketId, isPlanLimitEr
     const p = getPerson(userId);
     return p ? `${p.firstName} ${p.lastName}` : userId;
   };
-
-  const assignableMembers = members.filter(
-    (m) => canBeAssignee(m.role),
-  );
 
   return {
     ticket, setTicket,
@@ -202,6 +211,5 @@ export default function useTicketDetail({ workspaceSlug, ticketId, isPlanLimitEr
     handleDroppedFiles,
     getMemberName,
     getPerson,
-    assignableMembers,
   };
 }

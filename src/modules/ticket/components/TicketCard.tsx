@@ -2,9 +2,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { TicketListItem } from "../services/ticket.service";
 import type { Tag } from "@modules/tag/services/tag.service";
-import type { WorkspaceMember } from "@modules/workspace/services/workspace.service";
 import UserAvatar from "@modules/user/components/UserAvatar";
-import { isTeamRole } from "@modules/workspace/domain/team-role";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 
@@ -18,14 +16,13 @@ const PRIORITY_BORDER: Record<string, string> = {
 interface Props {
   ticket: TicketListItem;
   tags: Tag[];
-  members: WorkspaceMember[];
   categoryName?: string;
   onClick: () => void;
   tEnum: (ns: string, key: string) => string;
   disabled?: boolean;
 }
 
-export default function TicketCard({ ticket, tags, members, categoryName, onClick, tEnum, disabled }: Props) {
+export default function TicketCard({ ticket, tags, categoryName, onClick, tEnum, disabled }: Props) {
   const { t } = useTranslation();
   const formatDate = useFormatDate();
   const {
@@ -42,7 +39,8 @@ export default function TicketCard({ ticket, tags, members, categoryName, onClic
     transition,
   };
 
-  const assignee = members.find((m) => m.userId === ticket.assigneeId);
+  // The ticket brings its assignee; a customer's list does not, and shows nobody
+  const assignee = ticket.assignee;
 
   const ticketTags = ticket.tagIds
     .map((id) => tags.find((t) => t.id === id))
@@ -85,7 +83,7 @@ export default function TicketCard({ ticket, tags, members, categoryName, onClic
           </p>
         </div>
         {assignee && (
-          <UserAvatar avatarUrl={assignee.avatarUrl} userId={assignee.userId} firstName={assignee.firstName} lastName={assignee.lastName} team={isTeamRole(assignee.role)} size="sm" className="mt-0.5" />
+          <UserAvatar avatarUrl={assignee.avatarUrl} userId={assignee.id} firstName={assignee.firstName} lastName={assignee.lastName} team size="sm" className="mt-0.5" />
         )}
       </div>
 

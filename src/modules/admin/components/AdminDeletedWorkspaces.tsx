@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import { toast } from "react-toastify";
+import clsx from "clsx";
 import ActionMenu from "@modules/app/modules/ui/components/ActionMenu/ActionMenu";
 import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/ConfirmModal";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import { HttpResponseError } from "@modules/app/modules/http/domain/http";
@@ -12,6 +17,13 @@ import {
   purgeDeletedWorkspace,
   restoreDeletedWorkspace,
 } from "@modules/workspace/services/workspace.service";
+
+const COLUMNS: TableColumn[] = [
+  { key: "name", labelKey: "admin.col.name", hideable: false },
+  { key: "slug", labelKey: "admin.col.slug" },
+  { key: "deletedBy", labelKey: "workspaceDelete.deletedBy" },
+  { key: "purgeAt", labelKey: "workspaceDelete.purgeDate" },
+];
 
 interface Props {
   /** Bumped by the page after a deletion, to reload the list. */
@@ -30,6 +42,7 @@ export default function AdminDeletedWorkspaces({ refreshKey, onRestored }: Props
   const [items, setItems] = useState<DeletedWorkspace[]>([]);
   const [purging, setPurging] = useState<DeletedWorkspace | null>(null);
   const [exporting, setExporting] = useState<DeletedWorkspace | null>(null);
+  const table = useTableLayout("admin.deleted-workspaces", COLUMNS);
 
   const load = () => {
     listDeletedWorkspaces("all").then(setItems).catch(() => setItems([]));
@@ -82,23 +95,27 @@ export default function AdminDeletedWorkspaces({ refreshKey, onRestored }: Props
       <h3 className="text-base font-body-bold text-heading mb-1">{t("workspaceDelete.adminTitle")}</h3>
       <p className="text-sm text-muted mb-3">{t("workspaceDelete.adminIntro")}</p>
       <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
-        <table className="w-full">
+        <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full", table.tableClassName)}>
           <thead>
-            <tr className="border-b border-border-card bg-surface-hover">
-              <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("admin.col.name")}</th>
-              <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("admin.col.slug")}</th>
-              <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("workspaceDelete.deletedBy")}</th>
-              <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("workspaceDelete.purgeDate")}</th>
-              <th className="px-2 py-3 w-10" />
-            </tr>
+            <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)}>
+              {(col) => (
+                <ColumnHeader key={col.key} layout={table.headerProps(col.key)} className={col.className}>
+                  {t(col.labelKey)}
+                </ColumnHeader>
+              )}
+            </LayoutHeaderRow>
           </thead>
           <tbody>
             {items.map((ws) => (
               <tr key={ws.id} className="border-b border-border-row">
-                <td className="px-4 py-3 text-sm font-body-semibold text-heading">{ws.name}</td>
-                <td className="px-4 py-3 text-sm text-muted">{ws.slug}</td>
-                <td className="px-4 py-3 text-sm text-muted">{ws.deletedBy ?? "—"}</td>
-                <td className="px-4 py-3 text-sm text-muted">{ws.purgeAt ? formatDate(ws.purgeAt) : "—"}</td>
+                {table.columns.map((col) => (
+                  <td key={col.key} className={clsx("px-4 py-3 text-sm", col.key === "name" ? "font-body-semibold text-heading" : "text-muted", col.className)}>
+                    {col.key === "name" && ws.name}
+                    {col.key === "slug" && ws.slug}
+                    {col.key === "deletedBy" && (ws.deletedBy ?? "—")}
+                    {col.key === "purgeAt" && (ws.purgeAt ? formatDate(ws.purgeAt) : "—")}
+                  </td>
+                ))}
                 <td className="px-2 py-3">
                   <ActionMenu label={t("common.moreActions")} items={[
                     { label: t("workspaceDelete.restore"), onClick: () => restore(ws) },

@@ -44,6 +44,8 @@ import {
   updateMemberPreferences,
 } from "../services/workspace.service";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 const ROLES = ["admin", "supervisor", "agent", "user"] as const;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const roleColor = (r: string) => (r === "admin" ? "primary" as const : r === "agent" ? "blue" as const : "gray" as const);
@@ -53,7 +55,8 @@ const roleColor = (r: string) => (r === "admin" ? "primary" as const : r === "ag
  * preferences (when this workspace alone has them) and suspending or removing them.
  */
 export default function WorkspaceMemberPage() {
-  const { workspaceSlug, userId } = useParams();
+  const { userId } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const slug = workspaceSlug ?? "";
   const navigate = useNavigate();
   const { t, tEnum, formatDate } = useTranslationWithDate();
@@ -70,7 +73,7 @@ export default function WorkspaceMemberPage() {
 
   // Back to the list they are on: contacts have theirs
   const isContact = member?.role === "user";
-  const listPath = `/dashboard/workspaces/${slug}/${isContact ? "contacts" : "members"}`;
+  const listPath = workspacePath(slug, `${isContact ? "contacts" : "members"}`);
   const listLabel = t(isContact ? "sidebar.contacts" : "sidebar.members");
 
   useEffect(() => {
@@ -143,7 +146,7 @@ export default function WorkspaceMemberPage() {
       <ActionMenu
         label={t("common.moreActions")}
         items={[
-          ...(can(P.REPORT_VIEW) && !isContact ? [{ label: t("members.viewStats"), onClick: () => navigate(`/dashboard/workspaces/${slug}/stats/${userId}`) }] : []),
+          ...(can(P.REPORT_VIEW) && !isContact ? [{ label: t("members.viewStats"), onClick: () => navigate(workspacePath(slug, `stats/${userId}`)) }] : []),
           // What is the person's own account: under the same rule as their profile
           ...(member.lockReason === null && !isMe ? [
             { label: t("person.sendReset"), onClick: () => setConfirm("reset") },
@@ -196,7 +199,7 @@ export default function WorkspaceMemberPage() {
           {organizations && organizations.length === 0 ? (
             <span className="text-sm text-muted">
               {t("person.noOrganizations")}{" "}
-              <Link to={`/dashboard/workspaces/${slug}/organizations`} className="text-primary hover:underline">{t("person.createOrganization")}</Link>
+              <Link to={workspacePath(slug, `organizations`)} className="text-primary hover:underline">{t("person.createOrganization")}</Link>
             </span>
           ) : (
             <div className="w-full sm:w-56">
@@ -267,7 +270,7 @@ export default function WorkspaceMemberPage() {
       <CustomerEmailsCard
         allStopped={member.emailsDisabled}
         stoppedBy={emailReason && (emailReason.by === "rule"
-          ? <>{t("person.stoppedByRule")}{" "}<Link to={`/dashboard/workspaces/${slug}/email-rules`} className="text-primary hover:underline">{emailReason.ruleName}</Link></>
+          ? <>{t("person.stoppedByRule")}{" "}<Link to={workspacePath(slug, `email-rules`)} className="text-primary hover:underline">{emailReason.ruleName}</Link></>
           : t("person.stoppedBy").replace("{name}", emailReason.userName))}
         muted={member.mutedCustomerNotices}
         status={statusOf("emails")}

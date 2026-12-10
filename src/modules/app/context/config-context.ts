@@ -53,6 +53,8 @@ export interface ConfigContextProps {
   avatarStyle: AvatarStyle;
   /** Takes the installation's style just saved in this tab, without reloading */
   setInstallationAvatarStyle: (style: AvatarStyle) => void;
+  /** After the AI provider is saved or turned off in Administration, without a reload. */
+  setInstallationAiEnabled: (enabled: boolean) => void;
   /** Where tickets open in the installation (workspaces and people may choose otherwise). */
   ticketOpenMode: TicketOpenMode;
   /** Takes the installation's choice just saved in this tab, without reloading */
@@ -82,6 +84,7 @@ export const ConfigContext = createContext<ConfigContextProps>({
   brandIcon: null,
   avatarStyle: DEFAULT_AVATAR_STYLE,
   setInstallationAvatarStyle: () => {},
+  setInstallationAiEnabled: () => {},
   ticketOpenMode: DEFAULT_TICKET_OPEN_MODE,
   setInstallationTicketOpenMode: () => {},
 });

@@ -55,6 +55,10 @@ export interface NotificationPreferences {
   matrixTicketUnassigned: boolean;
   matrixCommentCreated: boolean;
   matrixTransferRequest: boolean;
+  /** Notices of what the person did themselves, on each channel. */
+  inAppOwnActions: boolean;
+  emailOwnActions: boolean;
+  matrixOwnActions: boolean;
   matrixUnattendedReply: boolean;
   matrixMentioned: boolean;
   bellUnreadOnly: boolean;

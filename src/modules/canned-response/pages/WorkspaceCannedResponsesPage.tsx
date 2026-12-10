@@ -1,5 +1,6 @@
+import clsx from "clsx";
 import { useEffect, useState, useRef } from "react";
-import { useParams } from "react-router";
+
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import MiniEditor, { MiniEditorRef } from "@modules/app/modules/ui/components/MiniEditor/MiniEditor";
@@ -22,11 +23,23 @@ import {
   deleteCannedResponse,
 } from "../services/canned-response.service";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
+
+const COLUMNS: TableColumn[] = [
+  { key: "title", labelKey: "cannedResponses.titleLabel", hideable: false },
+  { key: "content", labelKey: "cannedResponses.content" },
+];
+
 export default function WorkspaceCannedResponsesPage() {
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { can } = usePermissions(workspaceSlug);
   const { t } = useTranslation();
   const { isPlanLimitError, PlanGate } = useExtensions();
+  const table = useTableLayout("workspace.canned-responses", COLUMNS);
   const [responses, setResponses] = useState<CannedResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [showSheet, setShowSheet] = useState(false);
@@ -147,31 +160,33 @@ export default function WorkspaceCannedResponsesPage() {
         <EmptyState bordered icon="cannedResponses" title={t("emptyState.cannedResponses.title")} description={t("emptyState.cannedResponses.description")} />
       ) : (
         <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
-          <table className="w-full">
+          <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full", table.tableClassName)}>
             <thead>
-              <tr className="border-b border-border-card bg-surface-hover">
-                <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">
-                  {t("cannedResponses.titleLabel")}
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">
-                  {t("cannedResponses.content")}
-                </th>
-                <th className="px-2 py-3 w-10" />
-              </tr>
+              <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)}>
+                {(col) => (
+                  <ColumnHeader key={col.key} layout={table.headerProps(col.key)} className={col.className}>
+                    {t(col.labelKey)}
+                  </ColumnHeader>
+                )}
+              </LayoutHeaderRow>
             </thead>
             <tbody>
               {responses.map((r) => (
                 <tr key={r.id} className="border-b border-border-row">
-                  <td className="px-4 py-3">
-                    <span className="text-sm font-body-semibold text-heading">
-                      {r.title}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="text-sm text-subtle truncate block max-w-md">
-                      {r.content.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')}
-                    </span>
-                  </td>
+                  {table.columns.map((col) => (
+                    <td key={col.key} className={clsx("px-4 py-3", col.className)}>
+                      {col.key === "title" && (
+                        <span className="text-sm font-body-semibold text-heading">
+                          {r.title}
+                        </span>
+                      )}
+                      {col.key === "content" && (
+                        <span className={clsx("text-sm text-subtle truncate block", !table.tableStyle && "max-w-md")}>
+                          {r.content.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')}
+                        </span>
+                      )}
+                    </td>
+                  ))}
                   <td className="px-2 py-3">
                     <ActionMenu label={t("common.moreActions")}
                       items={[

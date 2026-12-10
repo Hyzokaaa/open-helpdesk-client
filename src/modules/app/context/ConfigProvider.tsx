@@ -11,6 +11,7 @@ import { measureIcon, showWebManifest } from "../utils/web-manifest";
 import { brandIconUrl, brandWebManifest, iconTypeOf, type BrandIcon } from "../domain/web-manifest";
 import { effectiveAvatarStyle, type AvatarStyle } from "@modules/user/domain/avatar-style";
 import { effectiveTicketOpenMode, type TicketOpenMode } from "@modules/ticket/domain/ticket-open-mode";
+import { onlyWorkspaceOf, setDomainWorkspaceSlug } from "@modules/workspace/domain/workspace-path";
 
 function applyNameSplit(fullName: string): { name: string; subtitle: string } {
   const endsWithHelpdesk = fullName.toLowerCase().endsWith("helpdesk");
@@ -74,6 +75,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
           setSiteLanguage(resolved.find((ws) => ws.defaultLanguage)?.defaultLanguage);
           // Known as suspended from the start: its views show the suspended screen at once
           for (const ws of resolved) if (ws.suspended) notifyWorkspaceSuspended(ws.slug, null);
+          // Its pages drop the slug from here on: the portal and the team's pages at the root
+          setDomainWorkspaceSlug(onlyWorkspaceOf(resolved));
           setDomainWorkspaces(resolved);
         }
       }
@@ -151,7 +154,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   }, [loading, brandName, brandSubtitle, brandIcon]);
 
   return (
-    <ConfigContext.Provider value={{ saasMode, paymentGateways, defaultGateway, paddleClientToken, paddleEnvironment, aiEnabled, emailConfigured, sessionRememberDays, appUrl, systemEmailFrom, upgradeNotificationsEnabled, analytics, loading, domainWorkspaces, updateDomainWorkspaceAccess, brandName, brandSubtitle, brandLogo, brandIcon, installationName, avatarStyle, setInstallationAvatarStyle: setAvatarStyle, ticketOpenMode, setInstallationTicketOpenMode: setTicketOpenMode }}>
+    <ConfigContext.Provider value={{ saasMode, paymentGateways, defaultGateway, paddleClientToken, paddleEnvironment, aiEnabled, emailConfigured, sessionRememberDays, appUrl, systemEmailFrom, upgradeNotificationsEnabled, analytics, loading, domainWorkspaces, updateDomainWorkspaceAccess, brandName, brandSubtitle, brandLogo, brandIcon, installationName, avatarStyle, setInstallationAvatarStyle: setAvatarStyle, setInstallationAiEnabled: setAiEnabled, ticketOpenMode, setInstallationTicketOpenMode: setTicketOpenMode }}>
       {children}
     </ConfigContext.Provider>
   );

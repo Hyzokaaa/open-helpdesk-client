@@ -6,10 +6,11 @@ import useUser from "@modules/user/hooks/useUser";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
 import { P } from "@modules/workspace/domain/permissions";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
 /** Room kept between a member card and the window's edges. */
 const MARGIN = 8;
 
-export type CardMember = { userId: string; firstName: string; lastName: string; email: string; role: string; avatarUrl?: string | null };
+export type CardMember = { userId: string; firstName: string; lastName: string; email: string | null; role: string; avatarUrl?: string | null };
 
 interface TriggerProps {
   userId: string;
@@ -70,7 +71,7 @@ export function MemberCardTrigger({ userId, members, navigate, workspaceSlug, an
         ref={ref}
         type="button"
         tabIndex={focusable ? undefined : -1}
-        onClick={() => workspaceSlug && canOpenStats && navigate(`/dashboard/workspaces/${workspaceSlug}/stats/${userId}`)}
+        onClick={() => workspaceSlug && canOpenStats && navigate(workspacePath(workspaceSlug, `stats/${userId}`))}
         onMouseEnter={handleEnter}
         onMouseLeave={() => setShow(false)}
         onFocus={handleEnter}
@@ -88,7 +89,7 @@ export function MemberCardTrigger({ userId, members, navigate, workspaceSlug, an
           <UserAvatar avatarUrl={m.avatarUrl} userId={m.userId} firstName={m.firstName} lastName={m.lastName} team={isTeamRole(m.role)} size="lg" />
           <div className="min-w-0">
             <p className="text-sm font-body-semibold text-heading">{m.firstName} {m.lastName}</p>
-            <p className="text-xs text-muted mt-0.5 break-all">{m.email}</p>
+            {m.email && <p className="text-xs text-muted mt-0.5 break-all">{m.email}</p>}
             {m.role && <p className="text-xs text-subtle mt-1 capitalize">{m.role}</p>}
           </div>
         </div>,

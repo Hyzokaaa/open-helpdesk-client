@@ -1,6 +1,7 @@
 import { listEmails } from "@modules/workspace/domain/invitation-email";
+import clsx from "clsx";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router";
+
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import Pagination from "@modules/app/modules/ui/components/Pagination/Pagination";
 import { scrollToTopOf } from "@modules/app/domain/core/scroll-root";
@@ -9,17 +10,18 @@ import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState
 import { DEFAULT_PAGE_SIZE, readPageSize, savePageSize } from "@modules/app/domain/core/pagination";
 import { LOCAL_STORAGE_KEY } from "@modules/app/domain/core/local-storage";
 import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
-import FilterPopover, { FilterChip, buildInitialState, getActiveFilterCount, getFilterChips, type FilterSection, type FilterState } from "@modules/app/modules/ui/components/FilterPopover/FilterPopover";
+import FilterPopover, { FilterChip, buildInitialState, getActiveFilterCount, getFilterChips, removeFilterChip, selectedValues, type FilterSection, type FilterState } from "@modules/app/modules/ui/components/FilterPopover/FilterPopover";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
 import { P } from "@modules/workspace/domain/permissions";
-import { listMembers, WorkspaceMember } from "@modules/workspace/services/workspace.service";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useExtensions from "@modules/app/extensions/useExtensions";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import {
+  AuditActor,
   AuditLogItem,
   AuditLogFilters,
   listAuditLog,
+  lookupAuditActors,
 } from "../services/audit-log.service";
 import { formatDetailValue, formatInlineValue, isStructuredValue } from "../domain/audit-metadata";
 import { actionLabelKey, commentPreview, describeChanges, emailReasonText, emailSummary, emailTemplateSummary, ticketReferencesConvertedSummary, fieldLabel, formatChange, isCommentAction, isEmailAction, isEmailProblem, isSkippedEmailSend, isTechnicalField, metadataValueLabel, ticketStatusName, ticketStatusOrder, type ReferenceNames } from "../domain/audit-summary";
@@ -30,6 +32,20 @@ import { listProjects, listCategories } from "@modules/project/services/project.
 import { listOrganizations } from "@modules/organization/services/organization.service";
 import { listTags } from "@modules/tag/services/tag.service";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
+
+/** `stacked`: where the cell goes in the stacked row below 640px, whatever the person's column order. */
+const COLUMNS: (TableColumn & { stacked: string })[] = [
+  { key: "action", labelKey: "auditLog.col.action", hideable: false, stacked: "order-1 flex-1 min-w-0" },
+  { key: "entity", labelKey: "auditLog.col.entity", stacked: "order-4" },
+  { key: "user", labelKey: "auditLog.col.user", stacked: "order-5" },
+  { key: "details", labelKey: "auditLog.col.details", stacked: "order-3 basis-full min-w-0" },
+  { key: "date", labelKey: "auditLog.col.date", stacked: "order-2 shrink-0" },
+];
 /** Names by id for the references old entries stored as bare ids; a list the user cannot read stays out. */
 async function loadReferenceNames(slug: string, lang: string): Promise<ReferenceNames> {
   const silent = { silent: true };
@@ -196,9 +212,10 @@ const ACTION_COLORS: Record<string, "primary" | "yellow" | "green" | "red" | "gr
 };
 
 export default function WorkspaceAuditLogPage() {
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { can } = usePermissions(workspaceSlug);
   const { t, lang } = useTranslation();
+  const table = useTableLayout("workspace.audit-log", COLUMNS);
   const { PlanGate } = useExtensions();
   const formatDate = useFormatDate();
 
@@ -206,7 +223,8 @@ export default function WorkspaceAuditLogPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState<'permission' | 'upgrade' | false>(false);
-  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  // Who acted, as the pages of the log brought them: name, and whether still a member
+  const [actors, setActors] = useState<Record<string, AuditActor>>({});
   const [filters, setFilters] = useState<AuditLogFilters>(() => ({ page: 1, limit: readPageSize(LOCAL_STORAGE_KEY.PAGE_SIZE_AUDIT) }));
   const listTopRef = useRef<HTMLDivElement>(null);
   const [searchInput, setSearchInput] = useState("");
@@ -214,21 +232,29 @@ export default function WorkspaceAuditLogPage() {
   const [referenceNames, setReferenceNames] = useState<ReferenceNames>({});
   const canViewLog = can(P.AUDIT_LOG_VIEW);
 
+  const actorLabel = useCallback((a: AuditActor) => {
+    const name = `${a.firstName} ${a.lastName}`.trim() || a.email;
+    return a.isMember ? name : `${name} (${t("auditLog.formerMember")})`;
+  }, [t]);
+
   const filterSections: FilterSection[] = useMemo(() => [
     { key: "actions", label: t("auditLog.col.action"), type: "multi", options: actionOptions("workspace", t as (k: string) => string) },
     { key: "entityTypes", label: t("auditLog.col.entity"), type: "multi", options: ENTITY_TYPES.map(e => ({ value: e, label: entityTypeLabel(e, t as (k: string) => string) })) },
     { key: "categories", label: t("auditLog.col.category"), type: "multi", options: CATEGORIES.map(c => ({ value: c, label: t(`auditLog.category.${c}` as any) || c })) },
-    { key: "userIds", label: t("auditLog.col.user"), type: "multi", options: members.map(m => ({ value: m.userId, label: `${m.firstName} ${m.lastName}` })) },
-  ], [t, members]);
+    {
+      key: "userIds", label: t("auditLog.col.user"), type: "lookup", options: [],
+      // Who acted here, also those who left, searched on the server
+      search: (q: string) => workspaceSlug
+        ? lookupAuditActors(workspaceSlug, q).then((found) => found.map((a) => ({ value: a.userId, label: actorLabel(a) })))
+        : Promise.resolve([]),
+    },
+  ], [t, workspaceSlug, actorLabel]);
 
   const [filterState, setFilterState] = useState<FilterState>(() => buildInitialState(filterSections));
 
   const handleFilterChange = (newState: FilterState) => {
     setFilterState(newState);
-    const getSelected = (key: string) => {
-      const val = newState[key];
-      return val?.type === "multi" && val.selected.length > 0 ? val.selected : undefined;
-    };
+    const getSelected = (key: string) => selectedValues(newState, key);
     setFilters({
       ...filters,
       actions: getSelected("actions"),
@@ -260,6 +286,7 @@ export default function WorkspaceAuditLogPage() {
       .then((res) => {
         setItems(res.items);
         setTotal(res.total);
+        if (res.actors) setActors((known) => ({ ...known, ...res.actors }));
         setDenied(false);
       })
       .catch((err) => {
@@ -272,10 +299,6 @@ export default function WorkspaceAuditLogPage() {
   };
 
   useEffect(() => {
-    if (workspaceSlug) listMembers(workspaceSlug).then(setMembers);
-  }, [workspaceSlug]);
-
-  useEffect(() => {
     if (!workspaceSlug || !canViewLog) return;
     let cancelled = false;
     loadReferenceNames(workspaceSlug, lang).then((names) => { if (!cancelled) setReferenceNames(names); });
@@ -286,15 +309,11 @@ export default function WorkspaceAuditLogPage() {
     fetchLog();
   }, [workspaceSlug, filters]);
 
-  const getMemberName = (userId: string) => {
-    const m = members.find((m) => m.userId === userId);
-    return m ? `${m.firstName} ${m.lastName}` : userId.slice(0, 8) + "...";
-  };
-
-  /** A member by the member list; someone no longer in the workspace by the name the server sent. */
+  /** Who acted as the page brought them, marked when no longer a member; the bare id when unknown. */
   const actorName = (userId: string, userName?: string | null) => {
-    if (members.some((m) => m.userId === userId)) return getMemberName(userId);
-    return userName ? `${userName} (${t("auditLog.formerMember")})` : getMemberName(userId);
+    const actor = actors[userId];
+    if (actor) return actorLabel(actor);
+    return userName ?? userId.slice(0, 8) + "...";
   };
 
 
@@ -346,18 +365,7 @@ export default function WorkspaceAuditLogPage() {
             <FilterChip
               key={chip.key}
               label={chip.label}
-              onRemove={() => {
-                if (chip.summary) {
-                  handleFilterChange({ ...filterState, [chip.sectionKey]: { type: "multi", selected: [] } });
-                } else {
-                  const val = filterState[chip.sectionKey];
-                  if (val?.type === "multi") {
-                    handleFilterChange({ ...filterState, [chip.sectionKey]: { type: "multi", selected: val.selected.filter(v => v !== chip.value) } });
-                  } else {
-                    handleFilterChange({ ...filterState, [chip.sectionKey]: { type: "single", value: undefined } });
-                  }
-                }
-              }}
+              onRemove={() => handleFilterChange(removeFilterChip(filterState, chip))}
             />
           ))}
           <button
@@ -395,46 +403,46 @@ export default function WorkspaceAuditLogPage() {
           <div className={`overflow-x-auto rounded-lg transition-opacity ${loading ? "opacity-50 pointer-events-none" : ""}`}>
             {/* Below 640px each row is stacked (action and date on top, details below, entity, user and View last):
                 six columns do not fit a phone, and the cut-off ones were the details and the date */}
-            <table className="w-full block sm:table">
+            {/* A fixed width from the person's layout must not stretch the stacked rows on a phone */}
+            <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full block sm:table", table.tableStyle && "max-sm:!w-full", table.tableClassName)}>
               <thead className="hidden sm:table-header-group">
-                <tr className="border-b border-border-card bg-surface-hover">
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("auditLog.col.action")}</th>
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("auditLog.col.entity")}</th>
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("auditLog.col.user")}</th>
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("auditLog.col.details")}</th>
-                  <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("auditLog.col.date")}</th>
-                  <th className="px-4 py-3" />
-                </tr>
+                <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)}>
+                  {(col) => (
+                    <ColumnHeader key={col.key} layout={table.headerProps(col.key)} className={col.className}>
+                      {t(col.labelKey)}
+                    </ColumnHeader>
+                  )}
+                </LayoutHeaderRow>
               </thead>
               <tbody className="block sm:table-row-group">
                 {items.map((item) => (
                   <tr key={item.id} className="border-b border-border-row flex flex-wrap items-baseline gap-x-3 gap-y-1.5 px-4 py-3 sm:table-row sm:p-0">
-                    <td className="order-1 flex-1 min-w-0 sm:px-4 sm:py-3">
-                      <div className="flex flex-wrap items-center gap-1">
-                        <StatusBadge
-                          label={t(actionLabelKey(item.action, item.metadata) as any)}
-                          color={actionColor(item.action, item.metadata)}
-                          size="xs"
-                        />
-                        <SourceBadge source={item.source} t={t} />
-                      </div>
-                    </td>
-                    <td className="order-4 sm:px-4 sm:py-3">
-                      <span className="text-xs text-muted">{entityTypeLabel(item.entityType, t as (k: string) => string)}</span>
-                    </td>
-                    <td className="order-5 sm:px-4 sm:py-3">
-                      <span className="text-sm text-body">
-                        {item.userId ? actorName(item.userId, item.userName) : t("auditLog.system")}
-                      </span>
-                    </td>
-                    <td className="order-3 basis-full min-w-0 sm:px-4 sm:py-3">
-                      <MetadataSummary metadata={item.metadata} action={item.action} t={t} search={filters.search} names={referenceNames} />
-                    </td>
-                    <td className="order-2 shrink-0 sm:px-4 sm:py-3">
-                      <span className="text-xs text-muted">
-                        {formatDate(item.createdAt)}
-                      </span>
-                    </td>
+                    {table.columns.map((col) => (
+                      <td key={col.key} className={clsx(col.stacked, "sm:px-4 sm:py-3", col.className)}>
+                        {col.key === "action" && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <StatusBadge
+                              label={t(actionLabelKey(item.action, item.metadata) as any)}
+                              color={actionColor(item.action, item.metadata)}
+                              size="xs"
+                            />
+                            <SourceBadge source={item.source} t={t} />
+                          </div>
+                        )}
+                        {col.key === "entity" && <span className="text-xs text-muted">{entityTypeLabel(item.entityType, t as (k: string) => string)}</span>}
+                        {col.key === "user" && (
+                          <span className="text-sm text-body">
+                            {item.userId ? actorName(item.userId, item.userName) : t("auditLog.system")}
+                          </span>
+                        )}
+                        {col.key === "details" && <MetadataSummary metadata={item.metadata} action={item.action} t={t} search={filters.search} names={referenceNames} />}
+                        {col.key === "date" && (
+                          <span className="text-xs text-muted">
+                            {formatDate(item.createdAt)}
+                          </span>
+                        )}
+                      </td>
+                    ))}
                     <td className="order-6 ml-auto sm:ml-0 sm:px-4 sm:py-3">
                       {(() => {
                         const hasMetadataMatch = filters.search && item.metadata && JSON.stringify(item.metadata).toLowerCase().includes(filters.search.toLowerCase());

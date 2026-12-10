@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
-import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
-import { SortableContext, horizontalListSortingStrategy } from "@dnd-kit/sortable";
-import SortableTh from "@modules/app/modules/ui/components/SortableTh/SortableTh";
-import useColumnDrag from "@modules/shared/hooks/useColumnDrag";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
 import { type OrganizationSortKey, type SortOrder, nextSort, sortOrganizations } from "../domain/organization-sort";
-import { useParams } from "react-router";
+
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
@@ -21,7 +21,6 @@ import { P } from "@modules/workspace/domain/permissions";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { TranslationKey } from "@modules/app/i18n/translations";
 import { HttpResponseError } from "@modules/app/modules/http/domain/http";
-import Select from "@modules/app/modules/ui/components/Select/Select";
 import {
   type Organization,
   type OrganizationMember,
@@ -35,21 +34,20 @@ import {
   addOrganizationMember,
   removeOrganizationMember,
 } from "../services/organization.service";
-import {
-  listMembers,
-  type WorkspaceMember,
-} from "@modules/workspace/services/workspace.service";
+import type { StaffLookupItem } from "@modules/workspace/services/workspace.service";
+import PersonLookupField from "@modules/workspace/components/PersonLookupField";
 import { normalizeOrganizationReference, suggestOrganizationReference } from "../domain/organization-reference";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 /** The server's reasons a reference is refused, by their stable code, in the user's language. */
 const REFERENCE_ERRORS: Record<string, TranslationKey> = {
   "organization-reference-invalid": "organizations.referenceInvalid",
   "organization-reference-taken": "organizations.referenceTaken",
 };
 
-/** The list's columns, in their usual order; each can be dragged to another place, like the ticket list's. */
-const ORGANIZATION_COLUMNS: { key: string; labelKey: TranslationKey; className?: string; numeric?: boolean; sortKey?: OrganizationSortKey }[] = [
-  { key: "name", labelKey: "organizations.name", sortKey: "name" },
+/** The list's columns, in their usual order; each can be moved, resized or hidden, like the ticket list's. */
+const ORGANIZATION_COLUMNS: (TableColumn & { numeric?: boolean; sortKey?: OrganizationSortKey })[] = [
+  { key: "name", labelKey: "organizations.name", sortKey: "name", hideable: false },
   { key: "domains", labelKey: "organizations.domains", className: "hidden md:table-cell" },
   { key: "members", labelKey: "organizations.members", className: "hidden sm:table-cell", numeric: true, sortKey: "members" },
   { key: "openTickets", labelKey: "organizations.openTickets", numeric: true, sortKey: "openTickets" },
@@ -57,11 +55,10 @@ const ORGANIZATION_COLUMNS: { key: string; labelKey: TranslationKey; className?:
 ];
 
 export default function WorkspaceOrganizationsPage() {
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { can } = usePermissions(workspaceSlug);
   const { t } = useTranslation();
-  const { order, handleDragEnd, reorder } = useColumnDrag(ORGANIZATION_COLUMNS.map((c) => c.key));
-  const sensors = useSensors(useSensor(PointerSensor));
+  const table = useTableLayout("workspace.organizations", ORGANIZATION_COLUMNS);
   // Until a column is clicked the list keeps the server's order
   const [sort, setSort] = useState<{ key: OrganizationSortKey | null; order: SortOrder }>({ key: null, order: "ASC" });
 
@@ -94,8 +91,8 @@ export default function WorkspaceOrganizationsPage() {
 
   // Members state (for edit sheet)
   const [orgMembers, setOrgMembers] = useState<OrganizationMember[]>([]);
-  const [allContacts, setAllContacts] = useState<WorkspaceMember[]>([]);
-  const [addMemberUserId, setAddMemberUserId] = useState<string | null>(null);
+  const [addMember, setAddMember] = useState<StaffLookupItem | null>(null);
+  const addMemberUserId = addMember?.userId ?? null;
   const [membersLoading, setMembersLoading] = useState(false);
 
   const canManage = can(P.ORGANIZATION_MANAGE);
@@ -114,7 +111,6 @@ export default function WorkspaceOrganizationsPage() {
 
   useEffect(() => {
     fetchOrganizations();
-    if (workspaceSlug) listMembers(workspaceSlug).then(setAllContacts).catch(() => {});
   }, [workspaceSlug]);
 
   const openCreate = () => {
@@ -146,7 +142,7 @@ export default function WorkspaceOrganizationsPage() {
     setOriginalReference(org.reference ?? "");
     setSheet({ mode: "edit", org });
     setOrgMembers([]);
-    setAddMemberUserId(null);
+    setAddMember(null);
     if (workspaceSlug) {
       setMembersLoading(true);
       listOrganizationMembers(workspaceSlug, org.id)
@@ -262,7 +258,7 @@ export default function WorkspaceOrganizationsPage() {
     if (!workspaceSlug || !sheet || sheet.mode !== "edit" || !addMemberUserId) return;
     try {
       await addOrganizationMember(workspaceSlug, sheet.org.id, addMemberUserId);
-      setAddMemberUserId(null);
+      setAddMember(null);
       const members = await listOrganizationMembers(workspaceSlug, sheet.org.id);
       setOrgMembers(members);
       toast.success(t("organizations.memberAdded"));
@@ -282,9 +278,6 @@ export default function WorkspaceOrganizationsPage() {
     }
   };
 
-  const availableContacts = allContacts.filter(
-    (c) => !orgMembers.some((m) => m.userId === c.userId),
-  );
 
   const editingLogo = sheet?.mode === "edit" ? sheet.org.logo : null;
   const query = search.toLowerCase();
@@ -330,30 +323,24 @@ export default function WorkspaceOrganizationsPage() {
             action={<Button size="sm" color="light" onClick={() => setSearch("")}>{t("emptyState.clearFilters")}</Button>}
           />
         ) : (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
-          <table className="w-full">
+          <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full", table.tableClassName)}>
             <thead>
-              <SortableContext items={order} strategy={horizontalListSortingStrategy}>
-              <tr className="border-b border-border-card bg-surface-hover">
-                <th className="px-4 py-3 w-10" />
-                {reorder(ORGANIZATION_COLUMNS).map((col) => (
-                  <SortableTh
+              <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)} before={<th className="px-4 py-3 w-10" />}>
+                {(col) => (
+                  <ColumnHeader
                     key={col.key}
-                    id={col.key}
-                    sortable={!!col.sortKey}
-                    onClick={() => col.sortKey && setSort((current) => nextSort(current, col.sortKey!))}
-                    className={clsx(col.className, col.numeric && "[&>div]:justify-end")}
+                    layout={table.headerProps(col.key)}
+                    field={col.sortKey}
+                    sort={sort.key ? { by: sort.key, order: sort.order === "ASC" ? "asc" : "desc" } : null}
+                    onSort={(key) => setSort((current) => nextSort(current, key))}
+                    align={col.numeric ? "right" : "left"}
+                    className={col.className}
                   >
                     {t(col.labelKey)}
-                    {col.sortKey && sort.key === col.sortKey && (
-                      <span className="text-primary">{sort.order === "ASC" ? "↑" : "↓"}</span>
-                    )}
-                  </SortableTh>
-                ))}
-                {canManage && <th className="px-2 py-3 w-10" />}
-              </tr>
-              </SortableContext>
+                  </ColumnHeader>
+                )}
+              </LayoutHeaderRow>
             </thead>
             <tbody>
               {visibleOrganizations.map((org) => (
@@ -367,7 +354,7 @@ export default function WorkspaceOrganizationsPage() {
                       </div>
                     )}
                   </td>
-                  {reorder(ORGANIZATION_COLUMNS).map((col) => (
+                  {table.columns.map((col) => (
                     <td key={col.key} className={clsx("px-4 py-2.5", col.className, col.numeric && "text-right")}>
                       {col.key === "name" && (
                         <>
@@ -389,7 +376,7 @@ export default function WorkspaceOrganizationsPage() {
                           )
                         )}
                         {org.description && (
-                          <p className="text-xs text-muted truncate max-w-xs">{org.description}</p>
+                          <p className={clsx("text-xs text-muted truncate", !table.tableStyle && "max-w-xs")}>{org.description}</p>
                         )}
                         </>
                       )}
@@ -407,20 +394,19 @@ export default function WorkspaceOrganizationsPage() {
                       {col.key === "totalTickets" && <span className="text-xs text-muted">{org.tickets ? org.tickets.total : "—"}</span>}
                     </td>
                   ))}
-                  {canManage && (
-                    <td className="px-2 py-2.5 text-right">
+                  <td className="px-2 py-2.5 text-right">
+                    {canManage && (
                       <ActionMenu label={t("common.moreActions")} items={[
                         { label: t("common.edit"), onClick: () => openEdit(org) },
                         { label: t("common.delete"), onClick: () => setDeleteId(org.id), danger: true },
                       ]} />
-                    </td>
-                  )}
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        </DndContext>
         )}
         </>
       )}
@@ -432,32 +418,37 @@ export default function WorkspaceOrganizationsPage() {
             {sheet.mode === "create" ? t("organizations.new") : t("organizations.editTitle")}
           </h2>
           <form onSubmit={handleSubmit}>
-            <FormInput label={t("organizations.name")} required>
-              <Input placeholder="ABC Company" value={name} onChange={setName} autoFocus />
-            </FormInput>
-            <FormInput label={t("organizations.reference")} className="max-w-xs">
-              <div className="flex items-center gap-2">
-                <Input
-                  placeholder={suggestedReference || "ABC"}
-                  value={reference}
-                  onChange={changeReference}
-                  maxLength={10}
-                  invalid={!!referenceError}
-                  describedBy="organization-reference-hint"
-                />
-                {suggestedReference && (
-                  <Button size="sm" color="light" type="button" className="shrink-0" onClick={() => changeReference(suggestedReference)}>
-                    {t("organizations.useReference").replace("{reference}", suggestedReference)}
-                  </Button>
-                )}
+            {/* Name and its short reference side by side, each as wide as it needs; the hint below has the whole width */}
+            <div className="flex items-start gap-3">
+              <div className="flex-1 min-w-0">
+                <FormInput label={t("organizations.name")} required className="mb-1">
+                  <Input placeholder="ABC Company" value={name} onChange={setName} autoFocus />
+                </FormInput>
               </div>
-              <p
-                id="organization-reference-hint"
-                className={referenceError ? "text-exs text-red-600 dark:text-red-400 mt-1" : "text-exs text-muted mt-1"}
-              >
-                {referenceError ?? t("organizations.referenceHint")}
-              </p>
-            </FormInput>
+              <div className="w-36 shrink-0">
+                <FormInput label={t("organizations.reference")} className="mb-1">
+                  <Input
+                    placeholder={suggestedReference || "ABC"}
+                    value={reference}
+                    onChange={changeReference}
+                    maxLength={10}
+                    invalid={!!referenceError}
+                    describedBy="organization-reference-hint"
+                  />
+                </FormInput>
+              </div>
+            </div>
+            <p
+              id="organization-reference-hint"
+              className={referenceError ? "text-exs text-red-600 dark:text-red-400 mb-4" : "text-exs text-muted mb-4"}
+            >
+              {referenceError ?? t("organizations.referenceHint")}
+            </p>
+            {suggestedReference && (
+              <button type="button" onClick={() => changeReference(suggestedReference)} className="-mt-3 mb-4 text-exs text-primary hover:underline cursor-pointer font-body-semibold">
+                {t("organizations.useReference").replace("{reference}", suggestedReference)}
+              </button>
+            )}
             <FormInput label={t("organizations.description")}>
               <Input placeholder={t("organizations.descriptionPlaceholder")} value={description} onChange={setDescription} />
             </FormInput>
@@ -511,15 +502,16 @@ export default function WorkspaceOrganizationsPage() {
                   {t("organizations.members")} ({orgMembers.length})
                 </p>
 
-                {canManage && availableContacts.length > 0 && (
+                {canManage && (
                   <div className="flex gap-2 mb-3">
                     <div className="flex-1">
-                      <Select
-                        options={availableContacts}
-                        label={(c) => `${c.firstName} ${c.lastName} (${c.email})`}
-                        value={(c) => c.userId === addMemberUserId}
-                        onChange={(c) => setAddMemberUserId(c.userId)}
+                      <PersonLookupField
+                        workspaceSlug={workspaceSlug!}
+                        value={addMember}
+                        onChange={setAddMember}
+                        excludeIds={orgMembers.map((m) => m.userId)}
                         placeholder={t("organizations.addMember")}
+                        ariaLabel={t("organizations.addMember")}
                       />
                     </div>
                     <Button type="button" size="sm" disabled={!addMemberUserId} onClick={handleAddMember}>

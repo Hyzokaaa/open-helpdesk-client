@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import clsx from "clsx";
 import { Link } from "react-router";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import Button from "@modules/app/modules/ui/components/Button/Button";
-import Select from "@modules/app/modules/ui/components/Select/Select";
 import Pagination from "@modules/app/modules/ui/components/Pagination/Pagination";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/ConfirmModal";
@@ -13,7 +12,13 @@ import useFormatDate from "@modules/app/hooks/useFormatDate";
 import { inputClass } from "@modules/app/modules/ui/shared/domain/input-class";
 import { DEFAULT_PAGE_SIZE } from "@modules/app/domain/core/pagination";
 import { HttpResponseError } from "@modules/app/modules/http/domain/http";
-import { listWorkspaces, Workspace } from "@modules/workspace/services/workspace.service";
+import type { Workspace } from "@modules/workspace/services/workspace.service";
+import LookupField from "@modules/app/modules/ui/components/LookupField/LookupField";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import { listWorkspaceDirectory } from "../services/admin.service";
 import DeletedWorkspacesPage from "@modules/workspace/pages/DeletedWorkspacesPage";
 import DeletedTicketSheet from "../components/DeletedTicketSheet";
 import {
@@ -29,6 +34,14 @@ import {
 type Tab = DeletedItemKind | "workspace";
 const TABS: Tab[] = [...DELETED_ITEM_KINDS, "workspace"];
 
+/** The table's columns, the same for every kind of item. */
+const COLUMNS: TableColumn[] = [
+  { key: "name", labelKey: "admin.col.name", hideable: false },
+  { key: "workspace", labelKey: "deletedItems.col.workspace" },
+  { key: "deletedAt", labelKey: "workspaceDelete.deletedOn", className: "whitespace-nowrap" },
+  { key: "deletedBy", labelKey: "deletedItems.col.deletedBy" },
+];
+
 /**
  * Everything deleted that can still come back, from every workspace: system administrators read it
  * (a ticket whole, with its conversation) and restore it.
@@ -39,8 +52,8 @@ export default function AdminDeletedItemsPage() {
   const [tab, setTab] = useState<Tab>("ticket");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
-  const [workspaceId, setWorkspaceId] = useState<string>("");
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const workspaceId = workspace?.id ?? "";
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(DEFAULT_PAGE_SIZE);
   const [data, setData] = useState<DeletedItemsPage | null>(null);
@@ -48,10 +61,7 @@ export default function AdminDeletedItemsPage() {
   const [confirming, setConfirming] = useState<DeletedItem | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
-
-  useEffect(() => {
-    listWorkspaces({ sortBy: "name", sortOrder: "ASC" }).then(setWorkspaces).catch(() => setWorkspaces([]));
-  }, []);
+  const table = useTableLayout("admin.deleted-items", COLUMNS);
 
   // Typing waits a moment before it asks the server
   useEffect(() => {
@@ -100,9 +110,6 @@ export default function AdminDeletedItemsPage() {
     }
   };
 
-  const workspaceOptions = useMemo(() => [null, ...workspaces], [workspaces]);
-  const th = "px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase";
-
   return (
     <div className="w-full">
       <div className="mb-4">
@@ -147,16 +154,23 @@ export default function AdminDeletedItemsPage() {
               aria-label={t("deletedItems.search")}
               className={inputClass({ size: "sm", full: false, extra: "w-full sm:max-w-xs" })}
             />
-            <div className="sm:w-64">
-              <Select
-                options={workspaceOptions}
-                label={(w) => (w ? w.name : t("deletedItems.allWorkspaces"))}
-                value={(w) => (w?.id ?? "") === workspaceId}
-                onChange={(w) => { setWorkspaceId(w?.id ?? ""); setPage(1); }}
-                searchable
-                ariaLabel={t("deletedItems.workspaceFilter")}
-              />
-            </div>
+            {/* Typed rather than listed: an installation can have thousands of workspaces */}
+            <LookupField
+              className="sm:w-64"
+              value={workspace}
+              onChange={(w) => { setWorkspace(w); setPage(1); }}
+              search={(q) => listWorkspaceDirectory({ q, page: 1, limit: 10 }).then((p) => p.items)}
+              getId={(w) => w.id}
+              getLabel={(w) => w.name}
+              renderOption={(w) => (
+                <span className="block min-w-0">
+                  <span className="block text-sm text-body truncate">{w.name}</span>
+                  <span className="block text-exs text-muted truncate">{w.slug}</span>
+                </span>
+              )}
+              placeholder={t("deletedItems.allWorkspacesSearch")}
+              ariaLabel={t("deletedItems.workspaceFilter")}
+            />
           </div>
 
           {failed ? (
@@ -173,26 +187,32 @@ export default function AdminDeletedItemsPage() {
           ) : (
             <>
               <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
-                <table className="w-full">
+                <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full", table.tableClassName)}>
                   <thead>
-                    <tr className="border-b border-border-card bg-surface-hover">
-                      <th className={th}>{t("admin.col.name")}</th>
-                      <th className={th}>{t("deletedItems.col.workspace")}</th>
-                      <th className={th}>{t("workspaceDelete.deletedOn")}</th>
-                      <th className={th}>{t("deletedItems.col.deletedBy")}</th>
-                      <th className="px-4 py-3 w-px"><span className="sr-only">{t("admin.col.actions")}</span></th>
-                    </tr>
+                    <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)}>
+                      {(col) => (
+                        <ColumnHeader key={col.key} layout={table.headerProps(col.key)} className={col.className}>
+                          {t(col.labelKey)}
+                        </ColumnHeader>
+                      )}
+                    </LayoutHeaderRow>
                   </thead>
                   <tbody>
                     {data.items.map((item) => (
                       <tr key={item.id} className="border-b border-border-row last:border-b-0">
-                        <td className="px-4 py-3 text-sm">
-                          {item.reference && <span className="text-muted font-mono text-xs mr-2">{item.reference}</span>}
-                          <span className="font-body-semibold text-heading">{item.name}</span>
-                        </td>
-                        <td className="px-4 py-3 text-sm text-muted">{item.workspace.name}</td>
-                        <td className="px-4 py-3 text-sm text-muted whitespace-nowrap">{formatDate(item.deletedAt)}</td>
-                        <td className="px-4 py-3 text-sm text-muted">{personName(item.deletedBy) ?? "—"}</td>
+                        {table.columns.map((col) => (
+                          <td key={col.key} className={clsx("px-4 py-3 text-sm", col.key !== "name" && "text-muted", col.className)}>
+                            {col.key === "name" && (
+                              <>
+                                {item.reference && <span className="text-muted font-mono text-xs mr-2">{item.reference}</span>}
+                                <span className="font-body-semibold text-heading">{item.name}</span>
+                              </>
+                            )}
+                            {col.key === "workspace" && item.workspace.name}
+                            {col.key === "deletedAt" && formatDate(item.deletedAt)}
+                            {col.key === "deletedBy" && (personName(item.deletedBy) ?? "—")}
+                          </td>
+                        ))}
                         <td className="px-4 py-3"><div className="flex justify-end gap-2">
                           {item.kind === "ticket" && (
                             <Button size="xs" color="light" onClick={() => setViewing(item.id)}>

@@ -30,6 +30,8 @@ export interface BatchInvitationResult {
   email: string;
   status: 'sent' | 'error';
   error?: string;
+  /** Why it failed, to say in the user's language: already-member, already-invited. */
+  code?: string;
   emailSent?: boolean;
   emailFailure?: InvitationEmailFailure;
 }

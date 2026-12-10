@@ -1,19 +1,17 @@
 import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { TicketOpenModeContext, useTicketOpenMode } from "../context/ticket-open-mode-context";
 import { toast } from "react-toastify";
 import clsx from "clsx";
-import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
-import { SortableContext, horizontalListSortingStrategy } from "@dnd-kit/sortable";
-import useColumnDrag from "@modules/shared/hooks/useColumnDrag";
-import SortableTh from "@modules/app/modules/ui/components/SortableTh/SortableTh";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import ActionMenu from "@modules/app/modules/ui/components/ActionMenu/ActionMenu";
 import useUser from "@modules/user/hooks/useUser";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
-import { useMembershipChanged } from "@modules/workspace/domain/membership-events";
 import { P } from "@modules/workspace/domain/permissions";
 import {
   TicketListItem,
@@ -48,7 +46,7 @@ import Toggle from "@modules/app/modules/ui/components/Toggle/Toggle";
 import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
 import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/ConfirmModal";
 import TicketMemberPickerModal from "../components/TicketMemberPickerModal";
-import { listMembers, type WorkspaceMember } from "@modules/workspace/services/workspace.service";
+import type { StaffChoice } from "@modules/workspace/components/StaffLookupField";
 import TicketBoard from "../components/TicketBoard";
 import TicketStatusModal from "../components/TicketStatusModal";
 import TicketStatusBadge from "@modules/ticket-status/components/TicketStatusBadge";
@@ -70,6 +68,8 @@ import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState
 import { ticketListEmpty } from "../domain/ticket-list-empty";
 import { clampPage, parsePageParam } from "@modules/app/domain/core/pagination";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 // Loaded when a ticket is opened or created: they bring the rich text editor, which the list does not need
 const TicketDetailPage = lazy(() => import("./TicketDetailPage"));
 const TicketCreatePage = lazy(() => import("./TicketCreatePage"));
@@ -78,25 +78,28 @@ interface Column {
   key: string;
   labelKey: string;
   sortable: boolean;
+  hideable?: boolean;
 }
 
 /** Tags a row shows before folding the rest into "+N" */const VISIBLE_ROW_TAGS = 2;
 const BASE_COLUMNS: Column[] = [
   { key: "ticketNumber", labelKey: "tickets.col.number", sortable: true },
-  { key: "name", labelKey: "tickets.col.name", sortable: true },
+  { key: "name", labelKey: "tickets.col.name", sortable: true, hideable: false },
   { key: "category", labelKey: "tickets.col.category", sortable: true },
   { key: "priority", labelKey: "tickets.col.priority", sortable: true },
   { key: "status", labelKey: "tickets.col.status", sortable: true },
   { key: "tags", labelKey: "tickets.col.tags", sortable: false },
   { key: "createdAt", labelKey: "tickets.col.created", sortable: true },
+  // The last thing a person did on it (answered, edited, moved…), as the ticket's page shows it
+  { key: "lastActivityAt", labelKey: "tickets.col.lastUpdated", sortable: true },
 ];
 
 export default function TicketsPage() {
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const navigate = useNavigate();
   const ticketOpenMode = useTicketOpenMode();
   const { loadedFor: ticketOpenModeFor } = useContext(TicketOpenModeContext);
-  const ticketPath = (id: string) => `/dashboard/workspaces/${workspaceSlug}/tickets/${id}`;
+  const ticketPath = (id: string) => workspacePath(workspaceSlug, `tickets/${id}`);
   /**
    * Opens a ticket where this person opens them: in the panel over the list, or on its page. With
    * Ctrl/Cmd or the middle button, its page in a new tab, as a link would.
@@ -147,7 +150,6 @@ export default function TicketsPage() {
   } = useTicketSelection();
 
   const [boardKey, setBoardKey] = useState(0);
-  const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [result, setResult] = useState<PaginatedResult<TicketListItem> | null>(null);
   const [tags, setTags] = useState<Tag[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -173,7 +175,11 @@ export default function TicketsPage() {
   const [createDirty, setCreateDirty] = useState(false);
   const [showDiscard, setShowDiscard] = useState(false);
   const [assignTicketId, setAssignTicketId] = useState<string | null>(null);
-  const [assignTarget, setAssignTarget] = useState<string | null>(null);
+  const [assignTarget, setAssignTarget] = useState<StaffChoice | null>(null);
+  /** The ticket's assignee as the picker shows it, from the ticket itself. */
+  const assigneeChoice = (ticket: TicketListItem): StaffChoice | null => ticket.assignee
+    ? { userId: ticket.assignee.id, firstName: ticket.assignee.firstName, lastName: ticket.assignee.lastName, avatarUrl: ticket.assignee.avatarUrl }
+    : null;
   const [assignMode, setAssignMode] = useState<"assign" | "transfer">("assign");
   const [pickupTarget, setPickupTarget] = useState<TicketListItem | null>(null);
   /** The workspace status a pickup goes to; it starts on the default of the first pickup behaviour. */
@@ -262,8 +268,7 @@ export default function TicketsPage() {
     }
   }, [createDirty]);
 
-  const sensors = useSensors(useSensor(PointerSensor));
-  const { order, handleDragEnd, reorder } = useColumnDrag(COLUMNS.map((c) => c.key));
+  const table = useTableLayout("tickets", COLUMNS);
 
   // Only the lists this member may read: a refused request is recorded as a denied access.
   // Customers get their tickets' names from the tickets themselves.
@@ -274,14 +279,9 @@ export default function TicketsPage() {
     if (can(P.TAG_VIEW)) listTags(workspaceSlug).then((r) => { setTags(r); pruneUnknown({ tagIds: ids(r) }); }).catch(() => {});
     if (can(P.DEPARTMENT_VIEW)) listDepartments(workspaceSlug).then((r) => { setDepartments(r); pruneUnknown({ departmentIds: ids(r) }); }).catch(() => {});
     if (can(P.ORGANIZATION_VIEW)) listOrganizations(workspaceSlug).then((r) => { setOrgs(r); pruneUnknown({ organizationIds: ids(r) }); }).catch(() => {});
-    if (can(P.WORKSPACE_MEMBERS_VIEW)) listMembers(workspaceSlug).then(setMembers).catch(() => {});
     listCategories(workspaceSlug, undefined, { lang }).then((r) => { setCategories(r); pruneUnknown({ categoryIds: ids(r) }); }).catch(() => {});
     if (can(P.PROJECT_VIEW)) listProjects(workspaceSlug).then(setProjects).catch(() => {});
   }, [workspaceSlug, permLoading]);
-  // A system admin joining the workspace now shows up as an assignee
-  useMembershipChanged(workspaceSlug, () => {
-    if (workspaceSlug) listMembers(workspaceSlug).then(setMembers).catch(() => {});
-  });
 
   useEffect(() => {
     if (!permLoading) fetchTickets();
@@ -413,7 +413,6 @@ export default function TicketsPage() {
               reporterId: isReporter ? user?.id : undefined,
             }}
             tags={tags}
-            members={members}
             categories={categories}
             onTicketClick={(id) => openTicket(id)}
             canChangeStatus={can(P.TICKET_CHANGE_STATUS)}
@@ -460,16 +459,17 @@ export default function TicketsPage() {
         )
       ) : (
         <>
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           {/* While the next page loads, the rows stay in place, dimmed, so the page does not jump */}
           <div ref={tableTopRef} aria-busy={loading || undefined} className="relative bg-surface border border-border-card rounded-lg">
           {loading && <div aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5 bg-primary-600 animate-pulse rounded-t-lg z-10" />}
           <div className={clsx("overflow-x-auto rounded-lg transition-opacity", loading && "opacity-50 pointer-events-none")}>
-            <table className="w-full">
+            <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full", table.tableClassName)}>
               <thead>
-                <SortableContext items={order} strategy={horizontalListSortingStrategy}>
-                <tr className="border-b border-border-card bg-surface-hover">
-                  {!isReporter && (
+                <LayoutHeaderRow
+                  layout={table}
+                  labelOf={(col) => t(col.labelKey as any)}
+                  menuClassName="bg-surface-hover sticky right-0"
+                  before={!isReporter && (
                     <th className="pl-4 pr-1 py-3 w-10">
                       <button
                         onClick={() => toggleSelectAll(tickets.map((t) => t.id))}
@@ -486,17 +486,19 @@ export default function TicketsPage() {
                       </button>
                     </th>
                   )}
-                  {reorder(COLUMNS).map((col) => (
-                    <SortableTh key={col.key} id={col.key} sortable={col.sortable} onClick={() => col.sortable && toggleSort(col.key)}>
+                >
+                  {(col) => (
+                    <ColumnHeader
+                      key={col.key}
+                      layout={table.headerProps(col.key)}
+                      field={col.sortable ? col.key : undefined}
+                      sort={filters.sortBy ? { by: filters.sortBy, order: filters.sortOrder === "ASC" ? "asc" : "desc" } : null}
+                      onSort={toggleSort}
+                    >
                       {t(col.labelKey as any)}
-                      {filters.sortBy === col.key && (
-                        <span className="text-primary">{filters.sortOrder === "ASC" ? "↑" : "↓"}</span>
-                      )}
-                    </SortableTh>
-                  ))}
-                  <th className="px-2 py-3 bg-surface-hover sticky right-0 w-10" />
-                </tr>
-                </SortableContext>
+                    </ColumnHeader>
+                  )}
+                </LayoutHeaderRow>
               </thead>
               <tbody>
                 {result.items.map((ticket) => (
@@ -521,11 +523,11 @@ export default function TicketsPage() {
                         </button>
                       </td>
                     )}
-                    {reorder(COLUMNS).map((col) => (
+                    {table.columns.map((col) => (
                       <td key={col.key} className="px-4 py-3">
                         {col.key === "ticketNumber" && <span className="text-sm text-muted font-body-medium whitespace-nowrap">{ticket.ticketNumber}</span>}
                         {col.key === "name" && (
-                          <div className="flex items-center gap-1.5 max-w-xs">
+                          <div className={clsx("flex items-center gap-1.5", !table.tableStyle && "max-w-xs")}>
                             {(ticket.firstResponseBreached || ticket.resolutionBreached) && ticket.status !== "resolved" && ticket.status !== "discarded" && (
                               <span
                                 className="w-2 h-2 rounded-full bg-red-500 shrink-0 animate-pulse"
@@ -577,6 +579,7 @@ export default function TicketsPage() {
                           );
                         })()}
                         {col.key === "createdAt" && <span className="text-xs text-muted whitespace-nowrap">{ticket.createdAt ? formatDate(ticket.createdAt) : "-"}</span>}
+                        {col.key === "lastActivityAt" && <span className="text-xs text-muted whitespace-nowrap">{ticket.lastActivityAt ? formatDate(ticket.lastActivityAt) : "-"}</span>}
                       </td>
                     ))}
                     <td className="px-2 py-3 sticky right-0 bg-surface">
@@ -593,13 +596,13 @@ export default function TicketsPage() {
                           // Closed: back to work only by reopening, with a reason
                           ...(hasDirectAccess && canReopenTicket(ticket, can) ? [{ label: t("reopen.actionEllipsis"), onClick: () => openReopen(ticket.id) }] : []),
                           // Admin/Supervisor: Assign (any ticket, any state except closed)
-                          ...(can(P.TICKET_ASSIGN) && !isClosed ? [{ label: t("tickets.assign"), onClick: () => { setAssignTicketId(ticket.id); setAssignTarget(ticket.assigneeId); setAssignMode("assign"); } }] : []),
+                          ...(can(P.TICKET_ASSIGN) && !isClosed ? [{ label: t("tickets.assign"), onClick: () => { setAssignTicketId(ticket.id); setAssignTarget(assigneeChoice(ticket)); setAssignMode("assign"); } }] : []),
                           // Pickup into a chosen status (only open tickets); it assigns the ticket to whoever picks it up
                           ...(can(P.TICKET_PICKUP) && isOpen ? [{ label: t("tickets.pickup"), onClick: () => { setPickupTarget(ticket); setPickupStatus(defaultStatusOf(ticketStatuses.statuses, PICKUP_STATUSES[0])?.id ?? ""); } }] : []),
                           // Agent: discard an open ticket straight from the queue (spam, duplicates)
                           ...(canDiscardFromQueue(ticket, user?.id, can) ? [{ label: t("tickets.discard"), danger: true, onClick: () => setDiscardTarget(ticket) }] : []),
                           // Agent: Transfer (only if assignee or creator, not closed)
-                          ...(!can(P.TICKET_ASSIGN) && can(P.TICKET_TRANSFER) && isAssigneeOrCreator && !isClosed ? [{ label: t("tickets.transfer"), onClick: () => { setAssignTicketId(ticket.id); setAssignTarget(ticket.assigneeId); setAssignMode("transfer"); } }] : []),
+                          ...(!can(P.TICKET_ASSIGN) && can(P.TICKET_TRANSFER) && isAssigneeOrCreator && !isClosed ? [{ label: t("tickets.transfer"), onClick: () => { setAssignTicketId(ticket.id); setAssignTarget(assigneeChoice(ticket)); setAssignMode("transfer"); } }] : []),
                           // Agent: let go of their own ticket, back to the queue
                           ...(!can(P.TICKET_ASSIGN) && ticket.assigneeId === user?.id && !isClosed ? [{ label: t("ticketDetail.release"), onClick: () => setReleaseTarget(ticket) }] : []),
                           ...(can(P.TICKET_DELETE) && hasDirectAccess ? [{ label: t("tickets.delete"), onClick: () => bulk.setDeleteTicketId(ticket.id), danger: true }] : []),
@@ -621,7 +624,6 @@ export default function TicketsPage() {
             noun={t("pagination.tickets")}
           />
           </div>
-          </DndContext>
         </>
       )}
       </>
@@ -647,7 +649,7 @@ export default function TicketsPage() {
       {reopenTarget && workspaceSlug && (
         <ReopenTicketModal
           ticket={reopenTarget}
-          members={members}
+          workspaceSlug={workspaceSlug}
           canChooseAssignee={can(P.TICKET_ASSIGN)}
           statuses={ticketStatuses.statuses}
           droppedOn={reopenDroppedOn}
@@ -796,7 +798,7 @@ export default function TicketsPage() {
       {assignTicketId && workspaceSlug && (
         <TicketMemberPickerModal
           mode={assignMode}
-          assignableMembers={members.filter((m) => canBeAssignee(m.role))}
+          workspaceSlug={workspaceSlug!}
           currentUserId={user?.id ?? ""}
           initialTarget={assignTarget}
           allowUnassign={!!assignTarget}

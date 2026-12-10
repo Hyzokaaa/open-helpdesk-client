@@ -1,6 +1,6 @@
 import { http } from "@modules/app/modules/http/domain/http";
 import { PaginatedResult } from "@modules/shared/domain/pagination-result";
-import type { PersonSummary } from "@modules/shared/domain/person-summary";
+import type { PersonCard, PersonSummary } from "@modules/shared/domain/person-summary";
 import type { CustomerNotices, CustomerNoticesMuted } from "@modules/shared/domain/customer-notices";
 import { trackEvent } from "@modules/analytics/domain/analytics";
 
@@ -28,6 +28,8 @@ export interface TicketListItem {
   assigneeId: string | null;
   ticketNumber: string;
   createdAt: string | null;
+  /** When a person last acted on it: opened, answered, edited, moved… */
+  lastActivityAt: string | null;
   tagIds: string[];
   departmentId: string | null;
   organizationId: string | null;
@@ -36,6 +38,8 @@ export interface TicketListItem {
   resolutionBreached: boolean;
   /** How many times it was reopened. */
   reopenCount?: number;
+  /** Name and photo of the assignee, for the team; missing on older servers. */
+  assignee?: { id: string; firstName: string; lastName: string; avatarUrl: string | null } | null;
 }
 
 /** Why a closed ticket was reopened; "requester" comes from the portal. */
@@ -102,6 +106,8 @@ export interface TicketDetail {
   assignee?: PersonSummary | null;
   registeredBy?: PersonSummary | null;
   resolvedBy?: PersonSummary | null;
+  /** Its people still in the workspace, by id, for their cards (email only for the team). Missing on older servers. */
+  people?: Record<string, PersonCard>;
   /** The first resolution, kept through reopens; resolvedAt empties while reopened. */
   firstResolvedAt?: string | null;
   reopenCount?: number;
@@ -427,8 +433,13 @@ export interface TicketParticipant {
   userId: string;
   firstName: string;
   lastName: string;
-  email: string;
+  /** Null for a customer. */
+  email: string | null;
+  /** How they take part (follower). */
   role: string;
+  /** Their role in the workspace, for their card; null once they left it. */
+  workspaceRole?: string | null;
+  avatarUrl?: string | null;
 }
 
 export async function listParticipants(

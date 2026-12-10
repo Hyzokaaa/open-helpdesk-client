@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router";
 import { toast } from "react-toastify";
+import clsx from "clsx";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import ActionMenu from "@modules/app/modules/ui/components/ActionMenu/ActionMenu";
 import Card from "@modules/app/modules/ui/components/Card/Card";
@@ -22,8 +23,23 @@ import {
   updateDiscount,
 } from "../services/discount.service";
 import Checkbox from "@modules/app/modules/ui/components/Checkbox/Checkbox";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
 
 const TYPES = ["percentage", "flat"] as const;
+
+/** The table's columns; the description, always set (the code is optional), names the discount. */
+const COLUMNS: TableColumn[] = [
+  { key: "code", labelKey: "discounts.code" },
+  { key: "description", labelKey: "discounts.description", hideable: false },
+  { key: "amount", labelKey: "discounts.amount" },
+  { key: "recur", labelKey: "discounts.recur" },
+  { key: "usage", labelKey: "discounts.usage" },
+  { key: "status", labelKey: "discounts.status" },
+  { key: "expires", labelKey: "discounts.expires" },
+];
 
 export default function AdminDiscountsPage() {
   const { user } = useUser();
@@ -45,6 +61,7 @@ export default function AdminDiscountsPage() {
   const [maxIntervals, setMaxIntervals] = useState("");
   const [usageLimit, setUsageLimit] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
+  const table = useTableLayout("admin.discounts", COLUMNS);
 
   const fetchData = async () => {
     setLoading(true);
@@ -297,39 +314,38 @@ export default function AdminDiscountsPage() {
         <Card className="p-8 text-center text-muted">{t("discounts.empty")}</Card>
       ) : (
         <Card className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full text-sm", table.tableClassName)}>
             <thead>
-              <tr className="border-b border-border-row text-left text-muted">
-                <th className="px-4 py-3 font-body-medium">{t("discounts.code")}</th>
-                <th className="px-4 py-3 font-body-medium">{t("discounts.description")}</th>
-                <th className="px-4 py-3 font-body-medium">{t("discounts.amount")}</th>
-                <th className="px-4 py-3 font-body-medium">{t("discounts.recur")}</th>
-                <th className="px-4 py-3 font-body-medium">{t("discounts.usage")}</th>
-                <th className="px-4 py-3 font-body-medium">{t("discounts.status")}</th>
-                <th className="px-4 py-3 font-body-medium">{t("discounts.expires")}</th>
-                <th className="px-4 py-3" />
-              </tr>
+              <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)}>
+                {(col) => (
+                  <ColumnHeader key={col.key} layout={table.headerProps(col.key)} className={col.className}>
+                    {t(col.labelKey)}
+                  </ColumnHeader>
+                )}
+              </LayoutHeaderRow>
             </thead>
             <tbody>
               {discounts.map((d) => (
                 <tr key={d.id} className="border-b border-border-row last:border-0 hover:bg-hover">
-                  <td className="px-4 py-3 font-mono text-sm">{d.code || "—"}</td>
-                  <td className="px-4 py-3 text-heading">{d.description}</td>
-                  <td className="px-4 py-3">{formatAmount(d)}</td>
-                  <td className="px-4 py-3">
-                    {d.recur
-                      ? d.maximum_recurring_intervals ? `${d.maximum_recurring_intervals} ${t("discounts.cycles")}` : "∞"
-                      : "—"}
-                  </td>
-                  <td className="px-4 py-3">{formatUsage(d)}</td>
-                  <td className="px-4 py-3">
-                    <StatusBadge
-                      color={d.enabled_for_checkout && d.status === "active" ? "green" : "gray"}
-                      label={d.enabled_for_checkout && d.status === "active" ? t("discounts.enabled") : t("discounts.disabled")}
-                      size="xs"
-                    />
-                  </td>
-                  <td className="px-4 py-3 text-muted">{d.expires_at ? formatDate(d.expires_at) : "—"}</td>
+                  {table.columns.map((col) => (
+                    <td key={col.key} className={clsx("px-4 py-3", col.key === "code" && "font-mono text-sm", col.key === "description" && "text-heading", col.key === "expires" && "text-muted", col.className)}>
+                      {col.key === "code" && (d.code || "—")}
+                      {col.key === "description" && d.description}
+                      {col.key === "amount" && formatAmount(d)}
+                      {col.key === "recur" && (d.recur
+                        ? d.maximum_recurring_intervals ? `${d.maximum_recurring_intervals} ${t("discounts.cycles")}` : "∞"
+                        : "—")}
+                      {col.key === "usage" && formatUsage(d)}
+                      {col.key === "status" && (
+                        <StatusBadge
+                          color={d.enabled_for_checkout && d.status === "active" ? "green" : "gray"}
+                          label={d.enabled_for_checkout && d.status === "active" ? t("discounts.enabled") : t("discounts.disabled")}
+                          size="xs"
+                        />
+                      )}
+                      {col.key === "expires" && (d.expires_at ? formatDate(d.expires_at) : "—")}
+                    </td>
+                  ))}
                   <td className="px-4 py-3">
                     <ActionMenu label={t("common.moreActions")}
                       items={[

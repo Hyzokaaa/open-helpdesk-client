@@ -19,6 +19,7 @@ import DeleteWorkspaceModal from "./DeleteWorkspaceModal";
 import FormInput from "@modules/app/modules/ui/components/FormInput/FormInput";
 import Label from "@modules/app/modules/ui/components/Label/Label";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
 const PREFIX_PATTERN = /^[A-Z0-9]{1,10}$/;
 const SAMPLE_RANDOM_CODE = "7QX4M2K";
 /** The organization reference the preview shows, like the server's sample. */
@@ -188,7 +189,7 @@ export default function TicketReferenceSettings({ slug, workspaceName }: Props) 
             .replace("{total}", String(withoutReference.total))
             .replace("{tickets}", String(withoutReference.tickets))
             .replace("{example}", preview)}{" "}
-          <Link to={`/dashboard/workspaces/${slug}/organizations`} className="font-body-semibold underline">
+          <Link to={workspacePath(slug, `organizations`)} className="font-body-semibold underline">
             {t("ticketReference.setOrganizationReferences")}
           </Link>
         </p>

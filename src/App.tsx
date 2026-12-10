@@ -18,6 +18,8 @@ import ProseStyles from "@modules/app/components/ProseStyles";
 import WorkspaceGuard from "@modules/app/components/WorkspaceGuard";
 import PortalGuard from "@modules/app/components/PortalGuard";
 import RootRedirect from "@modules/app/components/RootRedirect";
+import DomainAddressRedirect from "@modules/app/components/DomainAddressRedirect";
+import { onlyWorkspaceOf } from "@modules/workspace/domain/workspace-path";
 import CookieConsentBanner from "@modules/analytics/components/CookieConsentBanner";
 import AnalyticsTracker from "@modules/analytics/components/AnalyticsTracker";
 
@@ -68,6 +70,7 @@ const WorkspaceReportsPage = lazy(() => import("@modules/report/pages/WorkspaceR
 const UserStatsPage = lazy(() => import("@modules/report/pages/UserStatsPage"));
 const AdminSettingsPage = lazy(() => import("@modules/admin/pages/AdminSettingsPage"));
 const AdminAnalyticsPage = lazy(() => import("@modules/admin/pages/AdminAnalyticsPage"));
+const AdminAiUsagePage = lazy(() => import("@modules/admin/pages/AdminAiUsagePage"));
 const AdminDeletedItemsPage = lazy(() => import("@modules/admin/pages/AdminDeletedItemsPage"));
 const AdminUpdatesPage = lazy(() => import("@modules/admin/pages/AdminUpdatesPage"));
 const PortalPage = lazy(() => import("@modules/portal/pages/PortalPage"));
@@ -98,8 +101,46 @@ function DomainGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+/**
+ * The team's pages of a workspace, relative to where they hang: /dashboard/workspaces/:workspaceSlug
+ * on the installation's address (with its own index), the root of the workspace's own domain
+ * (where "/" is the portal's, or the sign-in's).
+ */
+function workspaceRoutes(withIndex = true) {
+  return (
+    <>
+      {withIndex && <Route index element={<Navigate to="tickets" replace />} />}
+      <Route path="settings/:section?" element={<WorkspaceSettingsPage />} />
+      <Route path="settings/email-templates/:kind" element={<EmailTemplateEditorPage />} />
+      <Route path="audit-log" element={<WorkspaceAuditLogPage />} />
+      <Route path="members" element={<WorkspaceMembersPage />} />
+      <Route path="members/:userId" element={<WorkspaceMemberPage />} />
+      <Route path="contacts" element={<WorkspaceContactsPage />} />
+      <Route path="invitations" element={<WorkspaceInvitationsPage />} />
+      <Route path="tags" element={<WorkspaceTagsPage />} />
+      <Route path="departments" element={<WorkspaceDepartmentsPage />} />
+      <Route path="organizations" element={<WorkspaceOrganizationsPage />} />
+      <Route path="projects" element={<WorkspaceProjectsPage />} />
+      <Route path="categories" element={<WorkspaceCategoriesPage />} />
+      <Route path="canned-responses" element={<WorkspaceCannedResponsesPage />} />
+      <Route path="email-rules" element={<WorkspaceEmailRulesPage />} />
+      <Route path="custom-fields" element={<WorkspaceCustomFieldsPage />} />
+      <Route path="knowledge-base" element={<WorkspaceKbPage />} />
+      <Route path="reports" element={<WorkspaceReportsPage />} />
+      <Route path="stats" element={<UserStatsPage />} />
+      <Route path="stats/:userId" element={<UserStatsPage />} />
+      <Route path="tickets" element={<TicketsPage />} />
+      <Route path="tickets/new" element={<TicketCreatePage />} />
+      <Route path="tickets/:ticketId" element={<TicketDetailPage />} />
+    </>
+  );
+}
+
 function AppRoutes() {
   const { extraPublicRoutes, extraDashboardRoutes } = useExtensions();
+  // On a workspace's own domain the portal and the team's pages share the root, with no slug
+  const { domainWorkspaces } = useConfig();
+  const onItsDomain = !!onlyWorkspaceOf(domainWorkspaces);
 
   return (
     <DomainGate>
@@ -118,48 +159,47 @@ function AppRoutes() {
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/onboarding" element={<OnboardingPage />} />
-      <Route element={<PortalGuard />}>
-        <Route path="/portal" element={<PortalPage />} />
-        <Route path="/portal/kb" element={<PortalKbPage />} />
-        <Route path="/portal/kb/:categorySlug" element={<PortalKbCategoryPage />} />
-        <Route path="/portal/kb/article/:articleSlug" element={<PortalKbArticlePage />} />
-        <Route path="/portal/:workspaceSlug" element={<PortalPage />} />
-        <Route path="/portal/:workspaceSlug/kb" element={<PortalKbPage />} />
-        <Route path="/portal/:workspaceSlug/kb/:categorySlug" element={<PortalKbCategoryPage />} />
-        <Route path="/portal/:workspaceSlug/kb/article/:articleSlug" element={<PortalKbArticlePage />} />
-      </Route>
-      <Route path="/portal/tickets/:portalToken" element={<PortalTicketPage />} />
+      {onItsDomain ? (
+        <>
+          <Route element={<PortalGuard />}>
+            <Route path="/kb" element={<PortalKbPage />} />
+            <Route path="/kb/:categorySlug" element={<PortalKbCategoryPage />} />
+            <Route path="/kb/article/:articleSlug" element={<PortalKbArticlePage />} />
+          </Route>
+          {/* A customer's private link stays the same everywhere: it is what emails carry */}
+          <Route path="/portal/tickets/:portalToken" element={<PortalTicketPage />} />
+          {/* The portal's old addresses (bookmarks, widgets): the team's long ones are WorkspaceGuard's */}
+          <Route path="/portal/*" element={<DomainAddressRedirect />} />
+        </>
+      ) : (
+        <>
+          <Route element={<PortalGuard />}>
+            <Route path="/portal" element={<PortalPage />} />
+            <Route path="/portal/kb" element={<PortalKbPage />} />
+            <Route path="/portal/kb/:categorySlug" element={<PortalKbCategoryPage />} />
+            <Route path="/portal/kb/article/:articleSlug" element={<PortalKbArticlePage />} />
+            <Route path="/portal/:workspaceSlug" element={<PortalPage />} />
+            <Route path="/portal/:workspaceSlug/kb" element={<PortalKbPage />} />
+            <Route path="/portal/:workspaceSlug/kb/:categorySlug" element={<PortalKbCategoryPage />} />
+            <Route path="/portal/:workspaceSlug/kb/article/:articleSlug" element={<PortalKbArticlePage />} />
+          </Route>
+          <Route path="/portal/tickets/:portalToken" element={<PortalTicketPage />} />
+        </>
+      )}
       <Route path="/invite/:token" element={<InvitationPage />} />
       <Route element={<ProtectedRoute />}>
+        {onItsDomain && (
+          <Route element={<DashboardLayout />}>
+            <Route element={<WorkspaceGuard />}>{workspaceRoutes(false)}</Route>
+          </Route>
+        )}
         <Route path="/dashboard" element={<DashboardLayout />}>
-          <Route index element={<WorkspacesPage />} />
+          <Route index element={onItsDomain ? <Navigate to="/tickets" replace /> : <WorkspacesPage />} />
           <Route path="portal-link/:token" element={<PortalLinkRedirectPage />} />
           <Route path="portal/:workspaceSlug" element={<PortalHomeRedirectPage />} />
           <Route path="workspaces/new" element={<WorkspaceCreatePage />} />
           <Route element={<WorkspaceGuard />}>
-            <Route path="workspaces/:workspaceSlug" element={<Navigate to="tickets" replace />} />
-            <Route path="workspaces/:workspaceSlug/settings/:section?" element={<WorkspaceSettingsPage />} />
-            <Route path="workspaces/:workspaceSlug/settings/email-templates/:kind" element={<EmailTemplateEditorPage />} />
-            <Route path="workspaces/:workspaceSlug/audit-log" element={<WorkspaceAuditLogPage />} />
-            <Route path="workspaces/:workspaceSlug/members" element={<WorkspaceMembersPage />} />
-            <Route path="workspaces/:workspaceSlug/members/:userId" element={<WorkspaceMemberPage />} />
-            <Route path="workspaces/:workspaceSlug/contacts" element={<WorkspaceContactsPage />} />
-            <Route path="workspaces/:workspaceSlug/invitations" element={<WorkspaceInvitationsPage />} />
-            <Route path="workspaces/:workspaceSlug/tags" element={<WorkspaceTagsPage />} />
-            <Route path="workspaces/:workspaceSlug/departments" element={<WorkspaceDepartmentsPage />} />
-            <Route path="workspaces/:workspaceSlug/organizations" element={<WorkspaceOrganizationsPage />} />
-            <Route path="workspaces/:workspaceSlug/projects" element={<WorkspaceProjectsPage />} />
-            <Route path="workspaces/:workspaceSlug/categories" element={<WorkspaceCategoriesPage />} />
-            <Route path="workspaces/:workspaceSlug/canned-responses" element={<WorkspaceCannedResponsesPage />} />
-            <Route path="workspaces/:workspaceSlug/email-rules" element={<WorkspaceEmailRulesPage />} />
-            <Route path="workspaces/:workspaceSlug/custom-fields" element={<WorkspaceCustomFieldsPage />} />
-            <Route path="workspaces/:workspaceSlug/knowledge-base" element={<WorkspaceKbPage />} />
-            <Route path="workspaces/:workspaceSlug/reports" element={<WorkspaceReportsPage />} />
-            <Route path="workspaces/:workspaceSlug/stats" element={<UserStatsPage />} />
-            <Route path="workspaces/:workspaceSlug/stats/:userId" element={<UserStatsPage />} />
-            <Route path="workspaces/:workspaceSlug/tickets" element={<TicketsPage />} />
-            <Route path="workspaces/:workspaceSlug/tickets/new" element={<TicketCreatePage />} />
-            <Route path="workspaces/:workspaceSlug/tickets/:ticketId" element={<TicketDetailPage />} />
+            <Route path="workspaces/:workspaceSlug">{workspaceRoutes()}</Route>
           </Route>
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="settings" element={<Navigate to="account" replace />} />
@@ -185,6 +225,7 @@ function AppRoutes() {
             <Route path="admin/settings/:section?" element={<AdminSettingsPage />} />
             <Route path="admin/updates" element={<AdminUpdatesPage />} />
             <Route path="admin/deleted" element={<AdminDeletedItemsPage />} />
+            <Route path="admin/ai-usage" element={<AdminAiUsagePage />} />
           </Route>
         </Route>
       </Route>

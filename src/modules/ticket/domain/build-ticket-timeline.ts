@@ -19,7 +19,8 @@ export interface TimelineActivity {
 
 export interface TimelineComment {
   id: string;
-  authorId: string;
+  /** Null for an automatic message. */
+  authorId: string | null;
   createdAt: string | null;
 }
 

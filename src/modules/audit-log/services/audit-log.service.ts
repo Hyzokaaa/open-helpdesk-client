@@ -16,6 +16,23 @@ export interface AuditLogItem {
   createdAt: string;
 }
 
+/** Someone who acted in the workspace, as the audit log names them, also once they left. */
+export interface AuditActor {
+  userId: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  /** Their role in the workspace now; null when they are not a member. */
+  role: string | null;
+  isMember: boolean;
+  isSystemAdmin: boolean;
+}
+
+/** A page of the log with the people who acted on it, by id. Missing on older servers. */
+export interface AuditLogPage extends PaginatedResult<AuditLogItem> {
+  actors?: Record<string, AuditActor>;
+}
+
 export interface AuditLogFilters {
   actions?: string[];
   entityTypes?: string[];
@@ -52,14 +69,20 @@ export async function listAuditLog(
   workspaceSlug: string,
   filters: AuditLogFilters = {},
   options?: { silent?: boolean },
-): Promise<PaginatedResult<AuditLogItem>> {
+): Promise<AuditLogPage> {
   const params = new URLSearchParams();
   applyFilters(params, filters);
 
-  const res = await http.get<PaginatedResult<AuditLogItem>>(
+  const res = await http.get<AuditLogPage>(
     `/workspaces/${workspaceSlug}/audit-log?${params}`,
     options?.silent ? { headers: { 'X-Silent-Errors': 'true' } } : undefined,
   );
+  return res.data;
+}
+
+/** Who acted in the workspace matching what was typed (the first ones with nothing typed), for the person filter. */
+export async function lookupAuditActors(workspaceSlug: string, q: string): Promise<AuditActor[]> {
+  const res = await http.get<AuditActor[]>(`/workspaces/${workspaceSlug}/audit-log/actors`, { params: { q: q || undefined } });
   return res.data;
 }
 

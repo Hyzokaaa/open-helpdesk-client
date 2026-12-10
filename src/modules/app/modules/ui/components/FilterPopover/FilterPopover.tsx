@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import useTranslation from "@modules/app/i18n/useTranslation";
+import useDebouncedValue from "@modules/app/hooks/useDebouncedValue";
 
 export interface FilterOption {
   value: string;
@@ -11,8 +12,11 @@ export interface FilterOption {
 export interface FilterSection {
   key: string;
   label: string;
-  type: "multi" | "single";
+  /** lookup: several values found by asking the server as you type (too many to list); options unused. */
+  type: "multi" | "single" | "lookup";
   options: FilterOption[];
+  /** For lookup: the options matching what was typed, the first ones with nothing typed. */
+  search?: (q: string) => Promise<FilterOption[]>;
 }
 
 /** multi: selected = show only these (empty = no filter = all visible). single: unchanged */
@@ -23,6 +27,10 @@ export interface FilterState {
   } | {
     type: "single";
     value: string | undefined;
+  } | {
+    /** The chosen options keep their label: they may not be among what the server answers next. */
+    type: "lookup";
+    selected: FilterOption[];
   };
 }
 
@@ -37,6 +45,8 @@ export function buildInitialState(sections: FilterSection[]): FilterState {
   for (const s of sections) {
     if (s.type === "multi") {
       state[s.key] = { type: "multi", selected: [] };
+    } else if (s.type === "lookup") {
+      state[s.key] = { type: "lookup", selected: [] };
     } else {
       state[s.key] = { type: "single", value: undefined };
     }
@@ -47,7 +57,7 @@ export function buildInitialState(sections: FilterSection[]): FilterState {
 export function getActiveFilterCount(state: FilterState): number {
   let count = 0;
   for (const val of Object.values(state)) {
-    if (val.type === "multi" && val.selected.length > 0) count++;
+    if ((val.type === "multi" || val.type === "lookup") && val.selected.length > 0) count++;
     if (val.type === "single" && val.value) count++;
   }
   return count;
@@ -78,12 +88,85 @@ export function getFilterChips(sections: FilterSection[], state: FilterState): F
       } else {
         chips.push({ key: s.key, section: s.label, sectionKey: s.key, label: `${s.label}: ${val.selected.length}`, value: "", summary: true });
       }
+    } else if (val.type === "lookup" && val.selected.length > 0) {
+      if (val.selected.length <= MAX_INDIVIDUAL_CHIPS) {
+        for (const opt of val.selected) chips.push({ key: `${s.key}:${opt.value}`, section: s.label, sectionKey: s.key, label: opt.label, value: opt.value });
+      } else {
+        chips.push({ key: s.key, section: s.label, sectionKey: s.key, label: `${s.label}: ${val.selected.length}`, value: "", summary: true });
+      }
     } else if (val.type === "single" && val.value) {
       const opt = s.options.find(o => o.value === val.value);
       chips.push({ key: s.key, section: s.label, sectionKey: s.key, label: opt?.label ?? val.value, value: val.value });
     }
   }
   return chips;
+}
+
+/** The state without what a chip stood for: one value, or the whole section for a summary chip. */
+export function removeFilterChip(state: FilterState, chip: FilterChipData): FilterState {
+  const val = state[chip.sectionKey];
+  if (!val) return state;
+  if (val.type === "single") return { ...state, [chip.sectionKey]: { type: "single", value: undefined } };
+  if (val.type === "lookup") {
+    return { ...state, [chip.sectionKey]: { type: "lookup", selected: chip.summary ? [] : val.selected.filter(o => o.value !== chip.value) } };
+  }
+  return { ...state, [chip.sectionKey]: { type: "multi", selected: chip.summary ? [] : val.selected.filter(v => v !== chip.value) } };
+}
+
+/** The values chosen in a multi or lookup section; undefined when none, so no filter is sent. */
+export function selectedValues(state: FilterState, key: string): string[] | undefined {
+  const val = state[key];
+  if (!val) return undefined;
+  const values = val.type === "multi" ? val.selected : val.type === "lookup" ? val.selected.map(o => o.value) : [];
+  return values.length > 0 ? values : undefined;
+}
+
+const LOOKUP_DELAY = 250;
+
+/** Several values found by asking the server: the chosen ones stay on top, what matches comes below. */
+function LookupFilterSection({ section, selected, onToggle }: {
+  section: FilterSection;
+  selected: FilterOption[];
+  onToggle: (option: FilterOption) => void;
+}) {
+  const { t } = useTranslation();
+  const [search, setSearch] = useState("");
+  const q = useDebouncedValue(search.trim(), LOOKUP_DELAY);
+  const [found, setFound] = useState<FilterOption[]>([]);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!section.search) return;
+    let current = true;
+    section.search(q)
+      .then((options) => { if (current) { setFound(options); setFailed(false); } })
+      .catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [q, section.search]);
+
+  const chosen = new Set(selected.map(o => o.value));
+  const rest = found.filter(o => !chosen.has(o.value));
+
+  return (
+    <div>
+      <input
+        type="text"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder={t("filters.search")}
+        aria-label={section.label}
+        className="w-full mb-2 px-2 py-1 text-xs border border-border-input rounded bg-surface text-body placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-primary-300"
+      />
+      <div className="max-h-64 overflow-y-auto space-y-0.5">
+        {selected.map(opt => <CheckboxRow key={opt.value} label={opt.label} checked onChange={() => onToggle(opt)} />)}
+        {rest.map(opt => <CheckboxRow key={opt.value} label={opt.label} checked={false} onChange={() => onToggle(opt)} />)}
+        {failed && <p role="alert" className="text-exs text-red-600 dark:text-red-400">{t("filters.searchError")}</p>}
+        {!failed && selected.length === 0 && rest.length === 0 && q === search.trim() && (
+          <p className="text-exs text-muted">{t("filters.noMatches")}</p>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function MultiFilterSection({ section, selected, onToggle, onBulkSelect }: {
@@ -209,7 +292,7 @@ export default function FilterPopover({ sections, state, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  const hasMulti = sections.some(s => s.type === "multi" && s.options.length > 10);
+  const hasMulti = sections.some(s => (s.type === "multi" && s.options.length > 10) || s.type === "lookup");
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -232,6 +315,15 @@ export default function FilterPopover({ sections, state, onChange }: Props) {
 
   const bulkSelect = (sectionKey: string, values: string[]) => {
     onChange({ ...state, [sectionKey]: { type: "multi", selected: values } });
+  };
+
+  const toggleLookup = (sectionKey: string, option: FilterOption) => {
+    const section = state[sectionKey];
+    if (!section || section.type !== "lookup") return;
+    const selected = section.selected.some(o => o.value === option.value)
+      ? section.selected.filter(o => o.value !== option.value)
+      : [...section.selected, option];
+    onChange({ ...state, [sectionKey]: { type: "lookup", selected } });
   };
 
   const setSingle = (sectionKey: string, value: string | undefined) => {
@@ -278,6 +370,12 @@ export default function FilterPopover({ sections, state, onChange }: Props) {
                       selected={val.selected}
                       onToggle={(value) => toggleMulti(section.key, value)}
                       onBulkSelect={(values) => bulkSelect(section.key, values)}
+                    />
+                  ) : section.type === "lookup" && val?.type === "lookup" ? (
+                    <LookupFilterSection
+                      section={section}
+                      selected={val.selected}
+                      onToggle={(option) => toggleLookup(section.key, option)}
                     />
                   ) : section.type === "single" && val?.type === "single" ? (
                     <div className="flex flex-wrap gap-1">

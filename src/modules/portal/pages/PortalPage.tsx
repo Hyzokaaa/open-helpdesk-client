@@ -24,6 +24,8 @@ import LanguageToggle from "@modules/app/components/LanguageToggle";
 import usePortalSlug, { usePortalBasePath } from "../hooks/usePortalSlug";
 import usePortalAccess from "../hooks/usePortalAccess";
 
+import { portalTicketPath } from "@modules/workspace/domain/workspace-path";
+import { PROJECT_URL } from "@modules/app/domain/constants/env";
 const t = portalText;
 
 function applyPortalPalette(def: PaletteDefinition) {
@@ -82,6 +84,11 @@ export default function PortalPage() {
     ])
       .then(([data, fields, depts]) => {
         setInfo(data);
+        // Reached by an address the workspace had before: the bar shows the current one
+        const prefix = `/portal/${workspaceSlug}`;
+        if (data.slug && data.slug !== workspaceSlug && window.location.pathname.startsWith(prefix)) {
+          window.history.replaceState(window.history.state, "", `/portal/${data.slug}${window.location.pathname.slice(prefix.length)}${window.location.search}${window.location.hash}`);
+        }
         setCustomFieldDefs(fields);
         setDepartments(depts);
         const paletteName = data.palette ?? DEFAULT_PALETTE;
@@ -291,7 +298,7 @@ export default function PortalPage() {
           {submitted.portalToken ? (
           <>
               <a
-                href={`/portal/tickets/${submitted.portalToken}`}
+                href={portalTicketPath(submitted.portalToken)}
                 target={isWidget ? "_blank" : undefined}
                 rel={isWidget ? "noopener noreferrer" : undefined}
                 className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg text-white bg-primary-600 hover:bg-primary-700 transition"
@@ -334,8 +341,8 @@ export default function PortalPage() {
   }
 
   return (
-    <div className={`${isWidget ? "h-full overflow-y-auto bg-white" : "min-h-screen bg-gray-50 dark:bg-gray-950 py-8 sm:py-12"} px-4`}>
-      <div className={`w-full ${isWidget ? "" : "max-w-lg"} mx-auto ${isWidget ? "py-4" : ""}`}>
+    <div className={`${isWidget ? "h-full overflow-y-auto bg-white" : "min-h-screen bg-gray-50 dark:bg-gray-950 py-6 sm:py-8"} px-4`}>
+      <div className={`w-full ${isWidget ? "" : "max-w-2xl"} mx-auto ${isWidget ? "py-4" : ""}`}>
         {isWidget ? (
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -354,34 +361,48 @@ export default function PortalPage() {
             </button>
           </div>
         ) : (
-          <div className="relative text-center mb-8">
-            <div className="absolute right-0 top-0">
+          <>
+            <div className="flex items-center justify-end gap-3 mb-4">
               <LanguageToggle />
+              <a
+                href="/login?from=portal"
+                className="h-8 px-3 flex items-center gap-1.5 rounded-button border border-primary-600 text-primary-600 dark:text-primary-400 dark:border-primary-400 text-sm font-semibold hover:bg-primary-50 dark:hover:bg-primary-950/40 transition-colors"
+              >
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path fillRule="evenodd" d="M18.685 19.097A9.723 9.723 0 0 0 21.75 12c0-5.385-4.365-9.75-9.75-9.75S2.25 6.615 2.25 12a9.723 9.723 0 0 0 3.065 7.097A9.716 9.716 0 0 0 12 21.75a9.716 9.716 0 0 0 6.685-2.653Zm-12.54-1.285A7.486 7.486 0 0 1 12 15a7.486 7.486 0 0 1 5.855 2.812A8.224 8.224 0 0 1 12 20.25a8.224 8.224 0 0 1-5.855-2.438ZM15.75 9a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z" clipRule="evenodd" />
+                </svg>
+                {t("portal.signIn")}
+              </a>
             </div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">{info.name}</h1>
-            <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">
-              {t("portal.subtitle")}
-            </p>
-          </div>
+            <div className="text-center mb-5">
+              {info.logo && <img src={info.logo} alt="" className="mx-auto mb-3 h-12 max-w-[240px] object-contain" />}
+              <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100 break-words">{info.name}</h1>
+              <p className="text-gray-700 dark:text-gray-300 text-sm mt-1">
+                {t("portal.subtitle")}
+              </p>
+            </div>
+          </>
         )}
 
         {!isWidget && (access?.publicKbEnabled ?? true) && (
           <a
             href={`${basePath}/kb`}
-            className="flex items-center justify-center gap-2 mb-6 px-4 py-3 bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors text-sm text-gray-700 dark:text-gray-300"
+            className="group flex items-center justify-center gap-2.5 mb-4 px-4 py-4 bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm hover:border-gray-300 dark:hover:border-gray-700 transition-colors text-[15px] text-gray-700 dark:text-gray-300"
           >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <svg className="w-5 h-5 text-primary-600 dark:text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" />
             </svg>
             {t("portal.browseKb")}
+            <span aria-hidden="true" className="text-gray-400 group-hover:translate-x-0.5 transition-transform">→</span>
           </a>
         )}
 
-        <div className={isWidget ? "" : "bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-800 p-6"}>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 gap-4">
+        <div className={isWidget ? "" : "bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-800 p-6 sm:p-8"}>
+          <form onSubmit={handleSubmit} className="space-y-5">
+            {/* Side by side on a wide screen, so the whole form fits without scrolling */}
+            <div className={`grid grid-cols-1 gap-4 ${isWidget ? "" : "sm:grid-cols-2"}`}>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-semibold text-gray-800 dark:text-gray-200 mb-1.5">
                   {t("portal.name")} <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -390,11 +411,11 @@ export default function PortalPage() {
                   onChange={(e) => setName(e.target.value)}
                   placeholder={t("portal.namePlaceholder")}
                   required
-                  className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition"
+                  className="w-full px-3.5 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50/60 dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-semibold text-gray-800 dark:text-gray-200 mb-1.5">
                   {t("portal.email")} <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -403,65 +424,34 @@ export default function PortalPage() {
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={t("portal.emailPlaceholder")}
                   required
-                  className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition"
+                  className="w-full px-3.5 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50/60 dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition"
                 />
               </div>
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                {t("portal.subject")} <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder={t("portal.subjectPlaceholder")}
-                required
-                className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition"
-              />
-              {subjectTooShort && (
-                <p className="text-xs text-red-500 mt-1">{t("portal.subjectTooShort")}</p>
-              )}
-            </div>
-
+            {(departments.length > 0 || customFieldDefs.length > 0) && (
+              // Short answers side by side; the subject and the description keep whole rows
+              <div className={`grid grid-cols-1 gap-4 ${isWidget ? "" : "sm:grid-cols-2"}`}>
             {departments.length > 0 && (
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-semibold text-gray-800 dark:text-gray-200 mb-1.5">
                   {t("portal.department")}
                 </label>
                 <select
                   value={departmentId}
                   onChange={(e) => setDepartmentId(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition"
+                  className={`w-full px-3.5 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50/60 dark:bg-gray-800 ${departmentId ? "text-gray-900 dark:text-gray-100" : "text-gray-400 dark:text-gray-500"} focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition`}
                 >
-                  <option value="">{t("portal.selectDepartment")}</option>
+                  <option value="" disabled hidden>{t("portal.selectDepartment")}</option>
                   {departments.map((d) => (
                     <option key={d.id} value={d.id}>{d.name}</option>
                   ))}
                 </select>
               </div>
             )}
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                {t("portal.description")} <span className="text-red-500">*</span>
-              </label>
-              <textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder={t("portal.descriptionPlaceholder")}
-                required
-                rows={isWidget ? 3 : 5}
-                className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition resize-y"
-              />
-            </div>
-
-            {customFieldDefs.length > 0 && (
-              <div className="space-y-4">
-                {customFieldDefs.map((def) => (
-                  <div key={def.id}>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            {customFieldDefs.map((def) => (
+                  <div key={def.id} className={def.type === "multi-select" ? "sm:col-span-2" : undefined}>
+                    <label className="block text-sm font-semibold text-gray-800 dark:text-gray-200 mb-1.5">
                       {def.name} {def.required && <span className="text-red-500">*</span>}
                     </label>
                     {def.type === "text" && (
@@ -470,7 +460,7 @@ export default function PortalPage() {
                         value={(customFieldValues[def.id] as string) ?? ""}
                         onChange={(e) => setCustomFieldValues((prev) => ({ ...prev, [def.id]: e.target.value }))}
                         placeholder={def.name}
-                        className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition"
+                        className="w-full px-3.5 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50/60 dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition"
                       />
                     )}
                     {def.type === "number" && (
@@ -482,16 +472,16 @@ export default function PortalPage() {
                           setCustomFieldValues((prev) => ({ ...prev, [def.id]: v === "" ? null : Number(v) }));
                         }}
                         placeholder={def.name}
-                        className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition"
+                        className="w-full px-3.5 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50/60 dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition"
                       />
                     )}
                     {def.type === "select" && (
                       <select
                         value={(customFieldValues[def.id] as string) ?? ""}
                         onChange={(e) => setCustomFieldValues((prev) => ({ ...prev, [def.id]: e.target.value || null }))}
-                        className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition"
+                        className={`w-full px-3.5 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50/60 dark:bg-gray-800 ${customFieldValues[def.id] ? "text-gray-900 dark:text-gray-100" : "text-gray-400 dark:text-gray-500"} focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition`}
                       >
-                        <option value="">{t("portal.selectOption")}</option>
+                        <option value="" disabled hidden>{t("portal.selectOption")}</option>
                         {(def.options ?? []).map((opt) => (
                           <option key={opt} value={opt}>{opt}</option>
                         ))}
@@ -527,7 +517,7 @@ export default function PortalPage() {
                         type="date"
                         value={(customFieldValues[def.id] as string) ?? ""}
                         onChange={(e) => setCustomFieldValues((prev) => ({ ...prev, [def.id]: e.target.value || null }))}
-                        className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition"
+                        className={`w-full px-3.5 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50/60 dark:bg-gray-800 ${customFieldValues[def.id] ? "text-gray-900 dark:text-gray-100" : "text-gray-400 dark:text-gray-500"} focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition`}
                       />
                     )}
                     {def.type === "checkbox" && (
@@ -547,7 +537,39 @@ export default function PortalPage() {
             )}
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-semibold text-gray-800 dark:text-gray-200 mb-1.5">
+                {t("portal.subject")} <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="text"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder={t("portal.subjectPlaceholder")}
+                required
+                className="w-full px-3.5 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50/60 dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition"
+              />
+              {subjectTooShort && (
+                <p className="text-xs text-red-500 mt-1">{t("portal.subjectTooShort")}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-gray-800 dark:text-gray-200 mb-1.5">
+                {t("portal.description")} <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder={t("portal.descriptionPlaceholder")}
+                required
+                rows={isWidget ? 3 : 5}
+                className="w-full px-3.5 py-2.5 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50/60 dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition resize-y"
+              />
+            </div>
+
+
+            <div>
+              <label className="block text-sm font-semibold text-gray-800 dark:text-gray-200 mb-1.5">
                 {t("portal.attachments")}
               </label>
               <DropZone onFiles={handleDroppedFiles} accept={["image/*", "video/*"]} dropHint={t("drop.hint")}>
@@ -628,7 +650,7 @@ export default function PortalPage() {
             <button
               type="submit"
               disabled={!canSubmit}
-              className="w-full py-2.5 px-4 text-sm font-medium rounded-lg text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition"
+              className="w-full py-3 px-4 text-base font-semibold rounded-lg shadow-sm text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition"
             >
               {submitting ? (
                 <span className="flex items-center justify-center gap-2">
@@ -643,12 +665,9 @@ export default function PortalPage() {
         </div>
 
         {!isWidget && (
-          <div className="text-center text-xs text-gray-400 dark:text-gray-600 mt-6 space-x-3">
-            <span>{t("portal.poweredBy")}</span>
-            <a href="/login?from=portal" className="hover:text-gray-500 dark:hover:text-gray-400 transition-colors">
-              {t("portal.signIn")}
-            </a>
-          </div>
+          <p className="text-center text-xs mt-6">
+            <a href={PROJECT_URL} target="_blank" rel="noopener noreferrer" className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors">{t("portal.poweredBy")}</a>
+          </p>
         )}
       </div>
     </div>

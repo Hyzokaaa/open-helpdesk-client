@@ -25,7 +25,8 @@ import { listCategories } from "@modules/project/services/project.service";
 import type { TicketDetail, PendingTransfer, TicketParticipant } from "../services/ticket.service";
 import type { Draft } from "../hooks/useTicketEdit";
 import type { TicketCategoryDto, Project } from "@modules/project/services/project.service";
-import type { WorkspaceMember, SlaPolicy } from "@modules/workspace/services/workspace.service";
+import type { SlaPolicy } from "@modules/workspace/services/workspace.service";
+import type { CardMember } from "./MemberLink";
 import type { Tag } from "@modules/tag/services/tag.service";
 import type { Department } from "@modules/department/services/department.service";
 import type { Organization } from "@modules/organization/services/organization.service";
@@ -45,7 +46,8 @@ interface TicketDetailSidebarProps {
   isTerminal: boolean;
   pendingTransfer: PendingTransfer | null;
   participants: TicketParticipant[];
-  members: WorkspaceMember[];
+  /** The people of the ticket with a card (role, photo); empty for whoever may not see the members. */
+  members: readonly CardMember[];
   wsCategories: TicketCategoryDto[];
   wsProjects: Project[];
   editCategories: TicketCategoryDto[];

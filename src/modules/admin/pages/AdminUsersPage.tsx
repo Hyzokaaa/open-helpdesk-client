@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
-import { Navigate, useNavigate } from "react-router";
+import { useCallback, useEffect, useState } from "react";
+import { Navigate, useNavigate, useSearchParams } from "react-router";
 import { toast } from "react-toastify";
-import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
-import { SortableContext, horizontalListSortingStrategy } from "@dnd-kit/sortable";
-import useColumnDrag from "@modules/shared/hooks/useColumnDrag";
-import SortableTh from "@modules/app/modules/ui/components/SortableTh/SortableTh";
+import clsx from "clsx";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import ActionMenu from "@modules/app/modules/ui/components/ActionMenu/ActionMenu";
 import Input from "@modules/app/modules/ui/components/Input/Input";
@@ -13,10 +14,16 @@ import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBa
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/ConfirmModal";
 import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
+import Select from "@modules/app/modules/ui/components/Select/Select";
+import Pagination from "@modules/app/modules/ui/components/Pagination/Pagination";
+import SearchInput from "@modules/app/modules/ui/components/SearchInput/SearchInput";
+import useListQuery from "@modules/app/hooks/useListQuery";
 import useUser from "@modules/user/hooks/useUser";
 import {
   UserItem,
-  listAllUsers,
+  UserDirectoryPage,
+  UserDirectoryStatus,
+  listUsersPage,
   createUser,
   toggleSystemAdmin,
   toggleUserActive,
@@ -29,14 +36,29 @@ import Checkbox from "@modules/app/modules/ui/components/Checkbox/Checkbox";
 import SignupOrigin from "../components/SignupOrigin";
 import UserAvatar from "@modules/user/components/UserAvatar";
 
+type UserSortField = "createdAt" | "name" | "email" | "isSystemAdmin" | "isActive" | "signupChannel";
+const USER_SORT_FIELDS: readonly UserSortField[] = ["createdAt", "name", "email", "isSystemAdmin", "isActive", "signupChannel"];
+const STATUSES: UserDirectoryStatus[] = ["all", "active", "inactive", "admins"];
+
+/** The table's columns, each with the server field it sorts by. */
+const COLUMNS: (TableColumn & { sortField: UserSortField })[] = [
+  { key: "name", labelKey: "admin.col.name", sortField: "name", hideable: false },
+  { key: "email", labelKey: "admin.col.email", sortField: "email" },
+  { key: "role", labelKey: "admin.col.role", sortField: "isSystemAdmin" },
+  { key: "status", labelKey: "admin.col.status", sortField: "isActive" },
+  { key: "signupOrigin", labelKey: "admin.col.signupOrigin", sortField: "signupChannel" },
+];
+
 export default function AdminUsersPage() {
   const { user } = useUser();
   const { t } = useTranslation();
 
-  const [users, setUsers] = useState<UserItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [sortBy, setSortBy] = useState("createdAt");
-  const [sortOrder, setSortOrder] = useState<"ASC" | "DESC">("DESC");
+  const list = useListQuery<UserSortField>({ storageKey: "admin-users-page-size", fields: USER_SORT_FIELDS, defaultSort: { by: "createdAt", order: "desc" } });
+  const [params, setParams] = useSearchParams();
+  const status = (STATUSES as string[]).includes(params.get("status") ?? "") ? (params.get("status") as UserDirectoryStatus) : "all";
+  const [data, setData] = useState<UserDirectoryPage | null>(null);
+  const [failed, setFailed] = useState(false);
+  const users = data?.items ?? [];
 
   const [showCreateUser, setShowCreateUser] = useState(false);
   const [firstName, setFirstName] = useState("");
@@ -52,40 +74,36 @@ export default function AdminUsersPage() {
   const [confirmStopEmails, setConfirmStopEmails] = useState<UserItem | null>(null);
   const navigate = useNavigate();
 
-  const activeAdminCount = users.filter(u => u.isSystemAdmin && u.isActive).length;
+  // From the server: the page holds only some of the administrators
+  const activeAdminCount = data?.activeAdmins ?? 0;
 
-  const columnKeys = ["name", "email", "role", "status", "signupOrigin"];
-  const sensors = useSensors(useSensor(PointerSensor));
-  const { order, handleDragEnd, reorder } = useColumnDrag(columnKeys);
+  const table = useTableLayout("admin.users", COLUMNS);
 
-  const columns = [
-    { key: "name", label: t("admin.col.name"), sortable: true, sortField: "firstName" },
-    { key: "email", label: t("admin.col.email"), sortable: true, sortField: "email" },
-    { key: "role", label: t("admin.col.role"), sortable: true, sortField: "isSystemAdmin" },
-    { key: "status", label: t("admin.col.status"), sortable: true, sortField: "isActive" },
-    { key: "signupOrigin", label: t("admin.col.signupOrigin"), sortable: true, sortField: "signupChannel" },
-  ];
+  // Names and emails A→Z first; the rest (role, status, origin) with the notable ones first
+  const toggleSort = (field: string) => list.sortBy(field as UserSortField, field === "name" || field === "email" ? "asc" : "desc");
 
-  const toggleSort = (field: string) => {
-    if (sortBy === field) {
-      setSortOrder((prev) => (prev === "ASC" ? "DESC" : "ASC"));
-    } else {
-      setSortBy(field);
-      setSortOrder("ASC");
-    }
-  };
+  const setStatus = (next: UserDirectoryStatus) =>
+    setParams((prev) => {
+      const out = new URLSearchParams(prev);
+      if (next === "all") out.delete("status");
+      else out.set("status", next);
+      out.delete("page");
+      return out;
+    });
 
-  const fetchData = async () => {
-    setLoading(true);
+  const fetchData = useCallback(async () => {
+    setFailed(false);
     try {
-      const u = await listAllUsers({ sortBy, sortOrder });
-      setUsers(u);
-    } finally {
-      setLoading(false);
+      const page = await listUsersPage({ q: list.query || undefined, status, sort: list.sort.by, order: list.sort.order, page: list.page, limit: list.limit });
+      // The last person of a later page deactivated or filtered out: show the page before
+      if (page.items.length === 0 && page.total > 0 && list.page > 1) list.setPage(Math.ceil(page.total / list.limit));
+      else setData(page);
+    } catch {
+      setFailed(true);
     }
-  };
+  }, [list.query, status, list.sort.by, list.sort.order, list.page, list.limit]);
 
-  useEffect(() => { fetchData(); }, [sortBy, sortOrder]);
+  useEffect(() => { fetchData(); }, [fetchData]);
 
   if (!user?.isSystemAdmin) return <Navigate to="/dashboard" replace />;
 
@@ -132,11 +150,11 @@ export default function AdminUsersPage() {
     try {
       const { emailsDisabled } = await setUserEmailsDisabled(target.id, !target.emailsDisabled);
       setConfirmStopEmails(null);
-      setUsers((all) => all.map((u) => (u.id === target.id ? { ...u, emailsDisabled } : u)));
+      setData((d) => d && { ...d, items: d.items.map((u) => (u.id === target.id ? { ...u, emailsDisabled } : u)) });
     } catch (err: any) { toast.error(err?.message || t("admin.emailsError")); }
   };
 
-  if (loading) return <div className="flex justify-center py-12"><Spinner width={24} /></div>;
+  if (!data && !failed) return <div className="flex justify-center py-12"><Spinner width={24} /></div>;
 
   return (
     <div className="w-full">
@@ -209,35 +227,46 @@ export default function AdminUsersPage() {
         </Sheet>
       )}
 
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-      <div className="bg-surface border border-border-card rounded-lg overflow-hidden">
-        <table className="w-full table-fixed">
+      <div className="flex flex-col sm:flex-row gap-2 mb-3">
+        <SearchInput value={list.search} onChange={list.setSearch} placeholder={t("admin.searchUsers")} />
+        <div className="sm:w-48">
+          <Select
+            options={STATUSES}
+            label={(s) => t(`admin.userStatus.${s}` as const)}
+            value={(s) => s === status}
+            onChange={setStatus}
+            ariaLabel={t("admin.userStatusFilter")}
+          />
+        </div>
+      </div>
+
+      {failed ? (
+        <p className="text-sm text-danger py-6">{t("admin.usersLoadError")}</p>
+      ) : users.length === 0 ? (
+        <p className="text-sm text-muted py-6">{t(list.query || status !== "all" ? "admin.usersNoMatches" : "admin.usersEmpty")}</p>
+      ) : (
+      <>
+      <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
+        <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full table-fixed", table.tableClassName)}>
           <thead>
-            <SortableContext items={order} strategy={horizontalListSortingStrategy}>
-            <tr className="border-b border-border-card bg-surface-hover">
-              {reorder(columns).map((col) => (
-                <SortableTh
+            <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)} menuClassName="bg-surface-hover sticky right-0">
+              {(col) => (
+                <ColumnHeader
                   key={col.key}
-                  id={col.key}
-                  sortable={col.sortable}
-                  onClick={() => col.sortable && col.sortField && toggleSort(col.sortField)}
+                  layout={table.headerProps(col.key)}
+                  field={col.sortField}
+                  sort={list.sort}
+                  onSort={toggleSort}
                 >
-                  {col.label}
-                  {col.sortField && sortBy === col.sortField && (
-                    <span className="text-primary">
-                      {sortOrder === "ASC" ? "↑" : "↓"}
-                    </span>
-                  )}
-                </SortableTh>
-              ))}
-              <th className="px-2 py-3 bg-surface-hover sticky right-0 w-10" />
-            </tr>
-            </SortableContext>
+                  {t(col.labelKey)}
+                </ColumnHeader>
+              )}
+            </LayoutHeaderRow>
           </thead>
           <tbody>
             {users.map((u) => (
               <tr key={u.id} className="border-b border-border-row">
-                {reorder(columns).map((col) => (
+                {table.columns.map((col) => (
                   <td key={col.key} className="px-4 py-3">
                     {col.key === "name" && (
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -297,7 +326,9 @@ export default function AdminUsersPage() {
           </tbody>
         </table>
       </div>
-      </DndContext>
+      <Pagination page={list.page} total={data!.total} limit={list.limit} onPageChange={list.setPage} onLimitChange={list.setLimit} noun={t("admin.usersNoun")} />
+      </>
+      )}
     </div>
   );
 }

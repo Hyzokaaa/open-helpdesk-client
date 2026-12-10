@@ -40,3 +40,8 @@ export function formatCalendarDate(value: string, format: DateFormatOption = 'DD
     default: return `${day}/${month}/${year}`;
   }
 }
+
+/** The day of a moment, in the user's order and time zone, without the time: for "joined" or "added" columns. */
+export function formatDay(date: string | Date, format: DateFormatOption = 'DD/MM/YYYY', timezone?: string): string {
+  return formatDate(date, format, timezone).split(' ')[0];
+}

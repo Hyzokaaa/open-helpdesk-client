@@ -19,6 +19,7 @@ export type SettingsSectionId =
   | "webhooks"
   | "matrix"
   | "analytics"
+  | "ai-usage"
   | "audit-retention"
   | "data-migration"
   | "delete";
@@ -62,6 +63,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "webhooks", group: "integrations", title: "webhooks.title", keywords: ["webhook", "events", "eventos"], visible: settings },
   { id: "matrix", group: "integrations", title: "matrix.title", keywords: ["matrix", "element", "chat", "bot", "room", "sala", "notices", "avisos", "notifications", "notificaciones"], visible: settings },
   { id: "analytics", group: "integrations", title: "workspaceAnalytics.title", keywords: ["matomo", "analytics", "analítica", "tracking"], visible: (a) => a.canManageAnalytics },
+  { id: "ai-usage", group: "data", title: "aiUsage.title", keywords: ["ai", "ia", "usage", "consumo", "tokens", "improve", "mejorar", "translate", "traducir"], visible: settings },
   { id: "audit-retention", group: "data", title: "auditRetention.title", keywords: ["audit", "auditoría", "retention", "retención", "log", "registro"], visible: settings },
   { id: "data-migration", group: "data", title: "workspaceSettings.dataMigration", keywords: ["export", "exportar", "import", "importar", "migration", "migración", "backup"], visible: settings },
   { id: "delete", group: "danger", title: "settingsNav.delete", keywords: ["delete", "eliminar", "borrar", "danger", "peligro"], visible: (a) => a.isSystemAdmin || a.isOwner },
@@ -227,6 +229,7 @@ export const SETTINGS_FIELDS: Record<SettingsSectionId, SettingsField[]> = {
     { id: "analytics-track-events", label: "workspaceAnalytics.trackEvents" },
     { id: "analytics-share", label: "workspaceAnalytics.share" },
   ],
+  "ai-usage": [{ id: "workspace-ai-usage", label: "aiUsage.title" }],
   "audit-retention": [
     { id: "audit-retention-days", label: "settingsSearch.retentionDays" },
     { id: "audit-retention-forever", label: "settingsSearch.keepForever", at: "audit-retention-days" },

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router";
+
 import { getDateRange } from "../domain/get-date-range";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import useTranslation from "@modules/app/i18n/useTranslation";
@@ -15,12 +15,13 @@ import TopAgentsChart from "../components/TopAgentsChart";
 import CsatChart from "../components/CsatChart";
 import TicketsByOrganizationChart from "../components/TicketsByOrganizationChart";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 function toFullOverview(basic: ReportOverviewBasic): ReportOverview {
   return { ...basic, csatScore: null, csatResponseCount: 0, slaFirstResponseMet: null, slaResolutionMet: null };
 }
 
 export default function WorkspaceReportsPage() {
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { t } = useTranslation();
   const { isPlanLimitError, PlanGate } = useExtensions();
   const [preset, setPreset] = useState("30d");

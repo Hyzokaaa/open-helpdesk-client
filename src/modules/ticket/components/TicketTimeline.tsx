@@ -26,7 +26,8 @@ interface Person {
 
 interface TimelineCommentItem {
   id: string;
-  authorId: string;
+  /** Null for an automatic message: shown as the system's. */
+  authorId: string | null;
   content: string;
   createdAt: string | null;
 }

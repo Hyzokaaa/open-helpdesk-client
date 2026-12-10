@@ -7,6 +7,7 @@ import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import { WorkspaceDetail, getWorkspace } from "../services/workspace.service";
 import useTranslation from "@modules/app/i18n/useTranslation";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
 export default function WorkspaceDetailPage() {
   const { workspaceId } = useParams();
   const navigate = useNavigate();
@@ -48,7 +49,7 @@ export default function WorkspaceDetailPage() {
         <Button
           size="sm"
           onClick={() =>
-            navigate(`/dashboard/workspaces/${workspaceId}/tickets`)
+            navigate(workspacePath(workspaceId, `tickets`))
           }
         >
           {t("sidebar.tickets")}
@@ -57,7 +58,7 @@ export default function WorkspaceDetailPage() {
           size="sm"
           color="light"
           onClick={() =>
-            navigate(`/dashboard/workspaces/${workspaceId}/members`)
+            navigate(workspacePath(workspaceId, `members`))
           }
         >
           {t("sidebar.members")}
@@ -66,7 +67,7 @@ export default function WorkspaceDetailPage() {
           size="sm"
           color="light"
           onClick={() =>
-            navigate(`/dashboard/workspaces/${workspaceId}/tags`)
+            navigate(workspacePath(workspaceId, `tags`))
           }
         >
           {t("sidebar.tags")}

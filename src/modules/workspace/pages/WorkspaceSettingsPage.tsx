@@ -2,6 +2,7 @@ import { ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { Link, useParams, useNavigate, useSearchParams } from "react-router";
 import { toast } from "react-toastify";
 import WorkspaceAuditRetentionSettings from "@modules/audit-log/components/WorkspaceAuditRetentionSettings";
+import WorkspaceAiUsageSettings from "@modules/workspace/components/WorkspaceAiUsageSettings";
 import TicketReferenceSettings from "../components/TicketReferenceSettings";
 import TicketStatusSettings from "@modules/ticket-status/components/TicketStatusSettings";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
@@ -11,8 +12,6 @@ import {
   WorkspaceDetail,
   getWorkspace,
   updateWorkspacePalette,
-  listMembers,
-  WorkspaceMember,
   ImportResult,
 } from "../services/workspace.service";
 import { PaletteContext } from "../context/PaletteProvider";
@@ -50,6 +49,8 @@ import { useLeaveGuard } from "@modules/app/hooks/useUnsavedChanges";
 import { P } from "../domain/permissions";
 import { SETTINGS_SECTIONS, SettingsGroupId, SettingsSectionId, movedSettingsSection, visibleSettingsSections } from "../domain/settings-sections";
 
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 interface Props {
   /** Inside the admin panel: the workspace to show, and no URL of its own. */
   workspaceSlugProp?: string;
@@ -59,7 +60,8 @@ interface Props {
 export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Props = {}) {
   const params = useParams();
   const embedded = !!workspaceSlugProp;
-  const workspaceSlug = workspaceSlugProp || params.workspaceSlug;
+  const routeSlug = useWorkspaceSlug();
+  const workspaceSlug = workspaceSlugProp || routeSlug;
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const confirmLeave = useLeaveGuard();
@@ -77,7 +79,6 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
   const wide = useMediaQuery("(min-width: 768px)") && !embedded;
 
   const [workspace, setWorkspace] = useState<WorkspaceDetail | null>(null);
-  const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [customPaletteLocked, setCustomPaletteLocked] = useState(false);
   // Bumped after an import overwrote settings, so the sections holding their own copy remount
@@ -85,16 +86,13 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
   const [embeddedSection, setEmbeddedSection] = useState<SettingsSectionId | undefined>();
   useEffect(() => {
     if (!workspaceSlug) return;
-    Promise.all([getWorkspace(workspaceSlug), listMembers(workspaceSlug)])
-      .then(([ws, m]) => {
-        setWorkspace(ws);
-        setMembers(m);
-      })
+    getWorkspace(workspaceSlug)
+      .then(setWorkspace)
       .finally(() => setLoading(false));
     isFeatureLocked("customPalette").then(setCustomPaletteLocked).catch(() => {});
   }, [workspaceSlug]);
 
-  const base = `/dashboard/workspaces/${workspaceSlug}/settings`;
+  const base = workspacePath(workspaceSlug, `settings`);
   // An old link (bookmark, email, another page) to a section that moved: its new address
   const moved = embedded ? null : movedSettingsSection(params.section);
   useEffect(() => {
@@ -116,7 +114,7 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
   // Older servers do not send these: the portal and the knowledge base were always open then
   const portalAccess = { portalEnabled: workspace.portalEnabled ?? true, publicKbEnabled: workspace.publicKbEnabled ?? true };
   const portalUrl = workspace.customDomain && workspace.customDomainVerified
-    ? `https://${workspace.customDomain}/portal`
+    ? `https://${workspace.customDomain}`
     : `${appUrl ?? window.location.origin}/portal/${workspace.slug}`;
 
   const handlePaletteChange = async (palette: string) => {
@@ -210,13 +208,13 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
   };
   // A link inside a section to another one: the menu would not move the focus there, a plain jump will do
   const openSection = (id: SettingsSectionId) => confirmLeave(() => (embedded ? setEmbeddedSection(id) : navigate(`${base}/${id}`)));
-  const membersPath = `/dashboard/workspaces/${workspace.slug}/members`;
-  const emailRulesPath = `/dashboard/workspaces/${workspace.slug}/email-rules`;
+  const membersPath = workspacePath(workspace.slug, `members`);
+  const emailRulesPath = workspacePath(workspace.slug, `email-rules`);
 
   // Pages of their own in the sidebar that people look for among the settings: found by the search
   const related: RelatedLink[] = embedded ? [] : [
     ...(can(P.WORKSPACE_SETTINGS_MANAGE) ? [{ label: t("sidebar.emailRules"), path: emailRulesPath }] : []),
-    ...(can(P.CUSTOM_FIELD_MANAGE) ? [{ label: t("sidebar.customFields"), path: `/dashboard/workspaces/${workspace.slug}/custom-fields` }] : []),
+    ...(can(P.CUSTOM_FIELD_MANAGE) ? [{ label: t("sidebar.customFields"), path: workspacePath(workspace.slug, `custom-fields`) }] : []),
     ...(can(P.WORKSPACE_MEMBERS_VIEW) ? [{ label: t("sidebar.members"), path: membersPath }] : []),
   ];
 
@@ -229,8 +227,7 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
           <WorkspaceGeneralSettings
             key={importRound}
             workspace={workspace}
-            members={members}
-            canEdit={access.isSystemAdmin}
+            canEdit={can(P.WORKSPACE_SETTINGS_MANAGE)}
             onUpdated={setWorkspace}
             membersLink={!embedded && can(P.WORKSPACE_MEMBERS_VIEW)
               ? <Link to={membersPath} onClick={(e) => followLink(e, membersPath)} className="text-primary hover:underline">{t("settingsNav.manageMembers")} →</Link>
@@ -354,6 +351,8 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
         return <MatrixSettings slug={slug} workspaceName={workspace.name} />;
       case "analytics":
         return <WorkspaceAnalyticsSettings key={importRound} slug={slug} />;
+      case "ai-usage":
+        return <WorkspaceAiUsageSettings slug={slug} />;
       case "audit-retention":
         return <WorkspaceAuditRetentionSettings slug={slug} />;
       case "data-migration":

@@ -1,6 +1,7 @@
 import { resendInvitationAndNotify } from "../components/resend-invitation";
 import { useEffect, useState } from "react";
-import { useParams } from "react-router";
+import clsx from "clsx";
+
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
@@ -20,10 +21,25 @@ import useConfig from "@modules/app/hooks/useConfig";
 import { getEmailSender } from "../services/email-sender.service";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
+
+/** The table's columns, in the order they show until the person moves them. */
+const COLUMNS: TableColumn[] = [
+  { key: "email", labelKey: "admin.col.email", hideable: false },
+  { key: "role", labelKey: "admin.col.role" },
+  { key: "expiresAt", labelKey: "invitations.expires" },
+  { key: "sentAt", labelKey: "invitations.sentAt" },
+];
+
 export default function WorkspaceInvitationsPage() {
-  const { workspaceSlug } = useParams();
+  const workspaceSlug = useWorkspaceSlug();
   const { t, tEnum } = useTranslation();
   const formatDate = useFormatDate();
+  const table = useTableLayout("workspace.invitations", COLUMNS);
   const { emailConfigured } = useConfig();
   const [invitations, setInvitations] = useState<InvitationItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -84,35 +100,33 @@ export default function WorkspaceInvitationsPage() {
         <EmptyState bordered icon="invitations" title={t("emptyState.invitations.title")} description={t("emptyState.invitations.description")} />
       ) : (
         <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
-          <table className="w-full">
+          <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full", table.tableClassName)}>
             <thead>
-              <tr className="border-b border-border-card bg-surface-hover">
-                <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("admin.col.email")}</th>
-                <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("admin.col.role")}</th>
-                <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("invitations.expires")}</th>
-                <th className="px-4 py-3 text-left text-xs font-body-semibold text-subtle uppercase">{t("invitations.sentAt")}</th>
-                <th className="px-2 py-3 w-10" />
-              </tr>
+              <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)}>
+                {(col) => (
+                  <ColumnHeader key={col.key} layout={table.headerProps(col.key)} className={col.className}>
+                    {t(col.labelKey)}
+                  </ColumnHeader>
+                )}
+              </LayoutHeaderRow>
             </thead>
             <tbody>
               {invitations.map((inv) => (
                 <tr key={inv.id} className="border-b border-border-row">
-                  <td className="px-4 py-3">
-                    <span className="text-sm font-body-semibold text-heading">{inv.email}</span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge label={tEnum("role", inv.role)} color={roleColor(inv.role)} size="xs" />
-                  </td>
-                  <td className="px-4 py-3">
-                    {new Date(inv.expiresAt).getTime() <= Date.now() ? (
-                      <span className="text-xs text-danger">{t("invitations.expired")} · {formatDate(inv.expiresAt)}</span>
-                    ) : (
-                      <span className="text-xs text-muted">{formatDate(inv.expiresAt)}</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="text-xs text-muted" title={`${t("invitations.createdOn")} ${formatDate(inv.createdAt)}`}>{formatDate(inv.lastSentAt ?? inv.createdAt)}</span>
-                  </td>
+                  {table.columns.map((col) => (
+                    <td key={col.key} className={clsx("px-4 py-3", col.className)}>
+                      {col.key === "email" && <span className="text-sm font-body-semibold text-heading">{inv.email}</span>}
+                      {col.key === "role" && <StatusBadge label={tEnum("role", inv.role)} color={roleColor(inv.role)} size="xs" />}
+                      {col.key === "expiresAt" && (new Date(inv.expiresAt).getTime() <= Date.now() ? (
+                        <span className="text-xs text-danger">{t("invitations.expired")} · {formatDate(inv.expiresAt)}</span>
+                      ) : (
+                        <span className="text-xs text-muted">{formatDate(inv.expiresAt)}</span>
+                      ))}
+                      {col.key === "sentAt" && (
+                        <span className="text-xs text-muted" title={`${t("invitations.createdOn")} ${formatDate(inv.createdAt)}`}>{formatDate(inv.lastSentAt ?? inv.createdAt)}</span>
+                      )}
+                    </td>
+                  ))}
                   <td className="px-2 py-3">
                     <ActionMenu label={t("common.moreActions")} items={[
                       {

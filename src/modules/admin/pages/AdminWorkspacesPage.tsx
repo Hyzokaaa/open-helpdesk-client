@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
-import { Navigate } from "react-router";
+import { useCallback, useEffect, useState } from "react";
+import { Navigate, useSearchParams } from "react-router";
 import { toast } from "react-toastify";
-import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
-import { SortableContext, horizontalListSortingStrategy } from "@dnd-kit/sortable";
-import useColumnDrag from "@modules/shared/hooks/useColumnDrag";
-import SortableTh from "@modules/app/modules/ui/components/SortableTh/SortableTh";
+import clsx from "clsx";
+import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
+import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
+import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
+import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import ActionMenu from "@modules/app/modules/ui/components/ActionMenu/ActionMenu";
 import Card from "@modules/app/modules/ui/components/Card/Card";
@@ -14,11 +15,14 @@ import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import DeleteWorkspaceModal from "@modules/workspace/components/DeleteWorkspaceModal";
 import AdminDeletedWorkspaces from "../components/AdminDeletedWorkspaces";
 import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
+import Select from "@modules/app/modules/ui/components/Select/Select";
+import Pagination from "@modules/app/modules/ui/components/Pagination/Pagination";
+import SearchInput from "@modules/app/modules/ui/components/SearchInput/SearchInput";
+import useListQuery from "@modules/app/hooks/useListQuery";
 import WorkspaceSettingsPage from "@modules/workspace/pages/WorkspaceSettingsPage";
 import useUser from "@modules/user/hooks/useUser";
 import {
   Workspace,
-  listWorkspaces,
   createWorkspace,
   deleteWorkspace,
 } from "@modules/workspace/services/workspace.service";
@@ -28,7 +32,7 @@ import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
 import SuspendModal from "../components/SuspendModal";
-import { reactivateWorkspace, suspendWorkspace } from "../services/admin.service";
+import { WorkspaceDirectoryPage, WorkspaceDirectoryStatus, listWorkspaceDirectory, reactivateWorkspace, suspendWorkspace } from "../services/admin.service";
 
 const initials = (name: string) => {
   const parts = name.trim().split(/\s+/);
@@ -48,16 +52,34 @@ function WorkspaceMark({ ws }: { ws: Workspace }) {
   );
 }
 
+type WorkspaceSortField = "createdAt" | "name" | "slug" | "ownerName" | "memberCount" | "ticketCount";
+const WORKSPACE_SORT_FIELDS: readonly WorkspaceSortField[] = ["createdAt", "name", "slug", "ownerName", "memberCount", "ticketCount"];
+const STATUSES: WorkspaceDirectoryStatus[] = ["all", "active", "suspended"];
+const TEXT_SORTS = ["name", "slug", "ownerName"];
+
+/** The table's columns, each with the server field it sorts by (none: it does not sort). */
+const COLUMNS: (TableColumn & { sortField?: WorkspaceSortField })[] = [
+  { key: "name", labelKey: "admin.col.name", sortField: "name", hideable: false },
+  { key: "slug", labelKey: "admin.col.slug", sortField: "slug" },
+  { key: "members", labelKey: "admin.col.members", sortField: "memberCount" },
+  { key: "tickets", labelKey: "admin.col.tickets", sortField: "ticketCount" },
+  { key: "domain", labelKey: "admin.col.customDomain" },
+  { key: "created", labelKey: "admin.col.created", sortField: "createdAt" },
+  { key: "owner", labelKey: "admin.col.owner", sortField: "ownerName" },
+];
+
 export default function AdminWorkspacesPage() {
   const { user } = useUser();
   const { t } = useTranslation();
   const confirmLeave = useLeaveGuard();
   const formatDate = useFormatDate();
 
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [sortBy, setSortBy] = useState("createdAt");
-  const [sortOrder, setSortOrder] = useState<"ASC" | "DESC">("DESC");
+  const list = useListQuery<WorkspaceSortField>({ storageKey: "admin-workspaces-page-size", fields: WORKSPACE_SORT_FIELDS, defaultSort: { by: "createdAt", order: "desc" } });
+  const [params, setParams] = useSearchParams();
+  const status = (STATUSES as string[]).includes(params.get("status") ?? "") ? (params.get("status") as WorkspaceDirectoryStatus) : "all";
+  const [data, setData] = useState<WorkspaceDirectoryPage | null>(null);
+  const [failed, setFailed] = useState(false);
+  const workspaces = data?.items ?? [];
 
   const [showCreateWs, setShowCreateWs] = useState(false);
   const [wsName, setWsName] = useState("");
@@ -70,38 +92,32 @@ export default function AdminWorkspacesPage() {
   const [suspendingWs, setSuspendingWs] = useState<Workspace | null>(null);
   const [suspensionBusy, setSuspensionBusy] = useState(false);
 
-  const columns = [
-    { key: "name", label: t("admin.col.name"), sortable: true, sortField: "name" },
-    { key: "slug", label: t("admin.col.slug"), sortable: true, sortField: "slug" },
-    { key: "members", label: t("admin.col.members"), sortable: false, sortField: undefined },
-    { key: "tickets", label: t("admin.col.tickets"), sortable: false, sortField: undefined },
-    { key: "domain", label: t("admin.col.customDomain"), sortable: false, sortField: undefined },
-    { key: "created", label: t("admin.col.created"), sortable: true, sortField: "createdAt" },
-    { key: "owner", label: t("admin.col.owner"), sortable: true, sortField: "ownerName" },
-  ];
+  const table = useTableLayout("admin.workspaces", COLUMNS);
 
-  const toggleSort = (field: string) => {
-    if (sortBy === field) {
-      setSortOrder((prev) => (prev === "ASC" ? "DESC" : "ASC"));
-    } else {
-      setSortBy(field);
-      setSortOrder("ASC");
-    }
-  };
-  const sensors = useSensors(useSensor(PointerSensor));
-  const { order, handleDragEnd, reorder } = useColumnDrag(columns.map((c) => c.key));
+  const toggleSort = (field: string) => list.sortBy(field as WorkspaceSortField, TEXT_SORTS.includes(field) ? "asc" : "desc");
 
-  const fetchData = async () => {
-    setLoading(true);
+  const setStatus = (next: WorkspaceDirectoryStatus) =>
+    setParams((prev) => {
+      const out = new URLSearchParams(prev);
+      if (next === "all") out.delete("status");
+      else out.set("status", next);
+      out.delete("page");
+      return out;
+    });
+
+  const fetchData = useCallback(async () => {
+    setFailed(false);
     try {
-      const w = await listWorkspaces({ sortBy, sortOrder });
-      setWorkspaces(w);
-    } finally {
-      setLoading(false);
+      const page = await listWorkspaceDirectory({ q: list.query || undefined, status, sort: list.sort.by, order: list.sort.order, page: list.page, limit: list.limit });
+      // The last workspace of a later page deleted or filtered out: show the page before
+      if (page.items.length === 0 && page.total > 0 && list.page > 1) list.setPage(Math.ceil(page.total / list.limit));
+      else setData(page);
+    } catch {
+      setFailed(true);
     }
-  };
+  }, [list.query, status, list.sort.by, list.sort.order, list.page, list.limit]);
 
-  useEffect(() => { fetchData(); }, [sortBy, sortOrder]);
+  useEffect(() => { fetchData(); }, [fetchData]);
 
   if (!user?.isSystemAdmin) return <Navigate to="/dashboard" replace />;
 
@@ -160,7 +176,7 @@ export default function AdminWorkspacesPage() {
     }
   };
 
-  if (loading) return <div className="flex justify-center py-12"><Spinner width={24} /></div>;
+  if (!data && !failed) return <div className="flex justify-center py-12"><Spinner width={24} /></div>;
 
   return (
     <div className="w-full">
@@ -213,35 +229,44 @@ export default function AdminWorkspacesPage() {
         </Sheet>
       )}
 
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+      <div className="flex flex-col sm:flex-row gap-2 mb-3">
+        <SearchInput value={list.search} onChange={list.setSearch} placeholder={t("admin.searchWorkspaces")} />
+        <div className="sm:w-48">
+          <Select
+            options={STATUSES}
+            label={(s) => t(`admin.workspaceStatus.${s}` as const)}
+            value={(s) => s === status}
+            onChange={setStatus}
+            ariaLabel={t("admin.userStatusFilter")}
+          />
+        </div>
+      </div>
+
+      {failed ? (
+        <p className="text-sm text-danger py-6">{t("admin.workspacesLoadError")}</p>
+      ) : (
+      <>
       <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
-        <table className="w-full">
+        <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full", table.tableClassName)}>
           <thead>
-            <SortableContext items={order} strategy={horizontalListSortingStrategy}>
-            <tr className="border-b border-border-card bg-surface-hover">
-              {reorder(columns).map((col) => (
-                <SortableTh
+            <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)} menuClassName="bg-surface-hover sticky right-0">
+              {(col) => (
+                <ColumnHeader
                   key={col.key}
-                  id={col.key}
-                  sortable={col.sortable}
-                  onClick={() => col.sortable && col.sortField && toggleSort(col.sortField)}
+                  layout={table.headerProps(col.key)}
+                  field={col.sortField}
+                  sort={list.sort}
+                  onSort={toggleSort}
                 >
-                  {col.label}
-                  {col.sortField && sortBy === col.sortField && (
-                    <span className="text-primary">
-                      {sortOrder === "ASC" ? "↑" : "↓"}
-                    </span>
-                  )}
-                </SortableTh>
-              ))}
-              <th className="px-2 py-3 bg-surface-hover sticky right-0 w-10" />
-            </tr>
-            </SortableContext>
+                  {t(col.labelKey)}
+                </ColumnHeader>
+              )}
+            </LayoutHeaderRow>
           </thead>
           <tbody>
             {workspaces.map((ws) => (
               <tr key={ws.id} className="border-b border-border-row">
-                {reorder(columns).map((col) => (
+                {table.columns.map((col) => (
                   <td key={col.key} className="px-4 py-3">
                     {col.key === "name" && (
                       // The description, when there is one, goes under the name instead of a column mostly empty
@@ -253,8 +278,8 @@ export default function AdminWorkspacesPage() {
                             {ws.suspended && <StatusBadge label={t(ws.suspendedWithOwner ? "suspension.badgeWithOwner" : "workspaceSuspended.badge")} color="red" size="xs" />}
                           </p>
                           {ws.suspended && ws.suspendedReason
-                            ? <p className="text-xs text-danger truncate max-w-xs" title={ws.suspendedReason}>{ws.suspendedReason}</p>
-                            : ws.description && <p className="text-xs text-muted truncate max-w-xs">{ws.description}</p>}
+                            ? <p className={clsx("text-xs text-danger truncate", !table.tableStyle && "max-w-xs")} title={ws.suspendedReason}>{ws.suspendedReason}</p>
+                            : ws.description && <p className={clsx("text-xs text-muted truncate", !table.tableStyle && "max-w-xs")}>{ws.description}</p>}
                         </div>
                       </div>
                     )}
@@ -302,12 +327,16 @@ export default function AdminWorkspacesPage() {
               </tr>
             ))}
             {workspaces.length === 0 && (
-              <tr><td colSpan={columns.length + 1}><EmptyState icon="adminWorkspaces" size="sm" title={t("emptyState.workspaces.title")} /></td></tr>
+              <tr><td colSpan={table.columns.length + 1}>{list.query || status !== "all"
+                ? <p className="text-sm text-muted p-6">{t("admin.workspacesNoMatches")}</p>
+                : <EmptyState icon="adminWorkspaces" size="sm" title={t("emptyState.workspaces.title")} />}</td></tr>
             )}
           </tbody>
         </table>
       </div>
-      </DndContext>
+      {data && <Pagination page={list.page} total={data.total} limit={list.limit} onPageChange={list.setPage} onLimitChange={list.setLimit} noun={t("admin.workspacesNoun")} />}
+      </>
+      )}
 
       <AdminDeletedWorkspaces refreshKey={deletedRefresh} onRestored={fetchData} />
     </div>
