@@ -1,5 +1,5 @@
 import { addValues, type RuleConditionSet } from "./rule-conditions";
-import type { RuleAction } from "./rule-actions";
+import { stopsCustomerEmails, type RuleAction } from "./rule-actions";
 
 /** Senders that are machines: writing back to them only bounces. */
 export const AUTOMATED_SENDERS = ["noreply@", "no-reply@", "no_reply@", "mailer-daemon@", "postmaster@", "bounce@"];
@@ -11,7 +11,7 @@ interface RuleLike {
 }
 
 /** A rule that already deals with automated senders: it rejects them, or never writes to them. */
-const filtersSenders = (rule: RuleLike) => rule.actions.some((a) => a.type === "reject" || a.type === "do-not-email");
+const filtersSenders = (rule: RuleLike) => rule.actions.some((a) => a.type === "reject" || stopsCustomerEmails(a));
 
 /**
  * The automated senders no rule deals with yet, looking at the "From" values of every rule that
@@ -39,7 +39,7 @@ export const automatedSendersConditions = (senders: string[]): RuleConditionSet[
 
 /** The rule the common filters extend: the one by that name that stops emails, if there is one. */
 export function automatedSendersRule<T extends RuleLike>(rules: T[], name: string): T | undefined {
-  return rules.find((r) => r.name === name && r.actions.some((a) => a.type === "do-not-email") && r.conditions.length > 0);
+  return rules.find((r) => r.name === name && r.actions.some(stopsCustomerEmails) && r.conditions.length > 0);
 }
 
 /**

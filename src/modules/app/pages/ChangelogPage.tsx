@@ -19,7 +19,7 @@ export default function ChangelogPage() {
   if (loading) return <div className="flex justify-center py-12"><Spinner width={24} /></div>;
 
   return (
-    <div className="w-full max-w-2xl">
+    <div className="w-full">
       <h2 className="text-lg font-body-bold text-heading mb-6">{t("changelog.title")}</h2>
 
       <div className="space-y-6">

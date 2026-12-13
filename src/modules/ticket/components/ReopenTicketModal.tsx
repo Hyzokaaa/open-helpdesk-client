@@ -205,7 +205,6 @@ export default function ReopenTicketModal({ ticket, workspaceSlug, canChooseAssi
                   onChange={(p) => { setPicked(p); setAssignee(p?.userId ?? ""); }}
                   placeholder={t("reopen.chooseSomeone")}
                   ariaLabel={t("reopen.assignedTo")}
-                  inline
                 />
               </div>
               {assignee && assignee === ticket.resolvedById && <span className="text-xs text-muted shrink-0">({t("reopen.whoResolved")})</span>}

@@ -14,7 +14,6 @@ interface Props {
   excludeIds?: string[];
   placeholder?: string;
   ariaLabel?: string;
-  inline?: boolean;
   autoFocus?: boolean;
 }
 
@@ -24,7 +23,7 @@ const label = (p: StaffChoice) => `${p.firstName} ${p.lastName}`.trim() || p.ema
  * Picks one of the workspace's staff: on focus it lists the first ones by name, so a small team
  * reads like a dropdown, and typing narrows it on the server, so a large one works the same.
  */
-export default function StaffLookupField({ workspaceSlug, value, onChange, excludeIds, placeholder, ariaLabel, inline, autoFocus }: Props) {
+export default function StaffLookupField({ workspaceSlug, value, onChange, excludeIds, placeholder, ariaLabel, autoFocus }: Props) {
   const { t } = useTranslation();
   return (
     <LookupField<StaffChoice>
@@ -36,7 +35,6 @@ export default function StaffLookupField({ workspaceSlug, value, onChange, exclu
       excludeIds={excludeIds}
       placeholder={placeholder ?? t("staffLookup.placeholder")}
       ariaLabel={ariaLabel}
-      inline={inline}
       autoFocus={autoFocus}
       suggestOnFocus
       renderOption={(p) => (

@@ -25,6 +25,22 @@ describe("reopens in the timeline", () => {
 });
 
 describe("buildTicketTimeline", () => {
+  it("leaves using the AI out of the activity: it is in the audit log, and nothing in the ticket changed", () => {
+    const timeline = buildTicketTimeline({
+      ticket,
+      comments: [],
+      files: [],
+      activity: [
+        act("a1", "ticket-created", "carla", 0),
+        act("a2", "ai-text-improved", "stephen", 5),
+        act("a3", "ai-result-shared", "stephen", 6),
+        act("a4", "ai-text-translated", "stephen", 7),
+        act("a5", "ai-result-removed", "stephen", 8),
+      ],
+    });
+    expect(timeline.map((e) => e.kind)).toEqual(["opening"]);
+  });
+
   it("opens with the ticket, with the files it came with and how it arrived", () => {
     const [opening] = buildTicketTimeline({
       ticket,
@@ -36,21 +52,59 @@ describe("buildTicketTimeline", () => {
     expect(opening.kind === "opening" && opening.files.map((f) => f.id)).toEqual(["f1"]);
   });
 
-  it("tells which email rules shaped the ticket, in the order they ran", () => {
-    const [opening] = buildTicketTimeline({
+  it("tells which email rules shaped the ticket right after the opening, with what each did", () => {
+    const [opening, rules] = buildTicketTimeline({
       ticket,
       comments: [],
       files: [],
-      activity: [act("a1", "ticket-created", "carla", 0, { source: "email", metadata: { rules: [{ id: "r1", name: "Automated senders" }, { id: "r2", name: "Contoso" }] } })],
+      activity: [act("a1", "ticket-created", "carla", 0, { source: "email", metadata: {
+        rulesChecked: 4,
+        rules: [{ id: "r1", name: "Automated senders", actions: ["add-tags", "set-status"], statusId: "st-1", stopped: true }],
+        ruleEffects: { notified: ["u1"] },
+      } })],
     });
-    expect(opening).toMatchObject({ kind: "opening", rules: ["Automated senders", "Contoso"] });
+    expect(opening.kind).toBe("opening");
+    expect(rules).toEqual({
+      kind: "rules", at: opening.at, checked: 4,
+      rules: [{ name: "Automated senders", actions: ["add-tags", "set-status"], statusId: "st-1", stopped: true }],
+      ruleEffects: { participants: 0, notified: 1, emailsStoppedBy: null, teamSilencedBy: null, teamSilenced: null, confirmationStoppedBy: null, unassignedStatus: null },
+    });
+  });
+
+  it("says when rules were checked and none matched", () => {
+    const [, rules] = buildTicketTimeline({ ticket, comments: [], files: [], activity: [act("a1", "ticket-created", "carla", 0, { source: "email", metadata: { rulesChecked: 3 } })] });
+    expect(rules).toMatchObject({ kind: "rules", checked: 3, rules: [] });
+  });
+
+  it("says which agent forwarded the email that opened it, the customer still its author", () => {
+    const [opening] = buildTicketTimeline({ ticket, comments: [], files: [], activity: [act("a1", "ticket-created", "ana", 0, { source: "email", metadata: { forwarded: true, reporterId: "carla" } })] });
+    expect(opening).toMatchObject({ kind: "opening", authorId: "carla", via: "email", forwardedBy: "ana" });
+    const [plain] = buildTicketTimeline({ ticket, comments: [], files: [], activity: [act("a1", "ticket-created", "carla", 0, { source: "email", metadata: {} })] });
+    expect(plain).not.toHaveProperty("forwardedBy");
+  });
+
+  it("names the rules of older tickets, which kept no more than that, and adds no entry without rules", () => {
+    const [, rules] = buildTicketTimeline({ ticket, comments: [], files: [], activity: [act("a1", "ticket-created", "carla", 0, { source: "email", metadata: { rules: [{ id: "r1", name: "Contoso" }, { name: 3 }] } })] });
+    expect(rules).toMatchObject({ kind: "rules", checked: null, rules: [{ name: "Contoso", actions: [], statusId: null, stopped: false }] });
+    expect(buildTicketTimeline({ ticket, comments: [], files: [], activity: [act("a1", "ticket-created", "carla", 0, { source: "email", metadata: {} })] })).toHaveLength(1);
   });
 
   it("tells what the rules did besides setting fields, ignoring what is not shaped as expected", () => {
-    expect(ruleEffectsOf({ ruleEffects: { participants: ["a", "b"], notified: ["c"], emailsStopped: { id: "r1", name: "Robots" }, unassignedWork: { statusId: "s", statusName: "In progress" } } }))
-      .toEqual({ participants: 2, notified: 1, emailsStoppedBy: "Robots", unassignedStatus: "In progress" });
-    expect(ruleEffectsOf({ rules: [] })).toEqual({ participants: 0, notified: 0, emailsStoppedBy: null, unassignedStatus: null });
-    expect(ruleEffectsOf({ ruleEffects: { participants: "x", emailsStopped: { name: 3 } } })).toEqual({ participants: 0, notified: 0, emailsStoppedBy: null, unassignedStatus: null });
+    expect(ruleEffectsOf({ ruleEffects: { participants: ["a", "b"], notified: ["c"], emailsStopped: { id: "r1", name: "Robots" }, teamSilenced: { id: "r2", name: "3CX" }, unassignedWork: { statusId: "s", statusName: "In progress" } } }))
+      .toEqual({ participants: 2, notified: 1, emailsStoppedBy: "Robots", teamSilencedBy: "3CX", teamSilenced: { muted: ["created"], mutedChannels: [] }, confirmationStoppedBy: null, unassignedStatus: "In progress" });
+    expect(ruleEffectsOf({ rules: [] })).toEqual({ participants: 0, notified: 0, emailsStoppedBy: null, teamSilencedBy: null, teamSilenced: null, confirmationStoppedBy: null, unassignedStatus: null });
+    expect(ruleEffectsOf({ ruleEffects: { participants: "x", emailsStopped: { name: 3 }, teamSilenced: "3CX" } })).toEqual({ participants: 0, notified: 0, emailsStoppedBy: null, teamSilencedBy: null, teamSilenced: null, confirmationStoppedBy: null, unassignedStatus: null });
+  });
+
+  it("tells what the rule turned off for the agents, and a confirmation held back", () => {
+    const effects = ruleEffectsOf({ ruleEffects: {
+      teamSilenced: { id: "r1", name: "Alerts", muted: ["customer-reply", "paged"], mutedChannels: ["inApp", "email", "matrix", "sms"] },
+      customerMuted: { id: "r1", name: "Alerts", muted: ["received"] },
+    } });
+    expect(effects).toMatchObject({ teamSilencedBy: "Alerts", teamSilenced: { muted: ["customer-reply"], mutedChannels: ["inApp", "email", "matrix"] }, confirmationStoppedBy: "Alerts" });
+    expect(ruleEffectsOf({ ruleEffects: { teamSilenced: { id: "r1", name: "Quiet", muted: "all", mutedChannels: [] } } }).teamSilenced).toEqual({ muted: "all", mutedChannels: [] });
+    // One saved before the events existed kept only the new ticket notice from them
+    expect(ruleEffectsOf({ ruleEffects: { teamSilenced: { id: "r1", name: "3CX" } } }).teamSilenced).toEqual({ muted: ["created"], mutedChannels: [] });
   });
 
   it("interleaves comments and changes by time, leaving out what the comments already tell", () => {

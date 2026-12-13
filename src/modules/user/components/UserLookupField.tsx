@@ -9,8 +9,6 @@ interface Props {
   /** People who cannot be picked here (already members, or chosen in another row). */
   excludeIds?: string[];
   placeholder?: string;
-  /** The list pushes what follows down instead of floating over it: inside sheets, which clip what overflows. */
-  inline?: boolean;
   /** Where to look: the installation's people by default; Add member asks for those not in the workspace yet. */
   search?: (q: string) => Promise<UserLookupItem[]>;
 }
@@ -18,7 +16,7 @@ interface Props {
 const label = (u: UserLookupItem) => `${u.firstName} ${u.lastName}`.trim() || u.email;
 
 /** Picks one of the installation's people by typing part of their name or email. */
-export default function UserLookupField({ value, onChange, excludeIds, placeholder, inline, search }: Props) {
+export default function UserLookupField({ value, onChange, excludeIds, placeholder, search }: Props) {
   const { t } = useTranslation();
   return (
     <LookupField
@@ -29,7 +27,6 @@ export default function UserLookupField({ value, onChange, excludeIds, placehold
       getLabel={label}
       excludeIds={excludeIds}
       placeholder={placeholder ?? t("userLookup.placeholder")}
-      inline={inline}
       renderOption={(u) => (
         <span className="flex items-center gap-2.5">
           <UserAvatar avatarUrl={u.avatarUrl} userId={u.id} firstName={u.firstName} lastName={u.lastName} size="sm" />

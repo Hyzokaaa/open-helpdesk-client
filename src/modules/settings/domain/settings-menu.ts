@@ -28,6 +28,11 @@ export interface MenuSection<Id extends string = string> {
   /** Words people may search for that neither the title nor the fields say, in any language. */
   keywords: string[];
   /**
+   * Holds tables or lists that use the page's whole width; the other sections keep a readable
+   * column, so a form's fields do not stretch across a wide screen.
+   */
+  fullWidth?: boolean;
+  /**
    * What the section holds, for the search: other sections are not loaded while one is open, so
    * their fields cannot be read from the page and are listed here.
    */

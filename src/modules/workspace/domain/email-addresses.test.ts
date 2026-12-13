@@ -549,14 +549,14 @@ describe("the review's Triggers block with few kinds sent", () => {
 
   it("says only what is sent, never everything but four of five", () => {
     const onlyReply = { ...base, customerNotices: { muted: ["received" as const, "status-changed" as const, "reopened" as const, "satisfaction-survey" as const] } };
-    expect(mailboxSummaryBlocks(onlyReply, en, fmt).triggers).toEqual(["Emails customers only when: the team replies."]);
-    expect(mailboxSummaryBlocks(onlyReply, es, fmt).triggers).toEqual(["Solo envía a los clientes: respuestas del equipo."]);
+    expect(mailboxSummaryBlocks(onlyReply, en, fmt).triggers).toEqual(["Emails customers only when: agents reply."]);
+    expect(mailboxSummaryBlocks(onlyReply, es, fmt).triggers).toEqual(["Solo envía a los clientes: respuestas de los agentes."]);
   });
 
   it("joins two kinds with the language's and", () => {
     const two = { ...base, customerNotices: { muted: ["status-changed" as const, "reopened" as const, "satisfaction-survey" as const] } };
-    expect(mailboxSummaryBlocks(two, en, fmt).triggers).toEqual(["Emails customers only when: a ticket is created and the team replies."]);
-    expect(mailboxSummaryBlocks(two, es, fmt).triggers).toEqual(["Solo envía a los clientes: confirmación de recibido y respuestas del equipo."]);
+    expect(mailboxSummaryBlocks(two, en, fmt).triggers).toEqual(["Emails customers only when: a ticket is created and agents reply."]);
+    expect(mailboxSummaryBlocks(two, es, fmt).triggers).toEqual(["Solo envía a los clientes: confirmación de recibido y respuestas de los agentes."]);
   });
 });
 

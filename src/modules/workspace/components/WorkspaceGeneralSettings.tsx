@@ -29,15 +29,19 @@ export default function WorkspaceGeneralSettings({ workspace, canEdit, onUpdated
   const [name, setName] = useState(workspace.name);
   const [description, setDescription] = useState(workspace.description);
   const [slug, setSlug] = useState(workspace.slug);
+  // The slug is shown, not offered as a field: every workspace has one, so it can be changed but never emptied
+  const [editingSlug, setEditingSlug] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingSlug, setSavingSlug] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const { appUrl } = useConfig();
   const { user } = useUser();
 
   const typedSlug = slug.trim().toLowerCase();
-  const slugChanged = typedSlug !== workspace.slug;
-  const hasChanges = name !== workspace.name || description !== workspace.description || slugChanged;
+  const slugChanged = editingSlug && typedSlug !== workspace.slug;
+  const detailsChanged = name !== workspace.name || description !== workspace.description;
+  const hasChanges = detailsChanged || slugChanged;
   const nameValid = name.trim().length > 0;
   const slugError = slugChanged ? slugProblem(typedSlug) : null;
   useUnsavedChanges(canEdit && hasChanges);
@@ -48,38 +52,61 @@ export default function WorkspaceGeneralSettings({ workspace, canEdit, onUpdated
     if (reloadWhenClean && !hasChanges) window.location.reload();
   }, [reloadWhenClean, hasChanges]);
 
+  const showError = (e: unknown) => {
+    const message = (e as { message?: string })?.message;
+    const day = message?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    toast.error(t(slugSaveErrorKey(message)).replace("{date}", day ? new Date(`${day}T12:00:00`).toLocaleDateString(lang) : ""));
+  };
+
   const handleSave = async () => {
-    if (!nameValid || slugError) return;
+    if (!nameValid) return;
     setSaving(true);
     try {
-      await updateWorkspace(workspace.slug, { name: name.trim(), description: description.trim(), ...(slugChanged && { slug: typedSlug }) });
+      await updateWorkspace(workspace.slug, { name: name.trim(), description: description.trim() });
       toast.success(t("workspaceSettings.updated"));
-      const updated = await getWorkspace(slugChanged ? typedSlug : workspace.slug);
+      const updated = await getWorkspace(workspace.slug);
       setName(updated.name);
       setDescription(updated.description);
-      setSlug(updated.slug);
       onUpdated(updated);
-      // The page moves to the new address; the old one would also lead here
+    } catch (e) {
+      showError(e);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const cancelSlug = () => {
+    setSlug(workspace.slug);
+    setEditingSlug(false);
+  };
+
+  const handleSaveSlug = async () => {
+    if (!slugChanged || slugError) return;
+    setSavingSlug(true);
+    try {
+      await updateWorkspace(workspace.slug, { slug: typedSlug });
+      toast.success(t("workspaceSettings.updated"));
+      const updated = await getWorkspace(typedSlug);
+      setSlug(updated.slug);
+      setEditingSlug(false);
+      onUpdated(updated);
       // On its own domain the address has no slug, but what the page knew of the domain is now old: read it again
-      if (updated.slug !== workspace.slug && domainWorkspaceSlug() === workspace.slug) {
+      if (domainWorkspaceSlug() === workspace.slug) {
         setReloadWhenClean(true);
         return;
       }
-      if (updated.slug !== workspace.slug) {
-        rememberWorkspaceSlug(workspace.slug, updated.slug);
-        rememberWorkspaceSlug(updated.slug, updated.slug);
-        // Its settings at the new address, whichever (old) address the page was reached by
-        const moved = location.pathname.includes(`/workspaces/${workspace.slug}`)
-          ? location.pathname.replace(`/workspaces/${workspace.slug}`, `/workspaces/${updated.slug}`)
-          : workspacePath(updated.slug, "settings/general");
-        navigate(moved + location.search, { replace: true });
-      }
+      // The page moves to the new address; the old one would also lead here
+      rememberWorkspaceSlug(workspace.slug, updated.slug);
+      rememberWorkspaceSlug(updated.slug, updated.slug);
+      // Its settings at the new address, whichever (old) address the page was reached by
+      const moved = location.pathname.includes(`/workspaces/${workspace.slug}`)
+        ? location.pathname.replace(`/workspaces/${workspace.slug}`, `/workspaces/${updated.slug}`)
+        : workspacePath(updated.slug, "settings/general");
+      navigate(moved + location.search, { replace: true });
     } catch (e) {
-      const message = (e as { message?: string })?.message;
-      const day = message?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
-      toast.error(t(slugSaveErrorKey(message)).replace("{date}", day ? new Date(`${day}T12:00:00`).toLocaleDateString(lang) : ""));
+      showError(e);
     } finally {
-      setSaving(false);
+      setSavingSlug(false);
     }
   };
 
@@ -105,37 +132,11 @@ export default function WorkspaceGeneralSettings({ workspace, canEdit, onUpdated
               <Textarea value={description} onChange={setDescription} height={80} />
             </FormInput>
           </div>
-          <div data-setting="workspace-slug">
-            <FormInput label={t("workspaceSettings.slug")}>
-              <Input value={slug} onChange={setSlug} size="sm" maxLength={50} invalid={!!slugError} describedBy="workspace-slug-hint" />
-              <p id="workspace-slug-hint" className={slugError ? "text-exs text-red-600 dark:text-red-400 mt-1" : "text-exs text-muted mt-1"}>
-                {slugError
-                  ? t(slugError)
-                  : `${t("workspaceSettings.slugHint")} ${t(user?.isSystemAdmin ? "workspaceSettings.slugLimitSystemAdmin" : "workspaceSettings.slugLimit")}`}
-              </p>
-              {/* What it is for, and that a verified domain of its own hides it: it cannot be removed, only explained */}
-              <p className="text-exs text-muted mt-1">
-                {t("workspaceSettings.slugPurpose")}
-                {workspace.customDomain && workspace.customDomainVerified && ` ${t("workspaceSettings.slugOnDomain").replace("{domain}", workspace.customDomain)}`}
-              </p>
-              {/* Where its links lead, as typed: the installation's address carries the slug, its own domain does not */}
-              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-exs">
-                <dt className="text-muted">{t("workspaceSettings.slugExampleApp")}</dt>
-                <dd className="font-mono text-body break-all">{(appUrl ?? window.location.origin).replace(/\/$/, "")}/dashboard/workspaces/<strong>{typedSlug || "…"}</strong>/tickets</dd>
-                {workspace.customDomain && (
-                  <>
-                    <dt className="text-muted">{t("workspaceSettings.slugExampleDomain")}</dt>
-                    <dd className="font-mono text-body break-all">https://{workspace.customDomain}/tickets</dd>
-                  </>
-                )}
-              </dl>
-            </FormInput>
-          </div>
           <div className="flex justify-end gap-2">
-            <Button size="xs" color="light" disabled={!hasChanges || saving} onClick={() => { setName(workspace.name); setDescription(workspace.description); setSlug(workspace.slug); }}>
+            <Button size="xs" color="light" disabled={!detailsChanged || saving} onClick={() => { setName(workspace.name); setDescription(workspace.description); }}>
               {t("discard.confirm")}
             </Button>
-            <Button size="xs" color="primary" onClick={handleSave} disabled={!hasChanges || !nameValid || !!slugError} loading={saving}>
+            <Button size="xs" color="primary" onClick={handleSave} disabled={!detailsChanged || !nameValid} loading={saving}>
               {t("settings.save")}
             </Button>
           </div>
@@ -154,6 +155,51 @@ export default function WorkspaceGeneralSettings({ workspace, canEdit, onUpdated
           )}
           <p className="text-xs text-muted">{t("settingsNav.generalReadOnly")}</p>
         </dl>
+      )}
+
+      {canEdit && (
+        <section data-setting="workspace-slug" className="border-t border-border-card pt-4">
+          <p className="text-xs text-muted mb-1">{t("workspaceSettings.slug")}</p>
+          {editingSlug ? (
+            <div className="space-y-2">
+              <Input value={slug} onChange={setSlug} size="sm" maxLength={50} invalid={!!slugError} describedBy="workspace-slug-hint" autoFocus />
+              <p id="workspace-slug-hint" className={slugError ? "text-exs text-red-600 dark:text-red-400" : "text-exs text-muted"}>
+                {slugError
+                  ? t(slugError)
+                  : `${t("workspaceSettings.slugHint")} ${t(user?.isSystemAdmin ? "workspaceSettings.slugLimitSystemAdmin" : "workspaceSettings.slugLimit")}`}
+              </p>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm text-body font-body-medium font-mono break-all">{workspace.slug}</p>
+              <Button size="xs" color="light" onClick={() => setEditingSlug(true)}>{t("workspaceSettings.changeSlug")}</Button>
+            </div>
+          )}
+          {/* What it is for, and that a verified domain of its own hides it: it cannot be removed, only changed */}
+          <p className="text-exs text-muted mt-2">
+            {t("workspaceSettings.slugPurpose")}
+            {workspace.customDomain && workspace.customDomainVerified && ` ${t("workspaceSettings.slugOnDomain").replace("{domain}", workspace.customDomain)}`}
+          </p>
+          {/* Where its links lead, as typed: the installation's address carries the slug, its own domain does not */}
+          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-exs">
+            <dt className="text-muted">{t("workspaceSettings.slugExampleApp")}</dt>
+            <dd className="font-mono text-body break-all">{(appUrl ?? window.location.origin).replace(/\/$/, "")}/dashboard/workspaces/<strong>{(editingSlug ? typedSlug : workspace.slug) || "…"}</strong>/tickets</dd>
+            {workspace.customDomain && (
+              <>
+                <dt className="text-muted">{t("workspaceSettings.slugExampleDomain")}</dt>
+                <dd className="font-mono text-body break-all">https://{workspace.customDomain}/tickets</dd>
+              </>
+            )}
+          </dl>
+          {editingSlug && (
+            <div className="flex justify-end gap-2 mt-3">
+              <Button size="xs" color="light" disabled={savingSlug} onClick={cancelSlug}>{t("common.cancel")}</Button>
+              <Button size="xs" color="primary" onClick={handleSaveSlug} disabled={!slugChanged || !!slugError} loading={savingSlug}>
+                {t("workspaceSettings.saveSlug")}
+              </Button>
+            </div>
+          )}
+        </section>
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-border-card pt-4">

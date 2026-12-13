@@ -35,7 +35,8 @@ export interface MatrixRoomDto {
 
 export interface MatrixSettingsDto {
   ownBot: MatrixBotDto | null;
-  installationBot: { userId: string } | null;
+  /** The installation's bot, used when the workspace has none of its own: who and on which server. */
+  installationBot: { userId: string; homeserverUrl: string } | null;
   /** The room of the whole workspace first. */
   rooms: MatrixRoomDto[];
   events: MatrixNoticeEvent[];

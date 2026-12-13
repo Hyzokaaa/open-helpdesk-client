@@ -5,3 +5,10 @@ const CUSTOMER_ROLE = "user";
 export function isTeamRole(role: string | null | undefined): boolean {
   return !!role && role !== CUSTOMER_ROLE;
 }
+
+/** The colour of a role's badge, the same in every list of people. */
+export function roleBadgeColor(role: string): "primary" | "blue" | "gray" {
+  if (role === "admin") return "primary";
+  if (role === "agent") return "blue";
+  return "gray";
+}

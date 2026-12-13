@@ -224,7 +224,7 @@ describe("ticket status settings entries", () => {
 describe("Customer emails in the audit log", () => {
   it("lists the customer emails turned off by name, on tickets and on mailboxes", () => {
     const changes = describeChanges({ before: { muted: [] }, after: { muted: ["reply", "satisfaction-survey"] } }, {}, en);
-    expect(changes.map(formatChange)).toEqual(["Customer emails off: — → Replies from the team, Satisfaction survey"]);
+    expect(changes.map(formatChange)).toEqual(["Customer emails off: — → Agent replies, Satisfaction survey"]);
     expect(formatChangeValue("customerNotices", { muted: "all" }, undefined, {}, es)).toBe("Todos");
     expect(fieldLabel("readFrom", en)).toBe("Read emails from");
     expect(fieldLabel("pausedAt", es)).toBe("Pausado el");
@@ -236,18 +236,18 @@ describe("Customer emails in the audit log", () => {
     expect(formatChangeValue("setBy", { by: "agent", label: "Ana", at: "x" }, undefined, {}, en)).toBe("Ana");
     expect(formatChangeValue("setBy", null, undefined, {}, en)).toBe("—");
     expect(metadataValueLabel("setBy", { by: "import", at: "x" }, en)).toBe("Import");
-    expect(metadataValueLabel("notice", "reply", en)).toBe("Replies from the team");
+    expect(metadataValueLabel("notice", "reply", en)).toBe("Agent replies");
   });
 
   it("says a send was skipped because the ticket turned that customer email off, apart from a person opted out", () => {
     const line = emailSummary({ to: ["c@x.test"], reason: "customer-notice-muted", notice: "reply" }, true, en);
-    expect(line).toContain("Not sent: this customer email is turned off on the ticket (Replies from the team)");
+    expect(line).toContain("Not sent: this customer email is turned off on the ticket (Agent replies)");
     expect(emailSummary({ to: ["c@x.test"], reason: "recipient-opted-out" }, true, en)).toContain("this person does not receive emails");
   });
 
   it("fills in which customer email was turned off when the reason stands alone, as in the entry detail", () => {
-    expect(emailReasonText({ reason: "customer-notice-muted", notice: "reply" }, en)).toBe("Not sent: this customer email is turned off on the ticket (Replies from the team)");
-    expect(emailReasonText({ reason: "customer-notice-muted", notice: "reply" }, es)).toBe("No enviado: este correo al cliente está desactivado en el ticket (Respuestas del equipo)");
+    expect(emailReasonText({ reason: "customer-notice-muted", notice: "reply" }, en)).toBe("Not sent: this customer email is turned off on the ticket (Agent replies)");
+    expect(emailReasonText({ reason: "customer-notice-muted", notice: "reply" }, es)).toBe("No enviado: este correo al cliente está desactivado en el ticket (Respuestas de los agentes)");
     expect(emailReasonText({ reason: "customer-notice-muted" }, en)).not.toContain("{notice}");
     expect(emailReasonText({ reason: "not-a-known-reason" }, en)).toBeNull();
     expect(emailReasonText({}, en)).toBeNull();
@@ -321,7 +321,7 @@ describe("emailTemplateSummary", () => {
   });
 
   it("leaves out the address of a workspace-wide template", () => {
-    expect(emailTemplateSummary("email-template-reset", { kind: "reply", address: null, changes: [{ lang: "en" }] }, en)).toBe("Team reply — EN");
+    expect(emailTemplateSummary("email-template-reset", { kind: "reply", address: null, changes: [{ lang: "en" }] }, en)).toBe("Agent reply — EN");
   });
 
   it("says whether an address's own texts were turned on or off", () => {

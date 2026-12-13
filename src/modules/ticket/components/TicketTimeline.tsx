@@ -1,3 +1,4 @@
+import { TEAM_NOTICE_EVENTS, TEAM_NOTICE_WAYS, noticeChoiceSummary } from "@modules/shared/domain/notice-choice";
 import { nameIn } from "@modules/app/i18n/localized-name";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -14,7 +15,9 @@ import AttachmentList from "@modules/attachment/components/AttachmentList";
 import type { TicketAttachment } from "@modules/attachment/services/attachment.service";
 import { AuditLogItem, listTicketActivity } from "@modules/audit-log/services/audit-log.service";
 import { describeTicketActivity } from "@modules/audit-log/domain/describe-ticket-activity";
-import { buildTicketTimeline } from "../domain/build-ticket-timeline";
+import { buildTicketTimeline, type MatchedRule } from "../domain/build-ticket-timeline";
+import { actionLabelKey } from "@modules/email-rule/components/rule-labels";
+import type { RuleActionType } from "@modules/email-rule/domain/rule-actions";
 import { MemberCardTrigger, type CardMember } from "./MemberLink";
 
 interface Person {
@@ -30,6 +33,8 @@ interface TimelineCommentItem {
   authorId: string | null;
   content: string;
   createdAt: string | null;
+  /** An internal note, shown as such to the team. */
+  internal?: boolean;
 }
 
 interface Props {
@@ -180,7 +185,14 @@ export default function TicketTimeline({ workspaceSlug, ticket, comments, attach
         {timeline.map((entry, index) => {
           if (entry.kind === "opening" || entry.kind === "comment") {
             const authorId = entry.kind === "opening" ? entry.authorId : entry.comment.authorId;
+            const internal = entry.kind === "comment" && !!entry.comment.internal;
+            const noteBadge = internal && (
+              <span className="text-exs font-body-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">{t("comment.internal")}</span>
+            );
             const via = entry.kind === "opening" && entry.via ? ` ${t(entry.via === "email" ? "auditLog.feed.viaEmail" : "auditLog.feed.viaPortal")}` : "";
+            // "forwarded by {name}": the name is the agent's link, the words around it as the language puts them
+            const [beforeName, afterName = ""] = t("timeline.forwardedBy").split("{name}");
+            const forwarded = entry.kind === "opening" && entry.forwardedBy ? <> · {beforeName}{who(entry.forwardedBy)}{afterName}</> : null;
             if (summary) {
               const text = htmlToText(entry.kind === "opening" ? ticket.description : entry.comment.content);
               const excerpt = text.length > SUMMARY_CHARS ? `${text.slice(0, SUMMARY_CHARS).trimEnd()}…` : text;
@@ -191,7 +203,8 @@ export default function TicketTimeline({ workspaceSlug, ticket, comments, attach
                     {avatar(authorId, "xs")}
                     <p className="min-w-0 flex-1 text-muted">
                       <span className="font-body-semibold text-body">{who(authorId)}</span>
-                      {entry.kind === "opening" && <> {t("timeline.opened")}{via}</>}
+                      {entry.kind === "opening" && <> {t("timeline.opened")}{via}{forwarded}</>}
+                      {internal && <> {noteBadge}</>}
                       : <span className="text-body">{excerpt}</span>
                       {entry.files.length > 0 && <span className="ml-1 whitespace-nowrap">· 📎 {entry.files.length}</span>}
                     </p>
@@ -203,27 +216,62 @@ export default function TicketTimeline({ workspaceSlug, ticket, comments, attach
             return (
               <div key={entry.kind === "comment" ? entry.comment.id : "opening"} className="relative">
                 <span className="absolute -left-[26px] top-5 w-2.5 h-2.5 rounded-full bg-primary ring-2 ring-surface" />
-                <Card className="p-4">
+                <Card className={internal ? "p-4 !bg-amber-50 !border-amber-300 dark:!bg-amber-950/20 dark:!border-amber-800" : "p-4"}>
                   <div data-card-anchor className="flex items-center gap-2 mb-2">
                     {avatar(authorId, "sm")}
                     <p className="text-xs text-body font-body-semibold">{who(authorId)}</p>
-                    {entry.kind === "opening" && <p className="text-xs text-muted">{t("timeline.opened")}{via}</p>}
+                    {noteBadge}
+                    {entry.kind === "opening" && <p className="text-xs text-muted">{t("timeline.opened")}{via}{forwarded}</p>}
                     <p className="text-exs text-subtle ml-auto">{formatDate(entry.at)}</p>
                   </div>
                   <Folded content={entry.kind === "opening" ? ticket.description : entry.comment.content} members={members} />
                   <AttachmentList attachments={entry.files} onOpen={onOpenAttachment} />
-                  {entry.kind === "opening" && entry.rules.length > 0 && (
-                    <div className="text-xs text-muted mt-3 pt-2 border-t border-border-row space-y-0.5">
-                      <p>{t("timeline.rulesApplied").replace("{rules}", entry.rules.join(", "))}</p>
-                      {entry.ruleEffects.participants > 0 && <p>{t("timeline.ruleFollowers").replace("{count}", String(entry.ruleEffects.participants))}</p>}
-                      {entry.ruleEffects.notified > 0 && <p>{t("timeline.ruleNotified").replace("{count}", String(entry.ruleEffects.notified))}</p>}
-                      {entry.ruleEffects.emailsStoppedBy && <p>{t("timeline.ruleEmailsStopped").replace("{rule}", entry.ruleEffects.emailsStoppedBy)}</p>}
-                      {entry.ruleEffects.unassignedStatus && (
-                        <p className="text-amber-700 dark:text-amber-400">{t("timeline.ruleUnassigned").replace("{status}", entry.ruleEffects.unassignedStatus)}</p>
-                      )}
-                    </div>
-                  )}
                 </Card>
+              </div>
+            );
+          }
+          if (entry.kind === "rules") {
+            const { checked, rules, ruleEffects } = entry;
+            // Each matching rule with what it did; a status by its workspace name
+            const did = (rule: MatchedRule) => rule.actions.map((type) => {
+              const label = t(actionLabelKey(type as RuleActionType));
+              const status = type === "set-status" && rule.statusId ? statusName(rule.statusId) : undefined;
+              return status ? `${label} (${status})` : label;
+            });
+            return (
+              <div key="rules" className="relative">
+                <span className="absolute -left-[26px] top-1.5 w-2.5 h-2.5 rounded-full bg-surface border-2 border-subtle" />
+                <div data-card-anchor className="flex items-start gap-2 text-xs text-muted">
+                  {avatar(null, "xs")}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p>
+                      <span className="font-body-semibold text-body">{t("timeline.rulesTitle")}</span>
+                      {checked !== null && <> · {t(rules.length > 0 ? "timeline.rulesChecked" : "timeline.rulesNoneMatched").replace("{count}", String(checked))}</>}
+                    </p>
+                    {rules.map((rule, i) => (
+                      <p key={i}>
+                        {t("timeline.ruleMatched").replace("{rule}", rule.name)}
+                        {rule.actions.length > 0 && <>: {did(rule).join(" · ")}</>}
+                        {rule.stopped && <> · {t("timeline.ruleStopped")}</>}
+                      </p>
+                    ))}
+                    {ruleEffects.participants > 0 && <p>{t("timeline.ruleFollowers").replace("{count}", String(ruleEffects.participants))}</p>}
+                    {ruleEffects.notified > 0 && <p>{t("timeline.ruleNotified").replace("{count}", String(ruleEffects.notified))}</p>}
+                    {ruleEffects.emailsStoppedBy && <p>{t("timeline.ruleEmailsStopped").replace("{rule}", ruleEffects.emailsStoppedBy)}</p>}
+                    {ruleEffects.confirmationStoppedBy && <p>{t("timeline.ruleConfirmationStopped").replace("{rule}", ruleEffects.confirmationStoppedBy)}</p>}
+                    {ruleEffects.teamSilencedBy && ruleEffects.teamSilenced && (
+                      <p>
+                        {t("timeline.ruleTeamNotices")
+                          .replace("{rule}", ruleEffects.teamSilencedBy)
+                          .replace("{what}", noticeChoiceSummary(ruleEffects.teamSilenced, TEAM_NOTICE_EVENTS, TEAM_NOTICE_WAYS, (e) => t(`noticeChoice.teamEvent.${e}` as any), (w) => t(`noticeChoice.way.${w}` as any), t).toLowerCase())}
+                      </p>
+                    )}
+                    {ruleEffects.unassignedStatus && (
+                      <p className="text-amber-700 dark:text-amber-400">{t("timeline.ruleUnassigned").replace("{status}", ruleEffects.unassignedStatus)}</p>
+                    )}
+                  </div>
+                  <span className="text-exs text-subtle shrink-0">{formatDate(entry.at)}</span>
+                </div>
               </div>
             );
           }

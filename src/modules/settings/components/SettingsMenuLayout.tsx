@@ -147,7 +147,7 @@ export default function SettingsMenuLayout<Id extends string>(props: Props<Id>) 
 
   const section = currentId && (
     // The line-length cap only matters beside the menu; narrow, the card takes the whole width
-    <section aria-labelledby="settings-section-title" className={wide ? "min-w-0 max-w-3xl" : "min-w-0"}>
+    <section aria-labelledby="settings-section-title" className={wide && !sections.find((s) => s.id === currentId)?.fullWidth ? "min-w-0 max-w-3xl" : "min-w-0"}>
       {!wide && (
         <button
           type="button"

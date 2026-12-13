@@ -77,7 +77,7 @@ export default function ApiDocsPage() {
     const prev = GUIDES[guideIndex - 1];
     const next = GUIDES[guideIndex + 1];
     content = (
-      <article className="max-w-3xl">
+      <article>
         <guide.Component
           lang={docsLang}
           document={document}

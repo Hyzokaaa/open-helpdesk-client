@@ -7,8 +7,10 @@ import type { CustomFieldDefinition } from "@modules/custom-field/domain/custom-
 import {
   ACTION_TYPES,
   MAX_COMMENT_TEXT,
-  doNotEmailScope,
   ONCE_PER_RULE,
+  keepsNewTicketFromTeam, silencesTeam,
+  startFields,
+  withNotifications,
   actionComplete,
   leavesUnassigned,
   listValue,
@@ -17,7 +19,6 @@ import {
   overwriteWarnings,
   setsSingleValue,
   type OverwriteWarning,
-  type DoNotEmailScope,
   resolvesTicket,
   type RuleAction,
   type RuleActionType,
@@ -30,6 +31,7 @@ import PersonLookupField from "@modules/workspace/components/PersonLookupField";
 import type { StaffLookupItem } from "@modules/workspace/services/workspace.service";
 import NotifyLookupField from "./NotifyLookupField";
 import { actionLabelKey } from "./rule-labels";
+import NotificationsActionField from "./NotificationsActionField";
 
 import Textarea from "@modules/app/modules/ui/components/Textarea/Textarea";
 export interface RuleOption {
@@ -87,8 +89,6 @@ const OPTIONS_BY_TYPE: Partial<Record<RuleActionType, keyof RuleActionOptions>> 
   "set-status": "statuses",
   "set-project": "projects",
 };
-
-const DO_NOT_EMAIL_SCOPES: DoNotEmailScope[] = ["ticket", "sender"];
 
 const AMBER_NOTE = "mt-1 ml-1 mr-10 flex items-start gap-1.5 rounded-md bg-amber-50 border border-amber-200 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-300";
 
@@ -153,7 +153,7 @@ export default function RuleActionsEditor({ actions, onChange, options, workspac
   // The selects of a row have no visible label: their names say which action they belong to
   const valueName = (index: number) => t("emailRules.actionValue").replace("{n}", String(index + 1));
 
-  /** The action types this row can take: lists, reject and do-not-email only once per rule. */
+  /** The action types this row can take: lists, reject, notifications and do-not-email only once per rule. */
   const typesFor = (index: number) => ACTION_TYPES.filter((type) =>
     !ONCE_PER_RULE.includes(type) || !actions.some((a, i) => i !== index && a.type === type));
 
@@ -256,6 +256,7 @@ export default function RuleActionsEditor({ actions, onChange, options, workspac
   const valueControl = (action: RuleAction, index: number) => {
     switch (action.type) {
       case "reject":
+      case "do-not-email":
         return <div className="flex-1" />;
       case "add-comment":
         return (
@@ -270,19 +271,13 @@ export default function RuleActionsEditor({ actions, onChange, options, workspac
             />
           </div>
         );
-      case "do-not-email":
+      case "notifications":
         return (
-          <div className="flex-1 min-w-0">
-            <Select
-              options={DO_NOT_EMAIL_SCOPES}
-              label={(scope) => t(scope === "sender" ? "emailRules.scopeSender" : "emailRules.scopeTicket")}
-              value={(scope) => scope === doNotEmailScope(action)}
-              onChange={(scope) => update(index, { value: scope })}
-              ariaLabel={valueName(index)}
-              searchable={false}
-              size="sm"
-            />
-          </div>
+          <NotificationsActionField
+            action={action}
+            onChange={(settings) => update(index, { ...withNotifications(action, settings), value: undefined })}
+            ariaLabel={valueName(index)}
+          />
         );
       case "add-tags":
         return multiPick(listValue(action.value), options.tags, (ids) => update(index, { value: ids.join(",") }), index);
@@ -362,7 +357,8 @@ export default function RuleActionsEditor({ actions, onChange, options, workspac
     const type = action.type;
     if (type === "notify") return t("emailRules.notifyHint");
     if (type === "add-comment") return t("emailRules.commentHint");
-    if (type === "do-not-email") return t(doNotEmailScope(action) === "sender" ? "emailRules.doNotEmailHint" : "emailRules.doNotEmailTicketHint");
+    if (type === "do-not-email") return t("emailRules.doNotEmailHint");
+    if (type === "notifications") return t("emailRules.notificationsHint");
     if (type === "add-participants") return t("emailRules.participantsHint");
     return null;
   };
@@ -389,7 +385,7 @@ export default function RuleActionsEditor({ actions, onChange, options, workspac
                   options={typesFor(index)}
                   label={(type) => typeLabel(type, index)}
                   value={(type) => type === action.type}
-                  onChange={(type) => update(index, { type, value: undefined, fieldId: undefined, countInMetrics: undefined, notifyTeam: undefined })}
+                  onChange={(type) => update(index, { type, ...startFields(type) })}
                   ariaLabel={t("emailRules.actionNumber").replace("{n}", String(index + 1))}
                   searchable={false}
                   size="sm"
@@ -424,6 +420,19 @@ export default function RuleActionsEditor({ actions, onChange, options, workspac
                 label={t("emailRules.notifyTeamResolved")}
                 hint={t("emailRules.notifyTeamResolvedHint")}
               />
+            )}
+            {resolvesTicket(action, options.statuses) && action.notifyTeam !== true && actions.some((a) => a.type === "notify") && (
+              <p className="mt-1 ml-7 mr-10 text-xs text-muted">{t("emailRules.notifyStillSent")}</p>
+            )}
+            {/* Ticked, it still cannot tell the team: what is turned off adds up, and the notifications action turns the new ticket notice off */}
+            {resolvesTicket(action, options.statuses) && action.notifyTeam === true && actions.some(keepsNewTicketFromTeam) && (
+              <p className={AMBER_NOTE}>
+                <WarningIcon className="w-3.5 h-3.5 mt-px shrink-0" />
+                {t("emailRules.teamSilencedWins")}
+              </p>
+            )}
+            {silencesTeam(action) && actions.some((a) => a.type === "notify") && (
+              <p className="mt-1 ml-1 mr-10 text-xs text-muted">{t("emailRules.notifyStillSent")}</p>
             )}
             {leavesUnassigned(action, actions, options.statuses) && (
               <p className={AMBER_NOTE}>

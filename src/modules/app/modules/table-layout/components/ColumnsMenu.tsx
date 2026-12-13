@@ -128,7 +128,10 @@ export default function ColumnsMenu<T extends LayoutColumn>({ layout, labelOf }:
 /** The header's last cell, holding the columns button; its rows' matching cell can stay empty. */
 export function ColumnsMenuHeader<T extends LayoutColumn>({ className, ...props }: Props<T> & { className?: string }) {
   return (
-    <th className={clsx("w-10 px-1 py-2 text-right", className)}>
+    // Fixed at the right edge while the columns scroll, and above their resize handles (z-10). With the
+    // person's widths it has none of its own: a fixed table would otherwise share what is left over among
+    // the columns, so they would not measure what was saved and their borders would jump when dragged
+    <th data-layout-filler="" className={clsx("px-1 py-2 text-right sticky right-0 z-20 bg-surface-hover", props.layout.fixed ? "min-w-10" : "w-10", className)}>
       <ColumnsMenu {...props} />
     </th>
   );

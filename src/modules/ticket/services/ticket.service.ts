@@ -1,3 +1,5 @@
+import type { CustomerNoticeWay } from "@modules/shared/domain/notice-choice";
+import type { TeamNotices } from "@modules/shared/domain/team-notices";
 import { http } from "@modules/app/modules/http/domain/http";
 import { PaginatedResult } from "@modules/shared/domain/pagination-result";
 import type { PersonCard, PersonSummary } from "@modules/shared/domain/person-summary";
@@ -101,7 +103,6 @@ export interface TicketDetail {
   /** Lines folded under the description: the signature of the email that opened the ticket. */
   descriptionQuotedLines?: number;
   accessLevel?: 'full' | 'readonly';
-  aiCache?: Record<string, { source: string; result: string }>;
   reporter?: PersonSummary | null;
   assignee?: PersonSummary | null;
   registeredBy?: PersonSummary | null;
@@ -120,6 +121,8 @@ export interface TicketDetail {
   reporterEmailsDisabled?: boolean;
   /** Which emails its customers receive: taken from its mailbox when created, changed on the ticket since. Older servers send nothing (all of them). */
   customerNotices?: CustomerNotices;
+  /** What its agents do not hear of it (an email rule's silence); only the team gets it, older servers send nothing. */
+  teamNotices?: TeamNotices;
 }
 
 export interface DescriptionEditItem {
@@ -263,8 +266,14 @@ export async function updateTicket(
 }
 
 /** Sets which emails the ticket's customers receive; whoever changes it is kept as where it came from. */
-export async function setTicketCustomerNotices(workspaceId: string, ticketId: string, muted: CustomerNoticesMuted): Promise<{ customerNotices?: CustomerNotices } | void> {
-  const res = await http.put<{ customerNotices?: CustomerNotices } | undefined>(`/workspaces/${workspaceId}/tickets/${ticketId}/customer-notices`, { muted });
+export async function setTicketCustomerNotices(workspaceId: string, ticketId: string, muted: CustomerNoticesMuted, mutedChannels?: CustomerNoticeWay[]): Promise<{ customerNotices?: CustomerNotices } | void> {
+  const res = await http.put<{ customerNotices?: CustomerNotices } | undefined>(`/workspaces/${workspaceId}/tickets/${ticketId}/customer-notices`, { muted, ...(mutedChannels && { mutedChannels }) });
+  return res.data;
+}
+
+/** What the agents are told of a ticket: the events and the ways that are off; both empty turns everything on. */
+export async function setTicketTeamNotices(workspaceId: string, ticketId: string, muted: TeamNotices["muted"], mutedChannels: TeamNotices["mutedChannels"]): Promise<{ teamNotices?: TeamNotices } | void> {
+  const res = await http.put<{ teamNotices?: TeamNotices } | undefined>(`/workspaces/${workspaceId}/tickets/${ticketId}/team-notices`, { muted, mutedChannels });
   return res.data;
 }
 

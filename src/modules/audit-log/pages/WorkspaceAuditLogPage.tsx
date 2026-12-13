@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { listEmails } from "@modules/workspace/domain/invitation-email";
 import clsx from "clsx";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -33,6 +34,7 @@ import { listOrganizations } from "@modules/organization/services/organization.s
 import { listTags } from "@modules/tag/services/tag.service";
 
 import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
+import { auditEntityLink, auditPersonLink, auditRemedyLink } from "../domain/audit-entity-link";
 import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
 import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
 import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
@@ -116,6 +118,7 @@ const ACTION_COLORS: Record<string, "primary" | "yellow" | "green" | "red" | "gr
   "ticket-transferred": "yellow",
   "ticket-deleted": "red",
   "ticket-customer-notices-changed": "blue",
+  "ticket-team-notices-changed": "blue",
   // Transfer
   "transfer-request-created": "green",
   "transfer-request-accepted": "green",
@@ -429,11 +432,12 @@ export default function WorkspaceAuditLogPage() {
                             <SourceBadge source={item.source} t={t} />
                           </div>
                         )}
-                        {col.key === "entity" && <span className="text-xs text-muted">{entityTypeLabel(item.entityType, t as (k: string) => string)}</span>}
+                        {col.key === "entity" && <EntityCell label={entityTypeLabel(item.entityType, t as (k: string) => string)} to={auditEntityLink(item, { scope: "workspace", workspaceSlug: workspaceSlug ?? null, can })} />}
                         {col.key === "user" && (
-                          <span className="text-sm text-body">
-                            {item.userId ? actorName(item.userId, item.userName) : t("auditLog.system")}
-                          </span>
+                          <PersonCell
+                            label={item.userId ? actorName(item.userId, item.userName) : t("auditLog.system")}
+                            to={auditPersonLink(item.userId, { scope: "workspace", workspaceSlug: workspaceSlug ?? null, can })}
+                          />
                         )}
                         {col.key === "details" && <MetadataSummary metadata={item.metadata} action={item.action} t={t} search={filters.search} names={referenceNames} />}
                         {col.key === "date" && (
@@ -483,6 +487,8 @@ export default function WorkspaceAuditLogPage() {
           onClose={() => setSelected(null)}
           search={filters.search}
           names={referenceNames}
+          entityLink={auditEntityLink(selected, { scope: "workspace", workspaceSlug: workspaceSlug ?? null, can })}
+          remedyLink={auditRemedyLink(selected, { scope: "workspace", workspaceSlug: workspaceSlug ?? null, can })}
         />
       )}
     </div>
@@ -624,6 +630,20 @@ function contextRows(metadata: Record<string, unknown>, t: (k: any) => string): 
 }
 
 /** Marks entries that did not come from someone using this installation's interface. */
+/** The entity column: a link to what the entry is about when it can be opened, else its type as text. */
+export function EntityCell({ label, to }: { label: string; to: string | null }) {
+  return to
+    ? <Link to={to} className="text-xs text-primary hover:underline">{label}</Link>
+    : <span className="text-xs text-muted">{label}</span>;
+}
+
+/** Who did it: a link to their page when the reader may open it. */
+export function PersonCell({ label, to }: { label: string; to: string | null }) {
+  return to
+    ? <Link to={to} className="text-sm text-body hover:text-primary hover:underline">{label}</Link>
+    : <span className="text-sm text-body">{label}</span>;
+}
+
 export function SourceBadge({ source, t }: { source: string | null; t: (k: any) => string }) {
   if (source === "import") return <StatusBadge label={t("auditLog.source.import")} color="yellow" size="xs" />;
   if (source === "api") return <StatusBadge label={t("auditLog.source.api")} color="blue" size="xs" />;

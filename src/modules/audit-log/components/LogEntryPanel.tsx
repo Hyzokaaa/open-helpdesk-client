@@ -1,4 +1,6 @@
+import type { TranslationKey } from "@modules/app/i18n/translations";
 import { ReactNode } from "react";
+import { Link } from "react-router";
 import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
@@ -18,13 +20,17 @@ interface Props {
   names?: ReferenceNames;
   /** Further ids for the folded section, such as the workspace in the system log */
   technicalRows?: [string, string][];
+  /** Where what the entry is about can be opened, if it can. */
+  entityLink?: string | null;
+  /** The page where the failure this entry records is fixed, with its name. */
+  remedyLink?: { to: string; title: TranslationKey } | null;
 }
 
 /**
  * One log entry, wide enough to read: what happened and to whom first, then the fields in plain
  * words, and the ids someone tracing a problem needs folded at the bottom.
  */
-export default function LogEntryPanel({ entry, actor, actionColor, entityTypeLabel, onClose, search, names, technicalRows = [] }: Props) {
+export default function LogEntryPanel({ entry, actor, actionColor, entityTypeLabel, onClose, search, names, technicalRows = [], entityLink, remedyLink }: Props) {
   const { t } = useTranslation();
   const formatDate = useFormatDate();
   const actionKey = actionLabelKey(entry.action, entry.metadata);
@@ -64,7 +70,10 @@ export default function LogEntryPanel({ entry, actor, actionColor, entityTypeLab
         <div className="px-6 py-5 space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
             <Field label={t("auditLog.detail.user")} value={actor} />
-            <Field label={t("auditLog.detail.entityType")} value={entityTypeLabel} />
+            <Field
+              label={t("auditLog.detail.entityType")}
+              value={entityLink ? <>{entityTypeLabel} · <Link to={entityLink} className="text-primary hover:underline">{t("auditLog.openEntity")}</Link></> : entityTypeLabel}
+            />
             <Field label={t("auditLog.detail.category")} value={codeLabel("auditLog.category", entry.category, t)} />
             <Field label={t("auditLog.detail.level")} value={codeLabel("auditLog.level", entry.level, t)} />
             <Field label={t("auditLog.detail.source")} value={codeLabel("auditLog.source", entry.source, t)} />
@@ -74,6 +83,13 @@ export default function LogEntryPanel({ entry, actor, actionColor, entityTypeLab
             <p className="text-xs font-body-semibold text-subtle uppercase mb-2">{t("auditLog.details")}</p>
             <MetadataKeyValue metadata={entry.metadata} action={entry.action} t={t} search={search} names={names} hideTechnical />
           </div>
+
+          {remedyLink && (
+            <Field
+              label={t("auditLog.detail.remedy")}
+              value={<Link to={remedyLink.to} className="text-primary hover:underline">{t(remedyLink.title)}</Link>}
+            />
+          )}
 
           <details className="group">
             <summary className="text-xs font-body-semibold text-subtle uppercase cursor-pointer select-none">

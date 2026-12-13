@@ -468,7 +468,7 @@ export default function TicketsPage() {
                 <LayoutHeaderRow
                   layout={table}
                   labelOf={(col) => t(col.labelKey as any)}
-                  menuClassName="bg-surface-hover sticky right-0"
+                 
                   before={!isReporter && (
                     <th className="pl-4 pr-1 py-3 w-10">
                       <button

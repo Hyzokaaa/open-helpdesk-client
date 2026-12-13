@@ -64,7 +64,6 @@ export default function TicketMemberPickerModal({
           onChange={setTarget}
           excludeIds={excluded}
           ariaLabel={t(texts.title)}
-          inline
           autoFocus={!initialTarget}
         />
       ) : (
@@ -75,7 +74,6 @@ export default function TicketMemberPickerModal({
           excludeIds={excluded}
           placeholder={t("ticketDetail.selectAssignee")}
           ariaLabel={t(texts.title)}
-          inline
           autoFocus={!initialTarget}
         />
       )}

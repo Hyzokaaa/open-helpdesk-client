@@ -1,3 +1,5 @@
+import { CUSTOMER_NOTICE_KINDS } from "@modules/shared/domain/customer-notices";
+import { CUSTOMER_NOTICE_WAYS, TEAM_NOTICE_EVENTS, TEAM_NOTICE_WAYS, noticeChoiceSummary } from "@modules/shared/domain/notice-choice";
 import clsx from "clsx";
 import { useEffect, useMemo, useState } from "react";
 
@@ -29,7 +31,7 @@ import {
   reorderEmailRules,
 } from "../services/email-rule.service";
 import { compactConditions, conditionsComplete, newSet, type RuleConditionSet } from "../domain/rule-conditions";
-import { actionComplete, doNotEmailScope, listValue, notifyTargets, statusesForRules, type RuleAction } from "../domain/rule-actions";
+import { actionComplete, listValue, notificationSettingsOf, notifyTargets, statusesForRules, type RuleAction } from "../domain/rule-actions";
 import { automatedSendersConditions, automatedSendersRule, missingAutomatedSenders, withAutomatedSenders } from "../domain/automated-senders";
 import RuleConditionsEditor from "../components/RuleConditionsEditor";
 import RuleActionsEditor, { type RuleActionOptions } from "../components/RuleActionsEditor";
@@ -219,7 +221,13 @@ export default function WorkspaceEmailRulesPage() {
       const shown = field.type === "checkbox" ? t(a.value === "true" ? "emailRules.yes" : "emailRules.no") : listValue(a.value).join(", ") || a.value;
       return `${label}: ${field.name} = ${shown ?? ""}`;
     }
-    if (a.type === "do-not-email") return `${label}: ${t(doNotEmailScope(a) === "sender" ? "emailRules.scopeSender" : "emailRules.scopeTicket")}`;
+    if (a.type === "do-not-email") return label;
+    if (a.type === "notifications") {
+      const settings = notificationSettingsOf(a);
+      const customers = noticeChoiceSummary(settings.customer, CUSTOMER_NOTICE_KINDS, CUSTOMER_NOTICE_WAYS, (k) => t(`customerNotices.kind.${k}` as any), (w) => t(`noticeChoice.way.${w}` as any), t);
+      const agents = noticeChoiceSummary(settings.team, TEAM_NOTICE_EVENTS, TEAM_NOTICE_WAYS, (e) => t(`noticeChoice.teamEvent.${e}` as any), (w) => t(`noticeChoice.way.${w}` as any), t);
+      return `${label}: ${t("emailRules.notificationsCustomers")} · ${customers}; ${t("emailRules.notificationsAgents")} · ${agents}`;
+    }
     if (!a.value) return label;
     const pick = (list: { id: string; name: string }[], id: string) => list.find((o) => o.id === id)?.name ?? t("emailRules.notFound").replace("{value}", id);
     const person = (id: string) => {

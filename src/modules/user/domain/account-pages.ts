@@ -62,6 +62,7 @@ export const ACCOUNT_PAGES: AccountPage[] = [
   },
   {
     id: "/dashboard/settings/notifications",
+    fullWidth: true,
     title: "notifications.preferences",
     group: "me",
     icon: "notifications",
@@ -74,6 +75,7 @@ export const ACCOUNT_PAGES: AccountPage[] = [
   },
   {
     id: "/dashboard/deleted-workspaces",
+    fullWidth: true,
     title: "workspaceDelete.listTitle",
     group: "workspaces",
     icon: "deletedWorkspaces",

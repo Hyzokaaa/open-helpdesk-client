@@ -5,6 +5,8 @@ import Button from "@modules/app/modules/ui/components/Button/Button";
 import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/ConfirmModal";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import MatrixBotForm from "@modules/workspace/components/MatrixBotForm";
+import MatrixBotCard from "@modules/workspace/components/MatrixBotCard";
+import useMatrixSelfTest from "@modules/notification/hooks/useMatrixSelfTest";
 import { MatrixBotDto, connectSystemMatrixBot, disconnectSystemMatrixBot, getSystemMatrixBot, resolveSystemMatrixServer } from "@modules/workspace/services/matrix.service";
 
 /** The installation's Matrix bot: the one workspaces without their own write their notices with. */
@@ -18,6 +20,8 @@ export default function SystemMatrixSettings() {
   useEffect(() => {
     getSystemMatrixBot().then(setBot).finally(() => setLoading(false));
   }, []);
+
+  const selfTest = useMatrixSelfTest(bot?.userId ?? null);
 
   if (loading) return null;
 
@@ -33,24 +37,25 @@ export default function SystemMatrixSettings() {
   };
 
   return (
-    <div data-setting="system-matrix-bot" className="space-y-3">
-      <p className="text-xs text-muted">{t("matrix.installationDescription")}</p>
+    <div data-setting="system-matrix-bot" className="space-y-2">
+      <p className="text-xs text-muted mb-5">{t("matrix.installationDescription")}</p>
 
-      {bot ? (
-        <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-border-card bg-surface">
-          <div className="min-w-0">
-            <p className="text-sm text-body font-body-medium truncate">{bot.userId}</p>
-            <p className="text-exs text-muted truncate">{bot.homeserverUrl}</p>
-            {!bot.tokenReadable && <p className="text-exs text-amber-700 dark:text-amber-300 mt-1">{t("matrix.tokenUnreadable")}</p>}
-          </div>
-          <div className="flex gap-2 shrink-0">
+      <h3 className="text-sm font-body-semibold text-heading">{t("matrix.bot")}</h3>
+      <MatrixBotCard
+        bot={bot}
+        kind={t(bot ? "matrix.usingInstallationBot" : "matrix.noInstallationBotHint")}
+        actions={bot && (
+          <>
+            {selfTest.button}
             <Button size="xs" color="light" onClick={() => setEditing(true)} disabled={editing}>{t("tickets.edit")}</Button>
             <Button size="xs" color="danger" onClick={() => setConfirmDisconnect(true)}>{t("matrix.disconnect")}</Button>
-          </div>
-        </div>
-      ) : null}
+          </>
+        )}
+      >
+        {selfTest.message}
+      </MatrixBotCard>
 
-      {/* With no bot the form is the page; changing one opens it under the bot */}
+      {/* With no bot the form is open: connecting one is the next step; changing one opens it under the bot */}
       {(!bot || editing) && (
         <MatrixBotForm
           key={bot?.userId ?? "new"}

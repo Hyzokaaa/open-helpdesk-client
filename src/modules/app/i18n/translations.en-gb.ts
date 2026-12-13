@@ -6,7 +6,7 @@ import type { TranslationKey } from "./translations";
  * spelling (organization, color, canceled, center, -ize…) needs its British form here too.
  */
 const enGb: Partial<Record<TranslationKey, string>> = {
-  "wizard.addDepartmentsDesc": "Organise your team by departments. You can add more later.",
+  "wizard.addDepartmentsDesc": "Organise your agents by departments. You can add more later.",
   "settingsNav.branding": "Brand and colours",
   "emailTemplates.badge.customized": "Customised",
   "workspaceSettings.palette": "Colour Palette",
@@ -38,6 +38,10 @@ const enGb: Partial<Record<TranslationKey, string>> = {
   "categories.color": "Colour",
   "kb.subtitle": "Create help articles for your customers. Organise them in categories and publish when ready.",
   "reports.byOrganization": "By Organisation",
+  "organizations.logoWhere": "Shown in the list of organisations when it has no icon.",
+  "organizations.iconWhere": "Shown next to its name in the list of organisations.",
+  "organizations.wizardSteps": "Steps to create the organisation",
+  "organizations.createdPartly": "Organisation created, but some of its images or members could not be saved: edit it to add them.",
   "auditLog.entity.organization": "Organisation",
   "auditLog.field.organizationId": "Organisation",
   "auditLog.field.color": "Colour",
@@ -58,6 +62,8 @@ const enGb: Partial<Record<TranslationKey, string>> = {
   "sidebar.organizations": "Organisations",
   "organizations.title": "Organisations",
   "organizations.new": "Create Organisation",
+  "organizations.removeMember": "Remove from organisation",
+  "organizations.removeMemberConfirm": "{name} will no longer be part of this organisation. Their tickets stay as they are.",
   "organizations.noReferenceHint": "Ticket references include the organisation: give this one a reference so its tickets carry it.",
   "organizations.created": "Organisation created",
   "organizations.updated": "Organisation updated",

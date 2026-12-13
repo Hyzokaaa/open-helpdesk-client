@@ -103,7 +103,7 @@ export default function AdminAnalyticsPage() {
   };
 
   return (
-    <div className="w-full max-w-3xl">
+    <div className="w-full">
       <h2 className="text-lg font-body-bold text-heading mb-2">{t("adminAnalytics.title")}</h2>
       <p className="text-sm text-muted mb-6">{t("adminAnalytics.description")}</p>
 

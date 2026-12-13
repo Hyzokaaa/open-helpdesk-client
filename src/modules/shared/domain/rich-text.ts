@@ -28,6 +28,23 @@ function decodeEntities(text: string): string {
   });
 }
 
+const TEXT_ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;" };
+
+/**
+ * What the rich text editor should open with: editor markup as it is, and plain text (typed in the
+ * portal, emailed, older tickets) as paragraphs with its line breaks, so editing does not join it
+ * into one line. Plain text is escaped, never read as markup. Same rules as the backend's textToHtml.
+ */
+export function toEditorHtml(content: string | null | undefined): string {
+  if (isRichText(content)) return content ?? "";
+  const text = (content ?? "").replace(/\r\n?/g, "\n").trim();
+  if (!text) return "";
+  return text
+    .split(/\n\s*\n/)
+    .map((block) => `<p>${block.trim().split("\n").map((line) => line.replace(/[&<>"']/g, (c) => TEXT_ESCAPES[c])).join("<br>")}</p>`)
+    .join("");
+}
+
 /** Whether a stored text holds editor markup rather than plain text. */
 export function isRichText(content: string | null | undefined): boolean {
   return /<[a-z][^>]*>/i.test(content ?? "");

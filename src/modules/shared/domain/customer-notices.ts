@@ -1,3 +1,4 @@
+import type { CustomerNoticeWay, NoticeChoice } from "./notice-choice";
 /**
  * The emails a ticket's customers receive, by kind. The same value lives on a mailbox (the
  * template for its new tickets) and on each ticket (a snapshot taken when it was created, that
@@ -22,7 +23,23 @@ export interface CustomerNoticesSetBy {
 
 export interface CustomerNotices {
   muted: CustomerNoticesMuted;
+  /**
+   * The ways that are off for every kind. Present: a notice goes out only when its kind and its way
+   * are on, in the app too. Absent (written before the ways existed, or by a mailbox): the muted
+   * kinds are emails only.
+   */
+  mutedChannels?: CustomerNoticeWay[];
   setBy?: CustomerNoticesSetBy | null;
+}
+
+/**
+ * A ticket's customer notices as the choice the editor takes. Without ways, what was muted were
+ * emails: every one muted is "everything, but not by email"; some muted are shown as those kinds off.
+ */
+export function customerChoiceOf(notices: CustomerNotices | null | undefined): NoticeChoice<CustomerNoticeKind, CustomerNoticeWay> {
+  if (!notices) return { muted: [], mutedChannels: [] };
+  if (notices.mutedChannels) return { muted: notices.muted, mutedChannels: notices.mutedChannels };
+  return notices.muted === "all" ? { muted: [], mutedChannels: ["email"] } : { muted: notices.muted, mutedChannels: [] };
 }
 
 /** What an older server, which sends nothing, means: every kind is sent. */
@@ -95,6 +112,6 @@ export function customerNoticesOriginText(setBy: CustomerNoticesSetBy | null | u
  * ticket may have been about another kind.
  */
 export function replyNotEmailedReason(notices: CustomerNotices | null | undefined): { setBy: CustomerNoticesSetBy | null } | null {
-  if (!notices || !isNoticeMuted(notices, "reply")) return null;
+  if (!notices || !(isNoticeMuted(notices, "reply") || notices.mutedChannels?.includes("email"))) return null;
   return { setBy: notices.setBy ?? null };
 }

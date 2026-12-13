@@ -1,3 +1,4 @@
+import Stepper from "@modules/app/modules/ui/components/Stepper/Stepper";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import useUser from "@modules/user/hooks/useUser";
@@ -71,24 +72,12 @@ export default function OnboardingPage() {
         <h1 className="text-xl font-body-bold text-heading mb-8">{APP_FULL_NAME}</h1>
 
         {state && (
-          <div className="flex items-center gap-2 mb-8">
-            {steps.map((s, i) => (
-              <div key={s} className="flex items-center gap-2">
-                <div
-                  className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-body-semibold ${
-                    i <= stepIndex
-                      ? "bg-primary-600 text-white"
-                      : "bg-surface-hover text-muted"
-                  }`}
-                >
-                  {i + 1}
-                </div>
-                {i < steps.length - 1 && (
-                  <div className={`w-8 h-0.5 ${i < stepIndex ? "bg-primary-600" : "bg-surface-hover"}`} />
-                )}
-              </div>
-            ))}
-          </div>
+          <Stepper
+            className="mb-8 max-w-md"
+            ariaLabel={t("wizard.steps")}
+            current={stepIndex}
+            steps={steps.map((key) => ({ key }))}
+          />
         )}
 
         <div className={`w-full ${step === "plan" ? "max-w-3xl" : "max-w-md"}`}>

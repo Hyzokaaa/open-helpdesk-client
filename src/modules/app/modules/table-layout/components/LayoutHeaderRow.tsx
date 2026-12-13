@@ -16,7 +16,7 @@ interface Props<T extends LayoutColumn> {
   /** Cells before the columns that never move (a select-all checkbox). */
   before?: ReactNode;
   className?: string;
-  /** Extra classes for the last cell, the one with the columns button (sticky, a background). */
+  /** Extra classes for the last cell, the one with the columns button (already sticky at the right). */
   menuClassName?: string;
 }
 

@@ -1,3 +1,4 @@
+import ImageUploadField from "@modules/app/modules/ui/components/ImageUploadField/ImageUploadField";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import Input from "@modules/app/modules/ui/components/Input/Input";
@@ -13,7 +14,6 @@ import {
   uploadSystemIcon,
   deleteSystemIcon,
 } from "../services/system-branding.service";
-import BrandLogo from "@modules/app/components/BrandLogo";
 import useConfig from "@modules/app/hooks/useConfig";
 import AvatarStylePicker from "@modules/user/components/AvatarStylePicker";
 import { effectiveAvatarStyle, type AvatarStyle } from "@modules/user/domain/avatar-style";
@@ -33,8 +33,6 @@ export default function SystemBrandingSettings() {
   const [deleting, setDeleting] = useState(false);
   const [uploadingIcon, setUploadingIcon] = useState(false);
   const [deletingIcon, setDeletingIcon] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const iconFileRef = useRef<HTMLInputElement>(null);
   const { setInstallationAvatarStyle } = useConfig();
   const [avatarStyle, setAvatarStyle] = useState<AvatarStyle>(effectiveAvatarStyle(null, null));
   const [savingAvatarStyle, setSavingAvatarStyle] = useState(false);
@@ -76,13 +74,7 @@ export default function SystemBrandingSettings() {
     }
   };
 
-  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 1024 * 1024) {
-      toast.error(t("branding.logoTooLarge"));
-      return;
-    }
+  const handleUpload = async (file: File) => {
     setUploading(true);
     try {
       const result = await uploadSystemLogo(file);
@@ -92,7 +84,6 @@ export default function SystemBrandingSettings() {
       toast.error(t("branding.saveError"));
     } finally {
       setUploading(false);
-      if (fileRef.current) fileRef.current.value = "";
     }
   };
 
@@ -109,13 +100,7 @@ export default function SystemBrandingSettings() {
     }
   };
 
-  const handleUploadIcon = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 512 * 1024) {
-      toast.error(t("branding.iconTooLarge"));
-      return;
-    }
+  const handleUploadIcon = async (file: File) => {
     setUploadingIcon(true);
     try {
       const result = await uploadSystemIcon(file);
@@ -125,7 +110,6 @@ export default function SystemBrandingSettings() {
       toast.error(t("branding.saveError"));
     } finally {
       setUploadingIcon(false);
-      if (iconFileRef.current) iconFileRef.current.value = "";
     }
   };
 
@@ -189,46 +173,30 @@ export default function SystemBrandingSettings() {
         </div>
 
         <div data-setting="system-logo" className="border-t border-border-card pt-4 mt-4">
-          <p className="text-xs font-body-bold text-heading mb-2">{t("branding.logo")}</p>
-
-          {logo && (
-            <div className="flex items-center gap-3 mb-3">
-              <BrandLogo src={logo} size="xl" className="rounded border border-border-card p-1" />
-              <Button size="xs" color="danger" loading={deleting} onClick={handleDeleteLogo}>
-                {t("branding.removeLogo")}
-              </Button>
-            </div>
-          )}
-
-          <div className="flex items-center gap-2">
-            <Button size="xs" color="light" loading={uploading} onClick={() => fileRef.current?.click()}>
-              {logo ? t("branding.changeLogo") : t("branding.uploadLogo")}
-            </Button>
-            <span className="text-exs text-muted">{t("adminBranding.logoHint")}</span>
-          </div>
-          <input ref={fileRef} type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp" className="hidden" onChange={handleUpload} />
+          <ImageUploadField
+            kind="logo"
+            title={t("branding.logo")}
+            src={logo}
+            uploading={uploading}
+            removing={deleting}
+            onPick={handleUpload}
+            onRemove={handleDeleteLogo}
+            onTooLarge={() => toast.error(t("branding.logoTooLarge"))}
+          />
         </div>
 
         <div data-setting="system-icon" className="border-t border-border-card pt-4 mt-4">
-          <p className="text-xs font-body-bold text-heading mb-2">{t("branding.icon")}</p>
-          <p className="text-exs text-muted mb-3">{t("branding.iconHint")}</p>
-
-          {icon && (
-            <div className="flex items-center gap-3 mb-3">
-              <img src={icon} alt="" className="w-12 h-12 object-contain rounded border border-border-card p-1" />
-              <Button size="xs" color="danger" loading={deletingIcon} onClick={handleDeleteIcon}>
-                {t("branding.remove")}
-              </Button>
-            </div>
-          )}
-
-          <div className="flex items-center gap-2">
-            <Button size="xs" color="light" loading={uploadingIcon} onClick={() => iconFileRef.current?.click()}>
-              {icon ? t("branding.changeIcon") : t("branding.uploadIcon")}
-            </Button>
-            <span className="text-exs text-muted">PNG, SVG, JPEG, WebP. Max 512KB</span>
-          </div>
-          <input ref={iconFileRef} type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp" className="hidden" onChange={handleUploadIcon} />
+          <ImageUploadField
+            kind="icon"
+            title={t("branding.icon")}
+            hint={t("branding.iconWhere")}
+            src={icon}
+            uploading={uploadingIcon}
+            removing={deletingIcon}
+            onPick={handleUploadIcon}
+            onRemove={handleDeleteIcon}
+            onTooLarge={() => toast.error(t("branding.iconTooLarge"))}
+          />
         </div>
 
         <div className="bg-surface-hover rounded-lg p-3 mt-4">

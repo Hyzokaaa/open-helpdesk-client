@@ -1,3 +1,4 @@
+import { toEditorHtml } from "@modules/shared/domain/rich-text";
 import { forwardRef, useImperativeHandle, useState, useEffect, useRef } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -44,7 +45,8 @@ export default forwardRef<MiniEditorRef, Props>(function MiniEditor(
       Placeholder.configure({ placeholder }),
     ],
     immediatelyRender: false,
-    content: initialValue || "",
+    // Plain text keeps its paragraphs and line breaks instead of joining into one line
+    content: toEditorHtml(initialValue),
     onCreate: ({ editor: created }) => {
       initialHtml.current = created.getHTML();
     },

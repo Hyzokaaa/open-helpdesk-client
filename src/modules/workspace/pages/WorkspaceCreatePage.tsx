@@ -1,3 +1,5 @@
+import Stepper from "@modules/app/modules/ui/components/Stepper/Stepper";
+import type { TranslationKey } from "@modules/app/i18n/translations";
 import { useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router";
 import { toast } from "react-toastify";
@@ -244,12 +246,12 @@ export default function WorkspaceCreatePage() {
   return (
     <Sheet closeLabel={t("common.close")} onClose={step === "workspace" ? handleClose : goToWorkspace}>
       <div className="w-full">
-        {/* Progress */}
-        <div className="flex gap-1 mb-4 pr-9">
-          {STEPS.map((_, i) => (
-            <div key={i} className={`h-1 flex-1 rounded-full ${i <= stepIndex ? "bg-primary" : "bg-border-card"}`} />
-          ))}
-        </div>
+        <Stepper
+          className="mb-5 pr-9"
+          ariaLabel={t("wizard.steps")}
+          current={stepIndex}
+          steps={STEPS.map((s) => ({ key: s, label: t(`wizard.step.${s}` as TranslationKey) }))}
+        />
 
         {/* Back button */}
         {stepIndex > 1 && (

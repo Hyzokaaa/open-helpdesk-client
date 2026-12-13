@@ -11,6 +11,8 @@ export interface CommentItem {
   /** The email rule that added an automatic message; missing on older servers. */
   automatedBy?: { ruleId: string; ruleName: string } | null;
   mentionedUserIds: string[];
+  /** An internal note: only the team gets them; missing on older servers. */
+  internal?: boolean;
   createdAt: string | null;
   editedAt: string | null;
   author?: PersonSummary | null;
@@ -85,16 +87,22 @@ export async function createComment(
   workspaceId: string,
   ticketId: string,
   content: string,
-  /** Files uploaded beforehand with stageUpload, attached to the new comment. */
-  uploadTokens: string[] = [],
-  /** Sends it as this workspace status: refused, nothing is saved. */
-  statusId?: string,
+  options: {
+    /** Files uploaded beforehand with stageUpload, attached to the new comment. */
+    uploadTokens?: string[];
+    /** Sends it as this workspace status: refused, nothing is saved. */
+    statusId?: string;
+    /** Why, when the status is a discarded one: required there. */
+    discardReason?: string;
+    /** An internal note: only the team reads it, and the customer gets no email. */
+    internal?: boolean;
+  } = {},
 ): Promise<CreatedComment> {
+  const { uploadTokens = [], statusId, discardReason, internal } = options;
   const res = await http.post<CreatedComment>(
     `/workspaces/${workspaceId}/tickets/${ticketId}/comments`,
-    { content, ...(uploadTokens.length > 0 && { uploadTokens }), ...(statusId && { statusId }) },
+    { content, ...(uploadTokens.length > 0 && { uploadTokens }), ...(statusId && { statusId }), ...(discardReason && { discardReason }), ...(internal && { internal: true }) },
   );
-  // The client has no internal notes: every comment is visible to the reporter.
-  trackEvent("comment-created", { visibility: "public" });
+  trackEvent("comment-created", { visibility: internal ? "internal" : "public" });
   return res.data;
 }

@@ -45,7 +45,7 @@ export interface DeletedTicket {
   reporter: PersonSummary | null;
   assignee: PersonSummary | null;
   workspace: { id: string; name: string; slug: string };
-  comments: { id: string; content: string; author: PersonSummary | null; createdAt: string | null }[];
+  comments: { id: string; content: string; author: PersonSummary | null; createdAt: string | null; internal?: boolean }[];
   attachments: { id: string; originalName: string; mimeType: string; size: number; commentId: string | null }[];
 }
 

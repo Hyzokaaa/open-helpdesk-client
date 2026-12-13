@@ -14,8 +14,6 @@ interface Props {
   placeholder?: string;
   ariaLabel?: string;
   autoFocus?: boolean;
-  /** The list opens in the flow, pushing what follows down (inside a sheet). */
-  inline?: boolean;
 }
 
 const label = (p: StaffChoice) => `${p.firstName} ${p.lastName}`.trim() || p.email || p.userId;
@@ -24,7 +22,7 @@ const label = (p: StaffChoice) => `${p.firstName} ${p.lastName}`.trim() || p.ema
  * Picks anyone in the workspace, contacts first: on focus it lists the first ones, typing narrows it on
  * the server. The staff show their role, so nobody of the team is added by mistake.
  */
-export default function PersonLookupField({ workspaceSlug, value, onChange, excludeIds, placeholder, ariaLabel, autoFocus, inline }: Props) {
+export default function PersonLookupField({ workspaceSlug, value, onChange, excludeIds, placeholder, ariaLabel, autoFocus }: Props) {
   const { t, tEnum } = useTranslation();
   return (
     <LookupField<StaffChoice>
@@ -38,7 +36,6 @@ export default function PersonLookupField({ workspaceSlug, value, onChange, excl
       placeholder={placeholder ?? t("staffLookup.placeholder")}
       ariaLabel={ariaLabel}
       autoFocus={autoFocus}
-      inline={inline}
       suggestOnFocus
       renderOption={(p) => (
         <span className="flex items-center gap-2.5">

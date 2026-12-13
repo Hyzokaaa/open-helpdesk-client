@@ -9,6 +9,8 @@ import Checkbox from "@modules/app/modules/ui/components/Checkbox/Checkbox";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import MatrixBotForm from "./MatrixBotForm";
 import MatrixRoomForm from "./MatrixRoomForm";
+import MatrixBotCard from "./MatrixBotCard";
+import useMatrixSelfTest from "@modules/notification/hooks/useMatrixSelfTest";
 import {
   MATRIX_NOTICE_EVENTS,
   MatrixRoomCheckDto,
@@ -48,6 +50,8 @@ export default function MatrixSettings({ slug, workspaceName }: Props) {
     reload();
   }, [slug]);
 
+  const selfTest = useMatrixSelfTest((settings?.ownBot ?? settings?.installationBot)?.userId ?? null);
+
   if (!settings) return null;
   const bot = settings.ownBot ?? settings.installationBot;
 
@@ -68,36 +72,28 @@ export default function MatrixSettings({ slug, workspaceName }: Props) {
 
       <section data-setting="matrix-bot" className="space-y-2">
         <h3 className="text-sm font-body-semibold text-heading">{t("matrix.bot")}</h3>
-        {settings.ownBot ? (
-          <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-border-card bg-surface">
-            <div className="min-w-0">
-              <p className="text-sm text-body font-body-medium truncate">{settings.ownBot.userId}</p>
-              <p className="text-exs text-muted truncate">{t("matrix.ownBot")} · {settings.ownBot.homeserverUrl}</p>
-              {!settings.ownBot.tokenReadable && <p className="text-exs text-amber-700 dark:text-amber-300 mt-1">{t("matrix.tokenUnreadable")}</p>}
-            </div>
-            <div className="flex gap-2 shrink-0">
+        <MatrixBotCard
+          bot={settings.ownBot ?? settings.installationBot}
+          kind={t(settings.ownBot ? "matrix.ownBot" : settings.installationBot ? "matrix.usingInstallationBot" : "matrix.noBot")}
+          actions={settings.ownBot ? (
+            <>
+              {selfTest.button}
               <Button size="xs" color="light" onClick={() => setEditingBot(true)} disabled={editingBot}>{t("tickets.edit")}</Button>
               <Button size="xs" color="danger" onClick={() => setConfirmDisconnect(true)}>{t("matrix.disconnect")}</Button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center justify-between gap-3">
-            {settings.installationBot ? (
-              <div className="flex items-center gap-2.5 p-3 bg-surface-active rounded-lg min-w-0">
-                <span className="w-2 h-2 rounded-full bg-green-500 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs text-body font-body-medium truncate">{settings.installationBot.userId}</p>
-                  <p className="text-exs text-muted">{t("matrix.usingInstallationBot")}</p>
-                </div>
-              </div>
-            ) : (
-              <p className="text-xs text-muted">{t("matrix.noBot")}</p>
-            )}
-            {settings.installationBot && (
+            </>
+          ) : settings.installationBot ? (
+            <>
+              {selfTest.button}
               <Button size="xs" color="light" onClick={() => setEditingBot(true)} disabled={editingBot}>{t("matrix.useOwnBot")}</Button>
-            )}
-          </div>
-        )}
+            </>
+          ) : undefined}
+        >
+          {/* The same account connected twice: without the workspace's own, the same account goes on writing */}
+          {settings.ownBot && settings.ownBot.userId === settings.installationBot?.userId && (
+            <p className="text-exs text-muted">{t("matrix.sameAsInstallation")}</p>
+          )}
+          {selfTest.message}
+        </MatrixBotCard>
         {/* With no bot at all the form is open: connecting one is the next step */}
         {(!bot || editingBot) && (
           <MatrixBotForm

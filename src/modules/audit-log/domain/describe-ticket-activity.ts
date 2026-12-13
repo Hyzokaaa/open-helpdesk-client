@@ -73,6 +73,14 @@ export function describeTicketActivity(
       return change ? `${t("auditLog.feed.customerNoticesChanged")}: ${change.from} → ${change.to}` : t("auditLog.feed.customerNoticesChanged");
     }
 
+    case "ticket-team-notices-changed": {
+      // Everything back on, or some other choice of events and ways
+      const next = after as { muted?: unknown; mutedChannels?: unknown } | undefined;
+      const nothingOff = (list: unknown) => list === undefined || (Array.isArray(list) && list.length === 0);
+      if (Array.isArray(next?.muted) && next.muted.length === 0 && nothingOff(next.mutedChannels)) return t("auditLog.feed.teamNoticesOn");
+      return t("auditLog.feed.teamNoticesChanged");
+    }
+
     case "ticket-status-changed":
       if (before && after) {
         return `${t("auditLog.feed.statusChanged")} ${status(before.status, "before")} → ${status(after.status, "after")}${statusReason()}`;

@@ -79,7 +79,8 @@ export default function AccountLayout() {
           variant="menu"
         />
       </div>
-      <div className="min-w-0 max-w-3xl">
+      {/* Pages with tables take the whole width; the forms keep a readable column */}
+      <div className={ACCOUNT_PAGES.find((p) => p.id === current)?.fullWidth ? "min-w-0" : "min-w-0 max-w-3xl"}>
         {wide && (
           <div className="max-w-md mb-5">
             <SettingsMenuSearch sections={sections} title={(id) => pages.find((p) => p.path === id)?.label ?? id} onSelect={choose} />

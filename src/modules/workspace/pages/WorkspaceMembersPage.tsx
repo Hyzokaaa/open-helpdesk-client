@@ -30,7 +30,7 @@ import { P } from "@modules/workspace/domain/permissions";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 import UserAvatar from "@modules/user/components/UserAvatar";
-import { isTeamRole } from "@modules/workspace/domain/team-role";
+import { isTeamRole, roleBadgeColor } from "@modules/workspace/domain/team-role";
 import { joinedMemberIds } from "@modules/workspace/domain/members-joined";
 
 import { workspacePath } from "@modules/workspace/domain/workspace-path";
@@ -124,12 +124,6 @@ export default function WorkspaceMembersPage() {
     } catch {
       toast.error(t("members.removeError"));
     }
-  };
-
-  const roleColor = (r: string) => {
-    if (r === "admin") return "primary" as const;
-    if (r === "agent") return "blue" as const;
-    return "gray" as const;
   };
 
   return (
@@ -238,7 +232,7 @@ export default function WorkspaceMembersPage() {
                       {col.key === "email" && <span className="text-sm text-muted block truncate" title={m.email}>{m.email}</span>}
                       {col.key === "role" && (
                         <span className="inline-flex flex-wrap gap-1">
-                          <StatusBadge label={tEnum("role", m.role)} color={roleColor(m.role)} size="xs" />
+                          <StatusBadge label={tEnum("role", m.role)} color={roleBadgeColor(m.role)} size="xs" />
                           {m.suspended && <StatusBadge label={t("person.suspended")} color="red" size="xs" />}
                         </span>
                       )}

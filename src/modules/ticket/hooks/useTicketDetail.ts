@@ -64,30 +64,39 @@ export default function useTicketDetail({ workspaceSlug, ticketId, isPlanLimitEr
   const [slaPolicy, setSlaPolicy] = useState<SlaPolicy | null>(null);
   const [slaLocked, setSlaLocked] = useState(false);
   const [loading, setLoading] = useState(true);
+  /** Why the ticket could not be shown: gone (missing, deleted or out of reach) or the request failed. */
+  const [loadError, setLoadError] = useState<"not-found" | "failed" | null>(null);
   const [activityKey, setActivityKey] = useState(0);
 
-  const { can, loading: permLoading } = usePermissions(workspaceSlug);
+  const { can, role, loading: permLoading } = usePermissions(workspaceSlug);
 
   const fetchTicket = (refreshActivity = false) => {
     if (!workspaceSlug || !ticketId) return;
     getTicket(workspaceSlug, ticketId)
       .then((data) => {
         setTicket(data);
+        setLoadError(null);
         if (refreshActivity) setActivityKey((k) => k + 1);
         getPendingTransfer(workspaceSlug, ticketId).then(setPendingTransfer).catch(() => setPendingTransfer(null));
       })
-      .catch(() => toast.error(t("ticketDetail.notFound")))
+      .catch((err) => {
+        const status = (err as { status?: number } | null)?.status;
+        // A refresh that fails keeps the ticket on screen; only a first load shows the error state
+        if (status === 404 || status === 403) setLoadError("not-found");
+        else setLoadError((current) => current ?? "failed");
+        toast.error(t(status === 404 || status === 403 ? "ticketDetail.notFound" : "ticketDetail.loadError"));
+      })
       .finally(() => setLoading(false));
   };
 
   const fetchComments = () => {
     if (!workspaceSlug || !ticketId) return;
-    listComments(workspaceSlug, ticketId).then((res) => { setComments(res.items); setCommentPeople(res.people ?? {}); });
+    listComments(workspaceSlug, ticketId).then((res) => { setComments(res.items); setCommentPeople(res.people ?? {}); }).catch(() => {});
   };
 
   const fetchAttachments = () => {
     if (!workspaceSlug || !ticketId) return;
-    listTicketAttachments(workspaceSlug, ticketId).then(setAttachments);
+    listTicketAttachments(workspaceSlug, ticketId).then(setAttachments).catch(() => {});
   };
 
   const fetchParticipants = () => {
@@ -202,8 +211,11 @@ export default function useTicketDetail({ workspaceSlug, ticketId, isPlanLimitEr
     slaPolicy,
     slaLocked,
     loading,
+    loadError,
     activityKey, setActivityKey,
     can,
+    /** Your role in the workspace: the team writes internal notes, a customer never. */
+    role,
     fetchTicket,
     fetchComments,
     fetchAttachments,

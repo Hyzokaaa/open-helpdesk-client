@@ -5,6 +5,8 @@ import type { TicketDetail } from "../services/ticket.service";
 import type { Draft } from "../hooks/useTicketEdit";
 import type { CustomerNotices } from "@modules/shared/domain/customer-notices";
 import TicketCustomerEmails from "./TicketCustomerEmails";
+import TicketTeamNotices from "./TicketTeamNotices";
+import type { TeamNotices } from "@modules/shared/domain/team-notices";
 
 interface TicketDetailHeaderProps {
   ticket: TicketDetail;
@@ -47,6 +49,8 @@ interface TicketDetailHeaderProps {
   /** May change them here: on a closed ticket that takes the permission for closed tickets */
   canEditCustomerNotices: boolean;
   onCustomerNoticesChanged: (notices: CustomerNotices) => void;
+  /** The agents' notices: shown to the team, changed under the same rule as the customer's */
+  onTeamNoticesChanged: (notices: TeamNotices) => void;
   t: (key: any) => string;
 }
 
@@ -57,7 +61,7 @@ export default function TicketDetailHeader({
   canChangeStatusAction, canAssignAction, canPickup, canDiscard, canTransfer, canRelease, canDelete, canReopen, onReopen,
   enterEdit, cancelEdit, requestSave,
   onChangeStatus, onAssign, onPickup, onDiscard, onTransfer, onRelease, onDelete, onClose, fullPageHref, onFullPage,
-  workspaceSlug, showCustomerNotices, canEditCustomerNotices, onCustomerNoticesChanged,
+  workspaceSlug, showCustomerNotices, canEditCustomerNotices, onCustomerNoticesChanged, onTeamNoticesChanged,
   t,
 }: TicketDetailHeaderProps) {
   // Mirrors the ticket list action menu: operations with side effects beyond the record
@@ -74,7 +78,7 @@ export default function TicketDetailHeader({
 
   return (
     <div
-      className={`sticky top-0 z-10 flex items-center gap-3 mb-2 ${
+      className={`sticky top-0 z-10 has-[[data-header-popover][data-open]]:z-30 flex items-center gap-3 mb-2 ${
         embedded ? "-mx-6 -mt-4 px-6 py-3 bg-surface" : "py-3 bg-page"
       }`}
     >
@@ -93,7 +97,7 @@ export default function TicketDetailHeader({
           </div>
         ) : (
           <>
-          <h2 className="text-xl sm:text-2xl font-body-bold text-heading break-words sm:truncate">
+          <h2 className="text-xl sm:text-2xl font-body-bold text-heading break-words">
             <span className="text-subtle font-body-medium mr-1">{ticket.ticketNumber}</span> {ticket.name}
             {!!ticket.reopenCount && (
               <span
@@ -107,7 +111,7 @@ export default function TicketDetailHeader({
           {/* Below the title, not in it: the title is cut to one line and took the badge with it.
               Only the team sees it; the ticket's customers never do, whatever is off */}
           {workspaceSlug && showCustomerNotices && (
-            <div className="mt-1.5">
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               <TicketCustomerEmails
                 workspaceSlug={workspaceSlug}
                 ticketId={ticket.id}
@@ -115,6 +119,15 @@ export default function TicketDetailHeader({
                 canEdit={canEditCustomerNotices}
                 onChanged={onCustomerNoticesChanged}
               />
+              {ticket.teamNotices && (
+                <TicketTeamNotices
+                  workspaceSlug={workspaceSlug}
+                  ticketId={ticket.id}
+                  notices={ticket.teamNotices}
+                  canEdit={canEditCustomerNotices}
+                  onChanged={onTeamNoticesChanged}
+                />
+              )}
             </div>
           )}
           </>

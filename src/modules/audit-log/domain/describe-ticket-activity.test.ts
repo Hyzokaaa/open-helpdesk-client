@@ -62,3 +62,14 @@ describe("describeTicketActivity, customer emails", () => {
     expect(describeTicketActivity({ action: "ticket-customer-notices-changed", metadata: {} }, t)).toBe("customerNoticesChanged");
   });
 });
+
+describe("describeTicketActivity, agent notices", () => {
+  const changed = (after: unknown) => describeTicketActivity({ action: "ticket-team-notices-changed", metadata: { before: { muted: "all", mutedChannels: [] }, after } }, t);
+
+  it("tells turning everything on apart from any other change", () => {
+    expect(changed({ muted: [], mutedChannels: [] })).toBe("teamNoticesOn");
+    expect(changed({ muted: [], mutedChannels: ["email"] })).toBe("teamNoticesChanged");
+    expect(changed({ muted: ["mention"], mutedChannels: [] })).toBe("teamNoticesChanged");
+    expect(describeTicketActivity({ action: "ticket-team-notices-changed", metadata: {} }, t)).toBe("teamNoticesChanged");
+  });
+});

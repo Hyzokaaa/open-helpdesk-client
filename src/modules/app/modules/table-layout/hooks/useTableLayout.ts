@@ -40,7 +40,8 @@ export default function useTableLayout<T extends LayoutColumn>(tableKey: string,
     const row = tableRef.current?.tHead?.rows[0];
     if (!row) return;
     let extra = 0;
-    for (const cell of Array.from(row.cells)) if (!cell.dataset.colKey) extra += cell.offsetWidth;
+    // The columns button's cell takes what is left over, so it counts as its own narrow width
+    for (const cell of Array.from(row.cells)) if (!cell.dataset.colKey) extra += cell.dataset.layoutFiller !== undefined ? FILLER_WIDTH : cell.offsetWidth;
     if (extra !== extraWidth) setExtraWidth(extra);
   });
 
@@ -79,13 +80,21 @@ export default function useTableLayout<T extends LayoutColumn>(tableKey: string,
     onDragEnd,
     tableRef,
     tableStyle,
-    /** Cut what does not fit in a fixed column instead of letting it spill into the next one. */
-    tableClassName: fixed ? "[&_td]:overflow-hidden [&_td]:text-ellipsis [&_th]:overflow-hidden" : undefined,
+    /** Whether the columns have the person's widths: the columns button's cell then takes the space left over. */
+    fixed,
+    /**
+     * Cut what does not fit in a fixed column instead of letting it spill into the next one. Each row's
+     * last cell (its actions) takes the space left over, like the header's: its content goes to the right.
+     */
+    tableClassName: fixed ? "[&_td]:overflow-hidden [&_td]:text-ellipsis [&_th]:overflow-hidden [&>tbody>tr>td:last-child]:text-right" : undefined,
     toggle: (key: string) => update((current) => toggleColumn(current, key)),
     reset: () => tableLayoutStore.reset(tableKey),
     customized: isCustomized(layout),
   };
 }
+
+/** The columns button's cell when the table is no wider than it needs: 2.5rem, as it is drawn otherwise. */
+const FILLER_WIDTH = 40;
 
 export type TableLayoutControls<T extends LayoutColumn = LayoutColumn> = ReturnType<typeof useTableLayout<T>>;
 

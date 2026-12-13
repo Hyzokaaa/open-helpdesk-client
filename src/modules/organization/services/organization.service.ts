@@ -9,6 +9,8 @@ export interface Organization {
   /** Short code, unique in the workspace (AVM); null when it has none. */
   reference: string | null;
   logo: string | null;
+  /** A square image for small places; older servers do not send it. */
+  icon?: string | null;
   memberCount?: number;
   /** Its tickets still being worked on, and all of them (discarded ones left out); older servers do not send it. */
   tickets?: { open: number; total: number };
@@ -39,7 +41,7 @@ export async function getOrganization(
 
 export async function createOrganization(
   workspaceSlug: string,
-  data: { name: string; description?: string; domains?: string[]; reference?: string | null },
+  data: { name: string; description?: string; notes?: string; domains?: string[]; reference?: string | null },
 ): Promise<Organization> {
   const res = await http.post<Organization>(
     `/workspaces/${workspaceSlug}/organizations`,
@@ -69,18 +71,22 @@ export async function deleteOrganization(
   );
 }
 
-export async function uploadOrganizationLogo(
+/** The images an organization has: a logo, and a square icon for small places. */
+export type OrganizationImage = "logo" | "icon";
+
+export async function uploadOrganizationImage(
   workspaceSlug: string,
   organizationId: string,
+  kind: OrganizationImage,
   file: File,
-): Promise<{ logo: string }> {
+): Promise<string> {
   const form = new FormData();
   form.append("file", file);
-  const res = await http.post<{ logo: string }>(
-    `/workspaces/${workspaceSlug}/organizations/${organizationId}/logo`,
+  const res = await http.post<Record<OrganizationImage, string>>(
+    `/workspaces/${workspaceSlug}/organizations/${organizationId}/${kind}`,
     form,
   );
-  return res.data;
+  return res.data[kind];
 }
 
 export interface OrganizationMember {
@@ -88,6 +94,9 @@ export interface OrganizationMember {
   firstName: string;
   lastName: string;
   email: string;
+  avatarUrl: string | null;
+  /** Their role in the workspace: customers, and sometimes someone of the team (an in-house technician). */
+  role: string;
 }
 
 export async function listOrganizationMembers(
@@ -121,11 +130,10 @@ export async function removeOrganizationMember(
   );
 }
 
-export async function deleteOrganizationLogo(
+export async function deleteOrganizationImage(
   workspaceSlug: string,
   organizationId: string,
+  kind: OrganizationImage,
 ): Promise<void> {
-  await http.delete(
-    `/workspaces/${workspaceSlug}/organizations/${organizationId}/logo`,
-  );
+  await http.delete(`/workspaces/${workspaceSlug}/organizations/${organizationId}/${kind}`);
 }

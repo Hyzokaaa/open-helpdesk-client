@@ -29,6 +29,7 @@ const ACTION_KEYS: Record<RuleActionType, TranslationKey> = {
   notify: "emailRules.actionNotify",
   "add-participants": "emailRules.actionAddParticipants",
   "do-not-email": "emailRules.actionDoNotEmail",
+  notifications: "emailRules.actionNotifications",
   "add-comment": "emailRules.actionAddComment",
 };
 

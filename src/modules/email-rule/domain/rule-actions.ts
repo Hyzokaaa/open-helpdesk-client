@@ -1,3 +1,8 @@
+import { CUSTOMER_NOTICE_KINDS, type CustomerNoticeKind } from "@modules/shared/domain/customer-notices";
+import {
+  CUSTOMER_NOTICE_WAYS, EVERYTHING_ON, TEAM_NOTICE_EVENTS, TEAM_NOTICE_WAYS, cleanNoticeChoice, tellsEverything,
+  type CustomerNoticeWay, type NoticeChoice, type TeamNoticeEvent, type TeamNoticeWay,
+} from "@modules/shared/domain/notice-choice";
 export type RuleActionType =
   | "reject"
   | "set-department"
@@ -11,7 +16,10 @@ export type RuleActionType =
   | "set-custom-field"
   | "notify"
   | "add-participants"
+  /** The sender gets no emails at all: their contact is flagged (value "sender"). */
   | "do-not-email"
+  /** What the customer side and the team do not hear of the ticket (customerMuted, customerChannels, teamMuted, teamChannels). */
+  | "notifications"
   /** An automatic message on the new ticket, with this text (value). */
   | "add-comment";
 
@@ -24,12 +32,20 @@ export interface RuleAction {
   countInMetrics?: boolean;
   /** Only for set-status to a resolved status: the team is told of the new ticket. */
   notifyTeam?: boolean;
+  /** Only for notifications: what the customer side is not told of ("all", or kinds such as "received"). */
+  customerMuted?: string[] | "all";
+  /** Only for notifications: the ways the customer side is not told by. */
+  customerChannels?: CustomerNoticeWay[];
+  /** Only for notifications: what the team is not told of ("all", or events such as "created"). */
+  teamMuted?: TeamNoticeEvent[] | "all";
+  /** Only for notifications: the ways the team is not told by. */
+  teamChannels?: TeamNoticeWay[];
 }
 
 /** The order the actions are offered in. */
 export const ACTION_TYPES: RuleActionType[] = [
   "set-organization", "set-department", "assign-to", "set-status", "set-project", "set-priority", "set-category",
-  "set-custom-field", "add-tags", "add-participants", "notify", "add-comment", "do-not-email", "reject",
+  "set-custom-field", "add-tags", "add-participants", "notify", "add-comment", "notifications", "do-not-email", "reject",
 ];
 
 /** The longest text an "add comment" action may carry (the server's limit). */
@@ -46,22 +62,89 @@ export const setsSingleValue = (type: RuleActionType): boolean => SINGLE_VALUE.i
  * Actions offered once per rule: lists (tags, people told, participants) gather in one action, and
  * rejecting or stopping emails twice means nothing.
  */
-export const ONCE_PER_RULE: RuleActionType[] = ["add-tags", "add-participants", "notify", "do-not-email", "reject"];
+export const ONCE_PER_RULE: RuleActionType[] = ["add-tags", "add-participants", "notify", "notifications", "do-not-email", "reject"];
 
-/** Actions that can be saved with nothing chosen: reject does one thing, do-not-email defaults to this ticket. */
+/** Actions that can be saved with nothing chosen: reject and do-not-email each do one thing. */
 const NO_VALUE: RuleActionType[] = ["reject", "do-not-email"];
 
 export const needsValue = (type: RuleActionType): boolean => !NO_VALUE.includes(type);
 
-/** How far a do-not-email action reaches: this ticket alone, or every ticket of the sender (the contact is flagged). */
-export type DoNotEmailScope = "ticket" | "sender";
+/** What a notifications action turns off, for the customer side and for the team: events and ways. */
+export interface NotificationSettings {
+  customer: NoticeChoice<CustomerNoticeKind, CustomerNoticeWay>;
+  team: NoticeChoice<TeamNoticeEvent, TeamNoticeWay>;
+}
 
-/** The scope of a do-not-email action; one saved without a value reaches only its ticket. */
-export const doNotEmailScope = (action: RuleAction): DoNotEmailScope => (action.value === "sender" ? "sender" : "ticket");
+/**
+ * The four values the first version stored, as the settings that do exactly what each did: leaving
+ * the customer side out stopped its emails (never what it sees in the app), and leaving the team
+ * out held back only the "new ticket" notice.
+ */
+const NO_EMAILS: NotificationSettings["customer"] = { muted: [], mutedChannels: ["email"] };
+const NO_NEW_TICKET: NotificationSettings["team"] = { muted: ["created"], mutedChannels: [] };
+const LEGACY_NOTIFICATIONS: Record<string, NotificationSettings> = {
+  everyone: { customer: EVERYTHING_ON, team: EVERYTHING_ON },
+  "team-only": { customer: NO_EMAILS, team: EVERYTHING_ON },
+  "customer-only": { customer: EVERYTHING_ON, team: NO_NEW_TICKET },
+  none: { customer: NO_EMAILS, team: NO_NEW_TICKET },
+};
+
+/** What a notifications action turns off, also one saved with an old value. */
+export function notificationSettingsOf(action: RuleAction): NotificationSettings {
+  if (action.customerMuted === undefined && action.teamMuted === undefined && action.value && LEGACY_NOTIFICATIONS[action.value]) {
+    return LEGACY_NOTIFICATIONS[action.value];
+  }
+  return {
+    customer: { muted: (action.customerMuted ?? []) as CustomerNoticeKind[] | "all", mutedChannels: action.customerChannels ?? [] },
+    team: { muted: action.teamMuted ?? [], mutedChannels: action.teamChannels ?? [] },
+  };
+}
+
+/** The action with these settings, as it is saved. */
+export function withNotifications(action: RuleAction, settings: NotificationSettings): RuleAction {
+  const customer = cleanNoticeChoice(settings.customer, CUSTOMER_NOTICE_KINDS, CUSTOMER_NOTICE_WAYS);
+  const team = cleanNoticeChoice(settings.team, TEAM_NOTICE_EVENTS, TEAM_NOTICE_WAYS);
+  return { type: action.type, customerMuted: customer.muted, customerChannels: customer.mutedChannels, teamMuted: team.muted, teamChannels: team.mutedChannels };
+}
+
+/**
+ * What an action starts with when its type is chosen: do-not-email has only one value, "sender";
+ * notifications start by telling the agents of nothing, what it is most often added for.
+ */
+export function startFields(type: RuleActionType): Partial<RuleAction> {
+  const cleared: Partial<RuleAction> = {
+    value: undefined, fieldId: undefined, countInMetrics: undefined, notifyTeam: undefined,
+    customerMuted: undefined, customerChannels: undefined, teamMuted: undefined, teamChannels: undefined,
+  };
+  if (type === "do-not-email") return { ...cleared, value: "sender" };
+  if (type === "notifications") return { ...cleared, customerMuted: [], customerChannels: [], teamMuted: "all", teamChannels: [] };
+  return cleared;
+}
+
+/** The action keeps every email about the ticket from the customer side. */
+export function stopsCustomerEmails(action: RuleAction): boolean {
+  if (action.type === "do-not-email") return true;
+  if (action.type !== "notifications") return false;
+  const { customer } = notificationSettingsOf(action);
+  return customer.muted === "all" || customer.mutedChannels.includes("email");
+}
+
+/** The action keeps the team from hearing of something about the ticket. */
+export function silencesTeam(action: RuleAction): boolean {
+  return action.type === "notifications" && !tellsEverything(notificationSettingsOf(action).team);
+}
+
+/** The action keeps the "new ticket" notice from the team, from everyone or on some way. */
+export function keepsNewTicketFromTeam(action: RuleAction): boolean {
+  if (action.type !== "notifications") return false;
+  const { team } = notificationSettingsOf(action);
+  return team.muted === "all" || team.muted.includes("created") || team.mutedChannels.length > 0;
+}
 
 /** Whether the action says all it needs to be saved: its value, and for a custom field which one. */
 export function actionComplete(action: RuleAction): boolean {
   if (!needsValue(action.type)) return true;
+  if (action.type === "notifications") return true;
   if (action.type === "set-custom-field" && !action.fieldId) return false;
   return !!action.value;
 }

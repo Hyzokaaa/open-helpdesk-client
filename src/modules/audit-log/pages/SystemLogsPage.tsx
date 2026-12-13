@@ -19,7 +19,8 @@ import {
   AuditLogFilters,
   listAllAuditLog,
 } from "../services/audit-log.service";
-import { MetadataSummary, SourceBadge } from "./WorkspaceAuditLogPage";
+import { EntityCell, MetadataSummary, PersonCell, SourceBadge } from "./WorkspaceAuditLogPage";
+import { auditEntityLink, auditPersonLink, auditRemedyLink } from "../domain/audit-entity-link";
 import { actionOptions, entityTypeLabel } from "../domain/audit-actions";
 import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
 import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
@@ -75,6 +76,7 @@ const ACTION_COLORS: Record<string, "primary" | "yellow" | "green" | "red" | "gr
   "ticket-transferred": "yellow",
   "ticket-deleted": "red",
   "ticket-customer-notices-changed": "blue",
+  "ticket-team-notices-changed": "blue",
   "comment-created": "primary",
   "workspace-created": "green",
   "workspace-updated": "blue",
@@ -338,11 +340,12 @@ export default function SystemLogsPage() {
                             <SourceBadge source={item.source} t={t} />
                           </div>
                         )}
-                        {col.key === "entity" && <span className="text-xs text-muted">{entityTypeLabel(item.entityType, t as (k: string) => string)}</span>}
+                        {col.key === "entity" && <EntityCell label={entityTypeLabel(item.entityType, t as (k: string) => string)} to={auditEntityLink(item, { scope: "system", workspaceSlug: item.workspaceSlug ?? null, can: () => true })} />}
                         {col.key === "user" && (
-                          <span className="text-sm text-body">
-                            {item.userName ?? (item.userId ? item.userId.slice(0, 8) + "..." : t("auditLog.system"))}
-                          </span>
+                          <PersonCell
+                            label={item.userName ?? (item.userId ? item.userId.slice(0, 8) + "..." : t("auditLog.system"))}
+                            to={auditPersonLink(item.userId, { scope: "system", workspaceSlug: null, can: () => true })}
+                          />
                         )}
                         {col.key === "details" && <MetadataSummary metadata={item.metadata} action={item.action} t={t} search={filters.search} />}
                       </td>
@@ -387,6 +390,8 @@ export default function SystemLogsPage() {
           onClose={() => setSelected(null)}
           search={filters.search}
           technicalRows={[[t("auditLog.detail.workspaceId"), selected.workspaceId ?? "—"]]}
+          entityLink={auditEntityLink(selected, { scope: "system", workspaceSlug: selected.workspaceSlug ?? null, can: () => true })}
+          remedyLink={auditRemedyLink(selected, { scope: "system", workspaceSlug: selected.workspaceSlug ?? null, can: () => true })}
         />
       )}
     </div>

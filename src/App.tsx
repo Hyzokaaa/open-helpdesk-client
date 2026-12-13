@@ -22,6 +22,7 @@ import DomainAddressRedirect from "@modules/app/components/DomainAddressRedirect
 import { onlyWorkspaceOf } from "@modules/workspace/domain/workspace-path";
 import CookieConsentBanner from "@modules/analytics/components/CookieConsentBanner";
 import AnalyticsTracker from "@modules/analytics/components/AnalyticsTracker";
+import NewBuildReload from "@modules/app/components/NewBuildReload";
 
 // Route-level code splitting: every page is its own chunk, loaded on first visit.
 // Layouts, guards and providers stay eager because every route needs them.
@@ -251,6 +252,7 @@ export default function App({ extensions }: AppProps) {
         <ProseStyles />
         <ThemedToast />
         <AnalyticsTracker />
+        <NewBuildReload />
         <CookieConsentBanner />
         <AppRoutes />
       </UserProvider>

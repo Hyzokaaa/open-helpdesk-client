@@ -1,15 +1,19 @@
+import clsx from "clsx";
+import RichContent from "@modules/shared/components/RichContent";
 import { useState, useRef, useMemo, useCallback } from "react";
 import { Link, useParams, useNavigate, useLocation } from "react-router";
 import { toast } from "react-toastify";
 import Card from "@modules/app/modules/ui/components/Card/Card";
 import MiniEditor, { MiniEditorRef } from "@modules/app/modules/ui/components/MiniEditor/MiniEditor";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
-import CommentInput from "@modules/comment/components/CommentInput";
+import CommentInput, { type CommentSendOptions } from "@modules/comment/components/CommentInput";
 import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/ConfirmModal";
 import { useSheetCloseGuard } from "@modules/app/modules/ui/components/Sheet/sheet-close-guard";
 import Lightbox from "@modules/app/modules/ui/components/Lightbox/Lightbox";
 import useExtensions from "@modules/app/extensions/useExtensions";
 import useUser from "@modules/user/hooks/useUser";
+import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
+import Button from "@modules/app/modules/ui/components/Button/Button";
 import { ticketMentionIds } from "@modules/comment/domain/mention-candidates";
 import UserAvatar from "@modules/user/components/UserAvatar";
 import { isTeamRole } from "@modules/workspace/domain/team-role";
@@ -40,7 +44,7 @@ import AttachmentList, { isImage, isVideo } from "@modules/attachment/components
 import { groupAttachments, isAddedLater } from "@modules/attachment/domain/group-attachments";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useConfig from "@modules/app/hooks/useConfig";
-import { improveText, translateText, saveAiCache, clearAiCache, AI_TEXT_MAX_LENGTH } from "@modules/ai/services/ai.service";
+import TicketAiResults from "../components/TicketAiResults";
 import TicketTimeline from "../components/TicketTimeline";
 import { MemberCardTrigger } from "../components/MemberLink";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
@@ -61,7 +65,6 @@ import TicketDetailSidebar from "../components/TicketDetailSidebar";
 import useVersionHistory from "../hooks/useVersionHistory";
 import useTicketDetail from "../hooks/useTicketDetail";
 import useTicketEdit from "../hooks/useTicketEdit";
-import { renderMentions } from "../domain/render-mentions";
 import { sanitizeHtml } from "@modules/app/security/sanitize-html";
 import { isSameRichText } from "../domain/normalize-rich-text";
 import { customerNoticesOriginText, replyNotEmailedReason } from "@modules/shared/domain/customer-notices";
@@ -112,8 +115,10 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
     slaPolicy,
     slaLocked,
     loading,
+    loadError,
     activityKey, setActivityKey,
     can,
+    role,
     fetchTicket,
     fetchComments,
     fetchAttachments,
@@ -178,11 +183,9 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
   /** The discarded status chosen in the status modal, while the reason is asked; left out, the default one. */
   const [discardStatusId, setDiscardStatusId] = useState<string | undefined>(undefined);
   const [askDiscardReason, setAskDiscardReason] = useState(false);
+  // Sending a reply as a discarded status: the reason it waits for
+  const [sendAsDiscard, setSendAsDiscard] = useState<{ resolve: (reason: string | null) => void } | null>(null);
   const [showReopen, setShowReopen] = useState(false);
-  const [aiProcessing, setAiProcessing] = useState<string | null>(null);
-  // AI results for members who cannot write the ticket's AI cache (it needs ticket.edit.description);
-  // null marks a server-cached entry dismissed locally
-  const [localAiResults, setLocalAiResults] = useState<Record<string, { source: string; result: string } | null>>({});
   const [sendingComment, setSendingComment] = useState(false);
   const [detailTab, setDetailTab] = useState<"details" | "activity">("details");
   const [lightbox, setLightbox] = useState<{ src: string; type: "image" | "video" } | null>(null);
@@ -226,8 +229,8 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
   // only for who can send it back there, as on the board
   const sendAsStatuses = !ticket || isReadonly || isTerminal || !canMoveStatus || !can(P.TICKET_CHANGE_STATUS)
     ? []
-    : statusesFor(ticketStatuses.statuses, can(P.TICKET_ASSIGN) ? ["open", "pending", "in-progress", "waiting", "resolved"] : ["pending", "in-progress", "waiting", "resolved"])
-      .filter((s) => s.id !== ticket.statusId);
+    // The same ones "Change status" offers, its own included (marked); the queue only for who may assign
+    : statusesFor(ticketStatuses.statuses, statusesFrom(ticket.status).filter((b) => b !== "open" || can(P.TICKET_ASSIGN)), ticket.statusId);
   const canSwitchToEdit = !isReadonly && mode === "view" && (
     can(P.TICKET_EDIT_DESCRIPTION) || can(P.TICKET_EDIT_NAME) || can(P.TICKET_ASSIGN)
   );
@@ -268,11 +271,11 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
   };
 
   // Resolves to false when the comment was not saved, so the box keeps the text and the files
-  const handleAddComment = async (content: string, uploadTokens: string[]): Promise<boolean> => {
+  const handleAddComment = async (content: string, uploadTokens: string[], { internal }: CommentSendOptions): Promise<boolean> => {
     if (!workspaceSlug || !ticketId) return false;
     setSendingComment(true);
     try {
-      await createComment(workspaceSlug, ticketId, content, uploadTokens);
+      await createComment(workspaceSlug, ticketId, content, { uploadTokens, internal });
       fetchComments();
       fetchParticipants();
       if (uploadTokens.length > 0) fetchAttachments();
@@ -287,12 +290,17 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
   };
 
   /** Sends the comment as a status: the server refuses both or does both, the comment first. */
-  const handleAddCommentAs = async (content: string, uploadTokens: string[], statusId: string): Promise<boolean> => {
+  const handleAddCommentAs = async (content: string, uploadTokens: string[], statusId: string, { internal }: CommentSendOptions): Promise<boolean> => {
     if (!workspaceSlug || !ticketId) return false;
     const status = ticketStatuses.byId.get(statusId);
+    // Discarding needs a reason, as when changing the status; cancelled, nothing is sent
+    const discardReason = status?.behaviour === "discarded"
+      ? await new Promise<string | null>((resolve) => setSendAsDiscard({ resolve }))
+      : undefined;
+    if (discardReason === null) return false;
     setSendingComment(true);
     try {
-      const sent = await createComment(workspaceSlug, ticketId, content, uploadTokens, statusId);
+      const sent = await createComment(workspaceSlug, ticketId, content, { uploadTokens, statusId, discardReason, internal });
       if (sent.statusError) toast.warning(t("ticketDetail.sentAsNotChanged"));
       else toast.success(t("ticketDetail.sentAs").replace("{status}", status ? ticketStatusLabel(status, t as (key: string) => string, lang) : ""));
       fetchTicket();
@@ -393,7 +401,30 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
     );
   }
 
-  if (!ticket) return null;
+  if (!ticket) {
+    if (!loadError) return null;
+    const gone = loadError === "not-found";
+    return (
+      <EmptyState
+        icon="tickets"
+        variant={gone ? "no-results" : "empty"}
+        title={t(gone ? "ticketDetail.goneTitle" : "ticketDetail.loadError")}
+        description={gone ? t(user?.isSystemAdmin ? "ticketDetail.goneAdmin" : "ticketDetail.gone") : undefined}
+        className="mt-8"
+        action={
+          <div className="flex flex-wrap justify-center gap-2">
+            {!gone && <Button size="sm" onClick={() => fetchTicket()}>{t("emailTemplates.retry")}</Button>}
+            {onClose
+              ? <Button size="sm" color="light" onClick={onClose}>{t("common.close")}</Button>
+              : <Button size="sm" color="light" onClick={() => navigate(workspacePath(workspaceSlug, "tickets"))}>{t("ticketDetail.backToTickets")}</Button>}
+            {gone && user?.isSystemAdmin && (
+              <Button size="sm" color="light" onClick={() => navigate("/dashboard/admin/deleted")}>{t("ticketDetail.openDeletedItems")}</Button>
+            )}
+          </div>
+        }
+      />
+    );
+  }
 
   // Files of the ticket itself: those it came with, and those added later (marked with who and when).
   // Shown while editing too, so a file can be added without leaving the edit
@@ -482,6 +513,10 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
         canEditCustomerNotices={canEditCustomerNotices}
         onCustomerNoticesChanged={(customerNotices) => {
           setTicket((current) => (current ? { ...current, customerNotices } : current));
+          setActivityKey((k) => k + 1);
+        }}
+        onTeamNoticesChanged={(teamNotices) => {
+          setTicket((current) => (current ? { ...current, teamNotices } : current));
           setActivityKey((k) => k + 1);
         }}
         t={t}
@@ -651,6 +686,15 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
         />
       )}
 
+      {sendAsDiscard && (
+        <TicketDiscardReasonModal
+          t={t}
+          tEnum={tEnum}
+          onCancel={() => { sendAsDiscard.resolve(null); setSendAsDiscard(null); }}
+          onSelectReason={(reason) => { sendAsDiscard.resolve(reason); setSendAsDiscard(null); }}
+        />
+      )}
+
       {pickupStatus !== null && workspaceSlug && ticketId && (
         <TicketStatusModal
           title={t("tickets.pickup")}
@@ -734,10 +778,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
               </>
             ) : (
               <>
-                <div
-                  className="text-sm text-body leading-relaxed max-w-[80ch] break-words overflow-hidden tiptap"
-                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(ticket.description) }}
-                />
+                <RichContent content={ticket.description} members={members} className="text-sm text-body leading-relaxed overflow-hidden" />
                 {!!ticket.descriptionQuotedLines && workspaceSlug && ticketId && (
                   <QuotedEmailText lines={ticket.descriptionQuotedLines} load={() => getDescriptionQuotedText(workspaceSlug, ticketId)} />
                 )}
@@ -750,87 +791,18 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
                   </button>
                 )}
                 {descriptionFiles}
-                {aiEnabled && !isReadonly && (() => {
-                  const targetLang = user?.language === "es" ? "Spanish" : "English";
-                  const slug = workspaceSlug ?? "";
-                  const actions = [
-                    { key: "improve", label: t("ticketDetail.aiImprove"), action: () => improveText(ticket.description, slug) },
-                    { key: `translate:${targetLang}`, label: t("ticketDetail.aiTranslate"), action: () => translateText(ticket.description, slug, targetLang) },
-                  ];
-                  const canSaveAiCache = can(P.TICKET_EDIT_DESCRIPTION);
-                  const cache: Record<string, { source: string; result: string } | null> = { ...(ticket.aiCache ?? {}), ...localAiResults };
-                  const cachedEntries = Object.entries(cache).filter(
-                    (e): e is [string, { source: string; result: string }] => e[1] !== null && e[1].source === ticket.description,
-                  );
-
-                  return (
-                    <>
-                      <div className="flex gap-3 mt-3 pt-3 border-t border-border-row">
-                        {actions.map((item) => (
-                          <button
-                            key={item.key}
-                            onClick={async () => {
-                              if (aiProcessing) return;
-                              if (ticket.description.length > AI_TEXT_MAX_LENGTH) {
-                                toast.error(t("ticketDetail.aiTextTooLong"));
-                                return;
-                              }
-                              setAiProcessing(item.key);
-                              try {
-                                const result = await item.action();
-                                if (canSaveAiCache && workspaceSlug && ticketId) {
-                                  await saveAiCache(workspaceSlug, ticketId, item.key, ticket.description, result);
-                                  fetchTicket();
-                                } else {
-                                  setLocalAiResults((prev) => ({ ...prev, [item.key]: { source: ticket.description, result } }));
-                                }
-                              } catch { /* ignore */ }
-                              finally { setAiProcessing(null); }
-                            }}
-                            disabled={!!aiProcessing}
-                            className="text-exs text-muted hover:text-primary transition-colors cursor-pointer flex items-center gap-1"
-                          >
-                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
-                            </svg>
-                            {aiProcessing === item.key ? t("ticketDetail.aiProcessing") : item.label}
-                          </button>
-                        ))}
-                      </div>
-                      {cachedEntries.map(([key, entry]) => (
-                        <div key={key} className="mt-3 p-3 bg-primary-50 dark:bg-primary-950/20 border border-primary-200 dark:border-primary-800 rounded-lg">
-                          <div className="flex items-center justify-between mb-2">
-                            <p className="text-exs font-body-semibold text-primary">{t("ticketDetail.aiResult")}</p>
-                            <button
-                              onClick={async () => {
-                                if (!canSaveAiCache || localAiResults[key]) {
-                                  setLocalAiResults((prev) => ({ ...prev, [key]: null }));
-                                  if (!canSaveAiCache) return;
-                                }
-                                if (workspaceSlug && ticketId && ticket.aiCache?.[key]) {
-                                  await clearAiCache(workspaceSlug, ticketId, key);
-                                  fetchTicket();
-                                }
-                              }}
-                              className="text-exs text-muted hover:text-danger cursor-pointer"
-                            >
-                              {t("ticketDetail.aiDismiss")}
-                            </button>
-                          </div>
-                          {/* The description is HTML and the AI keeps it: shown like the description, sanitised; older plain results stay text */}
-                          {/<\/?[a-z][^>]*>/i.test(entry.result) ? (
-                            <div
-                              className="text-sm text-body leading-relaxed max-w-[80ch] break-words overflow-hidden tiptap"
-                              dangerouslySetInnerHTML={{ __html: sanitizeHtml(entry.result) }}
-                            />
-                          ) : (
-                            <p className="text-sm text-body whitespace-pre-wrap">{entry.result}</p>
-                          )}
-                        </div>
-                      ))}
-                    </>
-                  );
-                })()}
+                {aiEnabled && workspaceSlug && ticketId && (isTeamRole(role) || !!user?.isSystemAdmin) && (
+                  <TicketAiResults
+                    workspaceSlug={workspaceSlug}
+                    ticketId={ticketId}
+                    description={ticket.description}
+                    language={user?.language || "en"}
+                    canAsk={!isReadonly}
+                    canEditDescription={!isReadonly && (isTerminal ? can(P.TICKET_EDIT_DISCARDED) : can(P.TICKET_EDIT_DESCRIPTION))}
+                    nameOf={getMemberName}
+                    onDescriptionChanged={fetchTicket}
+                  />
+                )}
               </>
             )}
           </Card>
@@ -843,7 +815,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
 
             <div className="space-y-3 mb-2">
               {comments.map((c) => (
-                <Card key={c.id} className="p-4 sm:px-5">
+                <Card key={c.id} className={clsx("p-4 sm:px-5", c.internal && "!bg-amber-50 !border-amber-300 dark:!bg-amber-950/20 dark:!border-amber-800")} data-internal-note={c.internal || undefined}>
                   <div className="flex items-center justify-between mb-2">
                     {!c.authorId ? (
                     // An automatic message: the workspace speaks, the rule that wrote it said for the team
@@ -875,6 +847,11 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
                         </p>
                         {c.createdAt && <p className="text-exs text-subtle">{formatDate(c.createdAt)}</p>}
                       </div>
+                      {c.internal && (
+                        <span className="text-exs font-body-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200" title={t("comment.internalHint")}>
+                          {t("comment.internal")}
+                        </span>
+                      )}
                       {c.editedAt && (
                         <button
                           onClick={() => openHistory("comment", c.id)}
@@ -921,10 +898,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
                       </div>
                     </div>
                   ) : (
-                    <div
-                      className={`text-sm text-body leading-relaxed max-w-[80ch] ${c.content.startsWith('<') ? 'tiptap' : 'whitespace-pre-wrap'}`}
-                      dangerouslySetInnerHTML={{ __html: sanitizeHtml(renderMentions(c.content, members)) }}
-                    />
+                    <RichContent content={c.content} members={members} className="text-sm text-body leading-relaxed" />
                   )}
                   {!!c.quotedLines && workspaceSlug && ticketId && (
                     <QuotedEmailText lines={c.quotedLines} load={() => getCommentQuotedText(workspaceSlug, ticketId, c.id)} />
@@ -968,9 +942,11 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
               onSubmitAs={handleAddCommentAs}
               onStageFile={can(P.ATTACHMENT_UPLOAD) ? stageUpload : undefined}
               sendAsStatuses={sendAsStatuses}
+              currentStatusId={ticket.statusId}
               cannedResponses={cannedResponses}
               notice={replyNotice}
               noticeDetail={replyNoticeDetail}
+              allowInternal={isTeamRole(role) || !!user?.isSystemAdmin}
               docked
             />
             )}

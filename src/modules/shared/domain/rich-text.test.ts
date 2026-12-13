@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { htmlToText, isRichText } from "./rich-text";
+import { htmlToText, isRichText, toEditorHtml } from "./rich-text";
 
 describe("htmlToText", () => {
   it("turns block tags into spaces, removes tags and decodes entities", () => {
@@ -18,5 +18,17 @@ describe("isRichText", () => {
     expect(isRichText("Hola equipo,\n\nla impresora")).toBe(false);
     expect(isRichText("Usa a < b y 3 > 2")).toBe(false);
     expect(isRichText(null)).toBe(false);
+  });
+});
+
+describe("toEditorHtml", () => {
+  it("keeps plain text's paragraphs and line breaks, escaped", () => {
+    expect(toEditorHtml("Hi Stephen,\n\nIs 3 < 5 & 6 > 2?\r\nThanks,\nLuis")).toBe("<p>Hi Stephen,</p><p>Is 3 &lt; 5 &amp; 6 &gt; 2?<br>Thanks,<br>Luis</p>");
+  });
+
+  it("leaves editor markup and empty text as they are", () => {
+    expect(toEditorHtml("<p>Already <strong>rich</strong></p>")).toBe("<p>Already <strong>rich</strong></p>");
+    expect(toEditorHtml("  ")).toBe("");
+    expect(toEditorHtml(null)).toBe("");
   });
 });

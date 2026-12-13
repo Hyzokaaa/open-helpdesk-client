@@ -80,7 +80,7 @@ export default function PersonPageLayout({ backTo: listPath, backLabel: listLabe
             <div className="flex items-center gap-3"><div className="size-12 rounded-full bg-surface-hover" /><div className="space-y-2 flex-1"><div className="h-4 rounded bg-surface-hover" /><div className="h-3 w-2/3 rounded bg-surface-hover" /></div></div>
             <div className="h-24 rounded bg-surface-hover" />
           </Card>
-          <div className="space-y-4 max-w-3xl">
+          <div className="space-y-4">
             <div className="h-9 w-80 rounded bg-surface-hover" />
             <Card className="p-5"><div className="h-32 rounded bg-surface-hover" /></Card>
           </div>
@@ -118,7 +118,7 @@ export default function PersonPageLayout({ backTo: listPath, backLabel: listLabe
           </Card>
         </aside>
 
-        <div className="min-w-0 max-w-4xl">
+        <div className="min-w-0">
           {banner}
           <div role="tablist" aria-label={t("person.sectionsLabel")} className="flex gap-x-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] border-b border-border-card mb-4">
             {tabs.map((tab) => (

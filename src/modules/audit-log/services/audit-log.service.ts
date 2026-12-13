@@ -9,6 +9,8 @@ export interface AuditLogItem {
   userId: string | null;
   userName?: string | null;
   workspaceId: string | null;
+  /** The workspace's slug, in the system log, so its entries can link inside it. */
+  workspaceSlug?: string | null;
   category: string;
   level: string;
   source: string | null;

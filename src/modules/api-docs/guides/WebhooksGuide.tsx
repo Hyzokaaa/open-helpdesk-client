@@ -18,7 +18,7 @@ const EVENT_DESCRIPTIONS_ES: Record<string, string> = {
   "ticket.reopened": "Un ticket resuelto o descartado volvió a trabajarse: lo reabrió el equipo, con un motivo, o el solicitante desde el portal. También se envía `ticket.statusChanged`.",
   "ticket.assigned": "Un ticket se asignó, reasignó o desasignó, en la aplicación o por la API pública. También lo envía un cambio de estado que mueve al asignado: pasar a `open` lo desasigna, y un ticket sin asignar que pasa a `pending` o `in-progress` se asigna a quien lo movió.",
   "ticket.deleted": "Se eliminó un ticket, uno a uno o en bloque en la aplicación, o por la API pública.",
-  "comment.created": "Se añadió un comentario a un ticket: en la aplicación, por la API pública, desde el portal público o como respuesta por correo.",
+  "comment.created": "Se añadió un comentario a un ticket: en la aplicación, por la API pública, desde el portal público o como respuesta por correo. Las notas internas (comentarios que solo leen los agentes) nunca se envían.",
 };
 
 /** Spanish wording of the header descriptions, keyed by header name; others fall back to the document. */

@@ -19,7 +19,15 @@ export interface MatrixChatDto {
   workspaces: string[];
   /** The user left or rejected this bot's chat: its notices wait until they reconnect it. */
   paused: boolean;
+  /**
+   * Where the user stands in this chat, as Matrix says now (null before the account is verified, absent
+   * from older servers): joined rings; invited does not ring until the invitation is accepted; left is
+   * paused; not-opened means its next notice invites them; unknown, Matrix could not be asked.
+   */
+  state?: MatrixChatState | null;
 }
+
+export type MatrixChatState = "joined" | "invited" | "left" | "not-opened" | "unknown";
 
 /** Where a team member with no bot to write to them could get one. */
 export interface MatrixSetupDto {
@@ -40,6 +48,8 @@ export interface MyMatrixDto {
   setup?: MatrixSetupDto | null;
   /** For a system admin: whether the installation has its own bot. False for anyone else, and from older servers. */
   installationBot?: boolean;
+  /** Their team workspaces no bot writes for: those tickets never reach them on Matrix. Absent from older servers. */
+  withoutBot?: { slug: string; name: string; canSetUp: boolean }[];
 }
 
 export async function getMyMatrix(): Promise<MyMatrixDto> {
@@ -58,6 +68,16 @@ export async function verifyMatrixCode(code: string): Promise<MatrixAccountDto> 
 /** After the user left one bot's chat: that bot invites them to a new one. */
 export async function reconnectMatrixChat(botId: string): Promise<void> {
   await http.post(`/matrix/me/chats/${encodeURIComponent(botId)}/reconnect`);
+}
+
+export type MatrixChatTestResult =
+  | { success: true }
+  /** paused: the user left the chat; bot-gone: the bot must be connected again; matrix-error: what Matrix answered. */
+  | { success: false; reason: "paused" | "bot-gone" | "matrix-error"; error: string | null };
+
+/** A test notice in the user's chat with one bot, sent as real notices are. */
+export async function testMatrixChat(botId: string): Promise<MatrixChatTestResult> {
+  return (await http.post<MatrixChatTestResult>(`/matrix/me/chats/${encodeURIComponent(botId)}/test`)).data;
 }
 
 /** Gives up the new ID being verified; the verified one goes on. */

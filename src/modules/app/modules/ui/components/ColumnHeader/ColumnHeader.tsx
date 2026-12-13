@@ -1,10 +1,11 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ListSort } from "@modules/app/domain/core/list-query";
 import type { LayoutHeaderProps } from "@modules/app/modules/table-layout/hooks/useTableLayout";
 import useTranslation from "@modules/app/i18n/useTranslation";
+import useColumnDragMirror from "@modules/app/modules/table-layout/hooks/useColumnDragMirror";
 
 interface Props<F extends string> {
   children: ReactNode;
@@ -25,14 +26,27 @@ export default function ColumnHeader<F extends string>(props: Props<F>) {
 
 /** Inside LayoutHeaderRow's SortableContext: shown with a grip to drag the column elsewhere. */
 function MovableHeader<F extends string>(props: Props<F> & { reorderId: string }) {
-  const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: props.reorderId });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: props.reorderId });
+  const header = useRef<HTMLTableCellElement | null>(null);
+  const cellRef = useCallback((node: HTMLElement | null) => { setNodeRef(node); header.current = node as HTMLTableCellElement | null; }, [setNodeRef]);
+  const translate = CSS.Translate.toString(transform);
+  // The cells below travel with the header, so the whole column moves while dragged
+  useColumnDragMirror(header, translate, transition, isDragging);
   const grip = (
     // Outside the sort button, so dragging a column never sorts it
     <span className="hidden lg:inline text-subtle hover:text-muted cursor-grab active:cursor-grabbing" {...attributes} {...listeners}>
       ⠿
     </span>
   );
-  return <HeaderCell {...props} cellRef={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} grip={grip} />;
+  return (
+    <HeaderCell
+      {...props}
+      className={clsx(props.className, isDragging && "z-20 bg-surface-hover shadow-[-1px_0_0_var(--color-border-card),1px_0_0_var(--color-border-card)]")}
+      cellRef={cellRef}
+      style={{ transform: translate, transition }}
+      grip={grip}
+    />
+  );
 }
 
 /** The right border of a header: dragging it sets the column's width; a double click fits it to its content. */

@@ -249,7 +249,7 @@ export default function AdminUsersPage() {
       <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
         <table ref={table.tableRef} style={table.tableStyle} className={clsx("w-full table-fixed", table.tableClassName)}>
           <thead>
-            <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)} menuClassName="bg-surface-hover sticky right-0">
+            <LayoutHeaderRow layout={table} labelOf={(col) => t(col.labelKey)}>
               {(col) => (
                 <ColumnHeader
                   key={col.key}

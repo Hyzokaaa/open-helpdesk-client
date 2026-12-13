@@ -84,7 +84,6 @@ export default function AddMemberSheet({ workspaceSlug, onClose, onAdded }: Prop
                     excludeIds={excludedFor(i)}
                     search={searchCandidates}
                     placeholder={t("members.selectUser")}
-                    inline
                   />
                 </FormInput>
                 <FormInput label={i === 0 ? t("members.role") : undefined} required className="flex-1 !mb-0">

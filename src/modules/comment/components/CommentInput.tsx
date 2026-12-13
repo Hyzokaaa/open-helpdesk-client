@@ -27,9 +27,11 @@ import { statusColorHex, ticketStatusLabel } from "@modules/ticket-status/domain
 // ── Props ─────────────────────────────────────────────────────
 
 /** Resolves to false when sending failed, so the text and the files stay for another try. */
-type SubmitComment = (content: string, uploadTokens: string[]) => void | Promise<boolean | void>;
+/** How it goes: as a reply the customer reads, or as an internal note only the team reads. */
+export interface CommentSendOptions { internal: boolean }
+type SubmitComment = (content: string, uploadTokens: string[], options: CommentSendOptions) => void | Promise<boolean | void>;
 /** Sends it as a workspace status: the ticket moves to it once the comment is in. */
-type SubmitCommentAs = (content: string, uploadTokens: string[], statusId: string) => Promise<boolean | void>;
+type SubmitCommentAs = (content: string, uploadTokens: string[], statusId: string, options: CommentSendOptions) => Promise<boolean | void>;
 
 const noStaging: StageFile = () => Promise.reject(new Error("Attachments are not enabled"));
 
@@ -55,6 +57,8 @@ interface Props {
   onStageFile?: StageFile;
   /** The statuses it can be sent as (see statusesFor); none, Send alone. */
   sendAsStatuses?: TicketStatusDto[];
+  /** The ticket's own status: listed among them, marked and not chosen. */
+  currentStatusId?: string | null;
   cannedResponses?: CannedResponse[];
   /** Off for members who cannot list the workspace members: "@" is then plain text, no popup. */
   allowMentions?: boolean;
@@ -68,13 +72,18 @@ interface Props {
   notice?: string | null;
   /** A second, quieter line under the notice, such as where it comes from. */
   noticeDetail?: string | null;
+  /** The team writing: it can choose an internal note instead of a reply. */
+  allowInternal?: boolean;
 }
 
 // ── Component ─────────────────────────────────────────────────
 
-export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, loading, onSubmit, onSubmitAs, onStageFile, sendAsStatuses = [], cannedResponses = [], allowMentions = true, ticketUserIds = [], organizationId = null, docked = false, notice = null, noticeDetail = null }: Props) {
+export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, loading, onSubmit, onSubmitAs, onStageFile, sendAsStatuses = [], currentStatusId = null, cannedResponses = [], allowMentions = true, ticketUserIds = [], organizationId = null, docked = false, notice = null, noticeDetail = null, allowInternal = false }: Props) {
   const { t, lang } = useTranslation();
   const staged = useStagedUploads(onStageFile ?? noStaging);
+  // A reply or an internal note; the ref is what the editor's placeholder and the send read
+  const [internal, setInternal] = useState(false);
+  const internalRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The editor's paste handler is created once, so it reaches the current list through a ref
   const addFilesRef = useRef<((files: File[]) => void) | null>(null);
@@ -227,7 +236,8 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
         gapcursor: false,
       }),
       Placeholder.configure({
-        placeholder: t("ticketDetail.commentPlaceholder"),
+        // Read when shown, so switching to a note changes it without rebuilding the editor
+        placeholder: () => t(internalRef.current ? "comment.notePlaceholder" : "ticketDetail.commentPlaceholder"),
       }),
       ...(allowMentions ? [mentionExtension] : []),
     ],
@@ -376,11 +386,19 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
     return () => cancelAnimationFrame(frame);
   }, [docked, open, expanded]);
 
+
+  const chooseInternal = useCallback((asNote: boolean) => {
+    internalRef.current = asNote;
+    setInternal(asNote);
+    setShowSendMenu(false);
+    // The placeholder is read when the editor draws: an empty transaction redraws it in the new wording
+    if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr);
+  }, [editor]);
   const send = useCallback(async (submit: SubmitComment | undefined) => {
     const content = getContent();
     if (!content || !submit || staged.uploading) return;
     setShowSendMenu(false);
-    const sent = await submit(content, staged.tokens);
+    const sent = await submit(content, staged.tokens, { internal: internalRef.current });
     if (sent === false) return;
     editor?.commands.clearContent();
     staged.clear();
@@ -389,10 +407,10 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
 
   const handleSubmit = useCallback(() => send(onSubmit), [send, onSubmit]);
   const handleSubmitAs = useCallback(
-    (statusId: string) => send(onSubmitAs && ((content, tokens) => onSubmitAs(content, tokens, statusId))),
+    (statusId: string) => send(onSubmitAs && ((content, tokens, options) => onSubmitAs(content, tokens, statusId, options))),
     [send, onSubmitAs],
   );
-  const canSendAs = !!onSubmitAs && sendAsStatuses.length > 0;
+  const canSendAs = !!onSubmitAs && sendAsStatuses.some((s) => s.id !== currentStatusId);
 
   // Keep submitRef in sync with handleSubmit
   useEffect(() => { submitRef.current = handleSubmit; }, [handleSubmit]);
@@ -604,7 +622,30 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
           expanded && "w-full max-w-4xl bg-surface rounded-card shadow-xl p-4 [&_.comment-editor]:!min-h-[65dvh] [&_.comment-editor]:!max-h-[65dvh]",
         )}
       >
-      {notice && (
+      {allowInternal && (
+        // Reply or internal note: kept after sending, so a run of notes never turns into a reply by itself
+        <div role="radiogroup" aria-label={t("comment.kind")} className="mb-2 inline-flex rounded-lg border border-border-input bg-surface p-0.5 text-xs" data-comment-kind={internal ? "note" : "reply"}>
+          {([false, true] as const).map((asNote) => (
+            <button
+              key={String(asNote)}
+              type="button"
+              role="radio"
+              aria-checked={internal === asNote}
+              onClick={() => chooseInternal(asNote)}
+              className={clsx(
+                "px-3 py-1 rounded-md cursor-pointer transition-colors",
+                internal === asNote
+                  ? asNote ? "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200 font-body-semibold" : "bg-surface-active text-primary font-body-semibold"
+                  : "text-muted hover:text-body",
+              )}
+            >
+              {t(asNote ? "comment.kind.note" : "comment.kind.reply")}
+            </button>
+          ))}
+        </div>
+      )}
+      {internal && <p className="mb-2 text-xs text-amber-800 dark:text-amber-300">{t("comment.noteHint")}</p>}
+      {notice && !internal && (
         <p className="mb-2 rounded-md bg-amber-50 border border-amber-200 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-300">
           {notice}
           {noticeDetail && <span className="block text-exs opacity-80 mt-0.5 break-words">{noticeDetail}</span>}
@@ -612,7 +653,7 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
       )}
       {/* Editor with toolbar */}
       {withDropZone(
-      <div className={clsx("relative border border-border-input rounded-lg bg-surface", docked && !expanded && "shadow-md")} ref={editorContainerRef}>
+      <div className={clsx("relative border rounded-lg", internal ? "border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/20" : "border-border-input bg-surface", docked && !expanded && "shadow-md")} ref={editorContainerRef}>
         {mentionQuery !== null && (filteredMembers.length > 0 || typingOwnName) && mentionPos && (
           <div
             className="absolute bg-surface border border-border-input rounded-lg shadow-lg w-80 max-w-full max-h-48 overflow-y-auto overflow-x-hidden z-50"
@@ -675,7 +716,7 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
             ))}
           </div>
         )}
-        <div className="flex items-center gap-0.5 px-2 py-1 border-b border-border-input bg-surface select-none rounded-t-lg">
+        <div className={clsx("flex items-center gap-0.5 px-2 py-1 border-b select-none rounded-t-lg", internal ? "border-amber-300 bg-amber-100/60 dark:border-amber-800 dark:bg-amber-950/40" : "border-border-input bg-surface")}>
           <TBtn title="Bold (Ctrl+B)" isActive={active.bold} onAction={() => editor.chain().focus().toggleBold().run()}>
             <strong>B</strong>
           </TBtn>
@@ -754,7 +795,7 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
               disabled={editorIsEmpty() || staged.uploading}
               className={canSendAs ? "!rounded-r-none !border-r-0" : ""}
             >
-              {t("ticketDetail.send")}
+              {t(internal ? "comment.addNote" : "ticketDetail.send")}
             </Button>
             {canSendAs && (
               <button
@@ -777,18 +818,29 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
             // Above the button: the box sits at the bottom of the screen, and the list can be long
             <div role="menu" className="absolute bottom-full mb-1 right-0 z-50 w-64 max-h-72 overflow-y-auto rounded-lg border border-border-input bg-surface shadow-lg py-1">
               <p className="px-3 pt-1 pb-1.5 text-exs font-body-semibold uppercase tracking-wide text-muted">{t("ticketDetail.sendAs")}</p>
-              {sendAsStatuses.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => handleSubmitAs(s.id)}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-sm text-body hover:bg-surface-hover cursor-pointer"
-                >
-                  <span aria-hidden className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: statusColorHex(s.color) }} />
-                  <span className="min-w-0 break-words">{ticketStatusLabel(s, t as (key: string) => string, lang)}</span>
-                </button>
-              ))}
+              {sendAsStatuses.map((s) => {
+                const current = s.id === currentStatusId;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    role="menuitem"
+                    disabled={current}
+                    aria-disabled={current}
+                    onClick={() => handleSubmitAs(s.id)}
+                    className={clsx(
+                      "w-full flex items-center gap-2 px-3 py-1.5 text-left text-sm text-body",
+                      current ? "cursor-default" : "hover:bg-surface-hover cursor-pointer",
+                    )}
+                  >
+                    <span aria-hidden className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: statusColorHex(s.color) }} />
+                    <span className="min-w-0 break-words">
+                      {ticketStatusLabel(s, t as (key: string) => string, lang)}
+                      {current && <span className="text-muted"> ({t("tickets.currentStatus")})</span>}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

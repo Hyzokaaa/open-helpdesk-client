@@ -1,10 +1,10 @@
+import RichContent from "@modules/shared/components/RichContent";
 import { useEffect, useState } from "react";
 import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
-import { sanitizeHtml } from "@modules/app/security/sanitize-html";
 import { DeletedTicket, getDeletedTicket, personName } from "../services/deleted-items.service";
 
 interface Props {
@@ -13,12 +13,7 @@ interface Props {
   onRestore: (ticket: DeletedTicket) => void;
 }
 
-const html = (content: string) => (
-  <div
-    className={`text-sm text-body leading-relaxed break-words ${content.startsWith("<") ? "tiptap" : "whitespace-pre-wrap"}`}
-    dangerouslySetInnerHTML={{ __html: sanitizeHtml(content) }}
-  />
-);
+const html = (content: string) => <RichContent content={content} className="text-sm text-body leading-relaxed" />;
 
 /** A deleted ticket as it was when deleted, to read before deciding to restore it: nothing changes here. */
 export default function DeletedTicketSheet({ ticketId, onClose, onRestore }: Props) {
@@ -88,10 +83,11 @@ export default function DeletedTicketSheet({ ticketId, onClose, onRestore }: Pro
             ) : (
               <ol className="space-y-3">
                 {ticket.comments.map((c) => (
-                  <li key={c.id} className="border border-border-card rounded-lg p-3">
+                  <li key={c.id} className={c.internal ? "border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/20 rounded-lg p-3" : "border border-border-card rounded-lg p-3"}>
                     <p className="text-xs text-muted mb-1">
                       <span className="font-body-semibold text-heading">{personName(c.author) ?? "—"}</span>
                       {c.createdAt && <> · {formatDate(c.createdAt)}</>}
+                      {c.internal && <> · <span className="font-body-semibold text-amber-900 dark:text-amber-200">{t("comment.internal")}</span></>}
                     </p>
                     {html(c.content)}
                   </li>

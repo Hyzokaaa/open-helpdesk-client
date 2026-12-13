@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router";
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
 import { HttpResponseError } from "@modules/app/modules/http/domain/http";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import Card from "@modules/app/modules/ui/components/Card/Card";
+import StatusBadge, { StatusBadgeColor } from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
 import FormInput from "@modules/app/modules/ui/components/FormInput/FormInput";
 import Input from "@modules/app/modules/ui/components/Input/Input";
 import useTranslation from "@modules/app/i18n/useTranslation";
@@ -9,6 +12,7 @@ import { TranslationKey } from "@modules/app/i18n/translations";
 import {
   MatrixAccountDto,
   MatrixChatDto,
+  MatrixChatState,
   MyMatrixDto,
   cancelMatrixChange,
   disconnectMatrix,
@@ -16,6 +20,8 @@ import {
   sendMatrixCode,
   verifyMatrixCode,
 } from "@modules/notification/services/matrix-account.service";
+import useMatrixChatTest, { matrixChatState } from "@modules/notification/hooks/useMatrixChatTest";
+import MatrixTestMessage from "@modules/notification/components/MatrixTestMessage";
 
 interface Props {
   matrix: MyMatrixDto;
@@ -60,6 +66,7 @@ export default function MatrixAccountCard({ matrix, onChange, onChatsChange, onV
   const { t } = useTranslation();
   const ids = { intro: useId(), error: useId(), codeHint: useId(), title: useId(), chats: useId() };
   const identity = matrix.identity;
+  const withoutBot = matrix.withoutBot ?? [];
   const [matrixUserId, setMatrixUserId] = useState(identity?.matrixUserId ?? "");
   const [editingId, setEditingId] = useState(!identity);
   const [code, setCode] = useState("");
@@ -68,6 +75,7 @@ export default function MatrixAccountCard({ matrix, onChange, onChatsChange, onV
   const [notice, setNotice] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [reconnecting, setReconnecting] = useState<string | null>(null);
+  const chatTest = useMatrixChatTest();
   const [focus, setFocus] = useState<FocusTarget | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const bot = matrix.botUserId ?? "";
@@ -188,7 +196,7 @@ export default function MatrixAccountCard({ matrix, onChange, onChatsChange, onV
         <h2 id={ids.title} data-focus="title" tabIndex={-1} className="text-sm font-body-semibold text-heading mb-2 focus:outline-none">{t("matrixAccount.title")}</h2>
 
         {/* What just happened, seen and heard once; errors are announced on their own (role=alert) */}
-        <p role="status" className={notice ? "text-xs text-green-700 dark:text-green-300 mb-3 break-words" : "sr-only"}>{notice}</p>
+        <p role="status" className={notice ? "text-xs text-green-700 dark:text-green-400 mb-3 break-words" : "sr-only"}>{notice}</p>
 
         {(!identity || editingId) && (
           <form noValidate onSubmit={(e) => { e.preventDefault(); sendCode(matrixUserId); }}>
@@ -256,33 +264,79 @@ export default function MatrixAccountCard({ matrix, onChange, onChatsChange, onV
         {identity?.status === "verified" && !changing && !editingId && (
           <div>
             <p className="text-xs text-body leading-snug mb-4 break-words">{t("matrixAccount.verified").replace("{account}", identity.matrixUserId)}</p>
-            {matrix.chats.length > 0 && (
+            {(matrix.chats.length > 0 || withoutBot.length > 0) && (
               <div className="mb-4">
                 <h3 id={ids.chats} className="text-xs font-body-semibold text-heading mb-1">{t("matrixAccount.chats")}</h3>
                 <p className="text-exs text-muted leading-snug mb-2">{t("matrixAccount.chatsHint")}</p>
                 <ul aria-labelledby={ids.chats} className="rounded-lg border border-border-card divide-y divide-border-card">
-                  {matrix.chats.map((chat) => (
-                    <li key={chat.botId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                      <div className="min-w-0">
-                        <p className="text-xs font-body-medium text-body break-all">{chat.botUserId}</p>
-                        <p className="text-exs text-muted break-words">
-                          {chat.workspaces.length > 0
-                            ? t("matrixAccount.chatWorkspaces").replace("{workspaces}", chat.workspaces.join(", "))
-                            : t("matrixAccount.chatAllWorkspaces")}
+                  {matrix.chats.map((chat) => {
+                    const state = matrixChatState(chat);
+                    const action = state === "invited" ? "inviteAgain" : state === "left" ? "reconnect" : null;
+                    return (
+                      <li key={chat.botId} className="flex items-start justify-between gap-3 px-3 py-2.5">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <p className="text-xs font-body-medium text-body break-all">{chat.botUserId}</p>
+                            {state && <StatusBadge size="xs" label={t(STATES[state].label)} color={STATES[state].color} />}
+                          </div>
+                          <p className="text-exs text-muted break-words">
+                            {chat.workspaces.length > 0
+                              ? t("matrixAccount.chatWorkspaces").replace("{workspaces}", chat.workspaces.join(", "))
+                              : t("matrixAccount.chatAllWorkspaces")}
+                          </p>
+                          {state && STATES[state].hint && <p className="text-exs text-body mt-1 break-words">{t(STATES[state].hint!)}</p>}
+                          <MatrixTestMessage message={chatTest.message(chat.botId, state)} />
+                        </div>
+                        <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                        {action !== "reconnect" && (
+                          <Button
+                            size="xs"
+                            color="light"
+                            loading={chatTest.testing === chat.botId}
+                            disabled={(busy || !!chatTest.testing) && chatTest.testing !== chat.botId}
+                            ariaLabel={t("matrixAccount.testLabel").replace("{bot}", chat.botUserId)}
+                            onClick={() => { setError(null); setNotice(""); void chatTest.send(chat.botId, onChatsChange); }}
+                          >
+                            {t("matrixAccount.test")}
+                          </Button>
+                        )}
+                        {action && (
+                          <Button
+                            size="xs"
+                            color="light"
+                            className="shrink-0"
+                            loading={reconnecting === chat.botId}
+                            disabled={busy && reconnecting !== chat.botId}
+                            ariaLabel={t(action === "inviteAgain" ? "matrixAccount.inviteAgainLabel" : "matrixAccount.reconnectLabel").replace("{bot}", chat.botUserId)}
+                            onClick={() => reconnect(chat)}
+                          >
+                            {t(action === "inviteAgain" ? "matrixAccount.inviteAgain" : "matrixAccount.reconnect")}
+                          </Button>
+                        )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                  {/* Workspaces nothing writes for: their tickets never reach the person here, whatever they turned on */}
+                  {withoutBot.map((workspace) => (
+                    <li key={workspace.slug} className="flex items-start justify-between gap-3 px-3 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <p className="text-xs font-body-medium text-body break-words">{workspace.name}</p>
+                          <StatusBadge size="xs" label={t("matrixAccount.stateNoBot")} color="orange" />
+                        </div>
+                        <p className="text-exs text-body mt-1 break-words">
+                          {t(workspace.canSetUp ? "matrixAccount.noBotHint" : "matrixAccount.noBotAskAdmin")}
                         </p>
-                        {chat.paused && <p className="text-exs text-amber-800 dark:text-amber-200">{t("matrixAccount.chatPaused")}</p>}
                       </div>
-                      {chat.paused && (
-                        <Button
-                          size="xs"
-                          color="light"
-                          loading={reconnecting === chat.botId}
-                          disabled={busy && reconnecting !== chat.botId}
-                          ariaLabel={t("matrixAccount.reconnectLabel").replace("{bot}", chat.botUserId)}
-                          onClick={() => reconnect(chat)}
+                      {workspace.canSetUp && (
+                        <Link
+                          to={workspacePath(workspace.slug, "settings/matrix")}
+                          aria-label={t("matrixAccount.connectBotLabel").replace("{workspace}", workspace.name)}
+                          className="shrink-0 text-xs font-body-semibold text-primary hover:underline"
                         >
-                          {t("matrixAccount.reconnect")}
-                        </Button>
+                          {t("matrixAccount.connectBot")}
+                        </Link>
                       )}
                     </li>
                   ))}
@@ -310,3 +364,15 @@ export default function MatrixAccountCard({ matrix, onChange, onChatsChange, onV
     </Card>
   );
 }
+
+/**
+ * Each state as a short label beside the bot, and what to do about it when its notices do not ring.
+ * Only joined rings; invited and left need the user; the other two need nothing from them.
+ */
+const STATES: Record<MatrixChatState, { label: TranslationKey; color: StatusBadgeColor; hint?: TranslationKey }> = {
+  joined: { label: "matrixAccount.stateJoined", color: "green" },
+  invited: { label: "matrixAccount.stateInvited", color: "yellow", hint: "matrixAccount.chatInvited" },
+  left: { label: "matrixAccount.statePaused", color: "orange", hint: "matrixAccount.chatPaused" },
+  "not-opened": { label: "matrixAccount.stateNotOpened", color: "gray", hint: "matrixAccount.chatNotOpened" },
+  unknown: { label: "matrixAccount.stateUnknown", color: "gray", hint: "matrixAccount.chatUnknown" },
+};

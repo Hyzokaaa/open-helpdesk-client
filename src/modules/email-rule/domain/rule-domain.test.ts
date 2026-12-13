@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addValues, cleanValueList, compactConditions, conditionsComplete, impossibleLines, mergeAlternatives, mergeImpossibleLines, mergeableAlternatives, newSet, repeatedValueIndexes, splitValues, type RuleCondition } from "./rule-conditions";
-import { actionComplete, doNotEmailScope, leavesUnassigned, notifyTargets, overwriteWarnings, resolvesTicket, statusesForRules, type RuleWithActions } from "./rule-actions";
+import { actionComplete, keepsNewTicketFromTeam, leavesUnassigned, notificationSettingsOf, silencesTeam, startFields, stopsCustomerEmails, notifyTargets, overwriteWarnings, resolvesTicket, statusesForRules, withNotifications, type RuleWithActions } from "./rule-actions";
 import { AUTOMATED_SENDERS, automatedSendersRule, missingAutomatedSenders, withAutomatedSenders } from "./automated-senders";
 
 describe("rule condition values", () => {
@@ -58,9 +58,9 @@ describe("new actions", () => {
       .toEqual([null, { kind: "rule-above", ruleName: "Field rule", aboveStops: false }]);
   });
 
-  it("adds up notify, participants and do-not-email instead of overwriting", () => {
-    const above: RuleWithActions[] = [{ id: "1", name: "R", isActive: true, stopProcessing: false, actions: [{ type: "notify", value: "user:1" }, { type: "add-participants", value: "2" }, { type: "do-not-email" }] }];
-    expect(overwriteWarnings([{ type: "notify", value: "user:3" }, { type: "add-participants", value: "4" }, { type: "do-not-email" }], above)).toEqual([null, null, null]);
+  it("adds up notify, participants, notifications and do-not-email instead of overwriting", () => {
+    const above: RuleWithActions[] = [{ id: "1", name: "R", isActive: true, stopProcessing: false, actions: [{ type: "notify", value: "user:1" }, { type: "add-participants", value: "2" }, { type: "do-not-email", value: "sender" }, { type: "notifications", value: "none" }] }];
+    expect(overwriteWarnings([{ type: "notify", value: "user:3" }, { type: "add-participants", value: "4" }, { type: "do-not-email", value: "sender" }, { type: "notifications", value: "everyone" }], above)).toEqual([null, null, null, null]);
   });
 
   it("is complete without a value only for actions that need none, and needs the field for a custom field", () => {
@@ -68,15 +68,52 @@ describe("new actions", () => {
     // A comment needs its text
     expect(actionComplete({ type: "add-comment" })).toBe(false);
     expect(actionComplete({ type: "add-comment", value: "No action required." })).toBe(true);
-    expect(actionComplete({ type: "do-not-email" })).toBe(true);
     expect(actionComplete({ type: "do-not-email", value: "sender" })).toBe(true);
-    expect(doNotEmailScope({ type: "do-not-email" })).toBe("ticket");
-    expect(doNotEmailScope({ type: "do-not-email", value: "sender" })).toBe("sender");
+    // Notifications always say something: they start with a choice made
+    expect(actionComplete({ type: "notifications", ...startFields("notifications") })).toBe(true);
     expect(actionComplete({ type: "set-status" })).toBe(false);
     expect(actionComplete({ type: "notify", value: "" })).toBe(false);
     expect(actionComplete({ type: "set-custom-field", value: "x" })).toBe(false);
     expect(actionComplete({ type: "set-custom-field", fieldId: "f" })).toBe(false);
     expect(actionComplete({ type: "set-custom-field", fieldId: "f", value: "false" })).toBe(true);
+  });
+
+  it("starts do-not-email on its only value, notifications telling the agents of nothing, and clears what the old type had", () => {
+    expect(startFields("do-not-email")).toMatchObject({ value: "sender" });
+    expect(startFields("notifications")).toMatchObject({ customerMuted: [], customerChannels: [], teamMuted: "all", teamChannels: [], value: undefined });
+    expect(startFields("set-priority")).toMatchObject({ value: undefined, customerMuted: undefined, teamChannels: undefined, countInMetrics: undefined });
+  });
+
+  it("reads the four first values of notifications as the settings that do what each did", () => {
+    const n = (value: string) => ({ type: "notifications" as const, value });
+    // The customer's emails stopped, never what they see in the app; the agents missed only the new ticket notice
+    expect(notificationSettingsOf(n("none"))).toEqual({ customer: { muted: [], mutedChannels: ["email"] }, team: { muted: ["created"], mutedChannels: [] } });
+    expect(notificationSettingsOf(n("everyone"))).toEqual({ customer: { muted: [], mutedChannels: [] }, team: { muted: [], mutedChannels: [] } });
+    expect(["everyone", "team-only", "customer-only", "none"].map((v) => [stopsCustomerEmails(n(v)), silencesTeam(n(v)), keepsNewTicketFromTeam(n(v))]))
+      .toEqual([[false, false, false], [true, false, false], [false, true, true], [true, true, true]]);
+    expect(stopsCustomerEmails({ type: "do-not-email", value: "sender" })).toBe(true);
+    expect(silencesTeam({ type: "do-not-email", value: "sender" })).toBe(false);
+  });
+
+  it("tells who a notifications action leaves out of what", () => {
+    const n = (fields: object) => ({ type: "notifications" as const, customerMuted: [], customerChannels: [], teamMuted: [], teamChannels: [], ...fields });
+    // Only the confirmation off is not every email; the email way off is
+    expect(stopsCustomerEmails(n({ customerMuted: ["received"] }))).toBe(false);
+    expect(stopsCustomerEmails(n({ customerChannels: ["email"] }))).toBe(true);
+    expect(stopsCustomerEmails(n({ customerMuted: "all" }))).toBe(true);
+    // A mention off keeps something from the agents, but not the new ticket; a way off keeps it from someone
+    expect([silencesTeam(n({ teamMuted: ["mention"] })), keepsNewTicketFromTeam(n({ teamMuted: ["mention"] }))]).toEqual([true, false]);
+    expect(keepsNewTicketFromTeam(n({ teamChannels: ["rooms"] }))).toBe(true);
+    expect(keepsNewTicketFromTeam(n({ teamMuted: "all" }))).toBe(true);
+  });
+
+  it("saves the settings in order, and nobody told as all with no ways", () => {
+    const base = { type: "notifications" as const, value: "customer-only" };
+    expect(withNotifications(base, { customer: { muted: ["reply", "received"], mutedChannels: [] }, team: { muted: ["mention", "created"], mutedChannels: ["rooms", "inApp"] } }))
+      .toEqual({ type: "notifications", customerMuted: ["received", "reply"], customerChannels: [], teamMuted: ["created", "mention"], teamChannels: ["inApp", "rooms"] });
+    // Every way off, or every event off, is nobody told
+    expect(withNotifications(base, { customer: { muted: [], mutedChannels: ["email", "inApp"] }, team: { muted: [], mutedChannels: [] } }))
+      .toMatchObject({ customerMuted: "all", customerChannels: [] });
   });
 
   it("reads notify targets and leaves anything else aside", () => {
@@ -116,10 +153,13 @@ describe("common filters for automated senders", () => {
   it("counts the senders of any rule that rejects or stops emails, whatever its name", () => {
     const rules = [
       { name: "Bounces", conditions: from(["Bounce@", "noreply@"]), actions: [{ type: "reject" as const }] },
-      { name: "Robots", conditions: from(["postmaster@"]), actions: [{ type: "do-not-email" as const }] },
+      { name: "Robots", conditions: from(["postmaster@"]), actions: [{ type: "do-not-email" as const, value: "sender" }] },
+      { name: "Quiet", conditions: from(["no_reply@"]), actions: [{ type: "notifications" as const, value: "team-only" }] },
+      { name: "Team quiet", conditions: from(["mailer-daemon@"]), actions: [{ type: "notifications" as const, value: "customer-only" }] },
       { name: "Tags", conditions: from(["no-reply@"]), actions: [{ type: "add-tags" as const, value: "t" }] },
     ];
-    expect(missingAutomatedSenders(rules)).toEqual(["no-reply@", "no_reply@", "mailer-daemon@"]);
+    // Telling only the team keeps the sender from emails; telling only the customer does not
+    expect(missingAutomatedSenders(rules)).toEqual(["no-reply@", "mailer-daemon@"]);
     expect(missingAutomatedSenders([])).toEqual(AUTOMATED_SENDERS);
   });
 

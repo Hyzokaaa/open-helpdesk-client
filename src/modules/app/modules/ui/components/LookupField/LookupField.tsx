@@ -1,5 +1,8 @@
-import { ReactNode, useEffect, useId, useRef, useState } from "react";
+import { ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import clsx from "clsx";
+import { DROPDOWN_MAX_HEIGHT, type DropdownPosition, dropdownPosition } from "../Select/dropdown-position";
+import { FLOATING_LAYER_ATTRIBUTE } from "../Sheet/floating-layer";
 import { inputClass } from "@modules/app/modules/ui/shared/domain/input-class";
 import { useFormInputId } from "@modules/app/modules/ui/components/FormInput/form-input-context";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
@@ -21,8 +24,6 @@ interface Props<T> {
   placeholder?: string;
   /** Names the box for screen readers when no visible label is attached. */
   ariaLabel?: string;
-  /** The list pushes what follows down instead of floating over it: inside sheets, which clip what overflows. */
-  inline?: boolean;
   /** Extra classes for the box, such as its width. */
   className?: string;
   /** Shows the first suggestions on focus, before anything is typed: a short list reads like a plain dropdown. */
@@ -33,9 +34,10 @@ interface Props<T> {
 
 /**
  * Picks one item out of many by typing: the server is asked when typing pauses, so it works the same
- * with forty items or forty thousand. Emptying the box clears the choice.
+ * with forty items or forty thousand. Emptying the box clears the choice. The suggestions float
+ * over the page, as a Select's list does, so a sheet or a scrolling box never cuts them.
  */
-export default function LookupField<T>({ value, onChange, search, getId, getLabel, renderOption, excludeIds = [], placeholder, ariaLabel, inline = false, className, suggestOnFocus = false, autoFocus = false }: Props<T>) {
+export default function LookupField<T>({ value, onChange, search, getId, getLabel, renderOption, excludeIds = [], placeholder, ariaLabel, className, suggestOnFocus = false, autoFocus = false }: Props<T>) {
   const { t } = useTranslation();
   const formId = useFormInputId();
   const listId = useId();
@@ -75,6 +77,31 @@ export default function LookupField<T>({ value, onChange, search, getId, getLabe
   const suggestions = results.filter((item) => !excludeIds.includes(getId(item)));
   const showList = open && !value && (!!query || suggestOnFocus);
 
+  // Where the list floats: under the box, or above it when there is more room there
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const [pos, setPos] = useState<DropdownPosition>({ left: 0, width: 0, maxHeight: DROPDOWN_MAX_HEIGHT });
+  const place = useCallback(() => {
+    if (inputRef.current) setPos(dropdownPosition(inputRef.current.getBoundingClientRect(), window.innerHeight));
+  }, []);
+  useLayoutEffect(() => {
+    if (!showList) return;
+    place();
+    // Follows the box while the page or the sheet scrolls; closes once the box is out of sight
+    const onScroll = (e: Event) => {
+      if (listRef.current?.contains(e.target as Node)) return;
+      const rect = inputRef.current?.getBoundingClientRect();
+      if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) { setOpen(false); return; }
+      place();
+    };
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [showList, place]);
+
   const pick = (item: T) => {
     onChange(item);
     setText(getLabel(item));
@@ -99,6 +126,7 @@ export default function LookupField<T>({ value, onChange, search, getId, getLabe
   return (
     <div className={clsx("relative", className)}>
       <input
+        ref={inputRef}
         id={formId}
         className={inputClass({ size: "sm", full: true, extra: "pr-8" })}
         value={text}
@@ -119,8 +147,15 @@ export default function LookupField<T>({ value, onChange, search, getId, getLabe
         onKeyDown={onKeyDown}
       />
       {loading && <Spinner width={14} className="absolute right-2.5 top-1/2 -translate-y-1/2" />}
-      {showList && (
-        <ul id={listId} role="listbox" className={clsx("mt-1 w-full max-h-64 overflow-y-auto rounded-lg border border-border-input bg-surface py-1", inline ? "relative" : "absolute z-20 shadow-lg")}>
+      {showList && createPortal(
+        <ul
+          ref={listRef}
+          id={listId}
+          role="listbox"
+          {...{ [FLOATING_LAYER_ATTRIBUTE]: "" }}
+          style={pos}
+          className="fixed z-[9999] overflow-y-auto rounded-lg border border-border-input bg-surface py-1 shadow-lg"
+        >
           {suggestions.length === 0 ? (
             <li className="px-3 py-2 text-xs text-muted" role="presentation">{loading ? t("userLookup.searching") : t("lookup.none")}</li>
           ) : suggestions.map((item, i) => (
@@ -137,7 +172,8 @@ export default function LookupField<T>({ value, onChange, search, getId, getLabe
               {renderOption ? renderOption(item) : <span className="block text-sm text-body truncate">{getLabel(item)}</span>}
             </li>
           ))}
-        </ul>
+        </ul>,
+        document.body,
       )}
     </div>
   );
