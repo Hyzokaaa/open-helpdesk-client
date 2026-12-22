@@ -49,14 +49,15 @@ export function mentionCandidates<T extends MentionCandidate>(known: readonly T[
 
 /** The ticket's people for the popup, most involved first, each once and without the one writing. */
 export function ticketMentionIds(props: {
-  assigneeId: string | null | undefined;
+  /** The agents it is assigned to directly, first in the list. */
+  assigneeIds: string[];
   reporterId: string | null | undefined;
   followerIds: string[];
   /** Comment authors, oldest first: the latest ones rank higher. */
   commentAuthorIds: string[];
   selfId: string | undefined;
 }): string[] {
-  const ordered = [props.assigneeId, props.reporterId, ...props.followerIds, ...[...props.commentAuthorIds].reverse()];
+  const ordered = [...props.assigneeIds, props.reporterId, ...props.followerIds, ...[...props.commentAuthorIds].reverse()];
   const ids: string[] = [];
   for (const id of ordered) if (id && id !== props.selfId && !ids.includes(id)) ids.push(id);
   return ids;

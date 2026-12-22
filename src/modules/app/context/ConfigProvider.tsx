@@ -154,7 +154,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   }, [loading, brandName, brandSubtitle, brandIcon]);
 
   return (
-    <ConfigContext.Provider value={{ saasMode, paymentGateways, defaultGateway, paddleClientToken, paddleEnvironment, aiEnabled, emailConfigured, sessionRememberDays, appUrl, systemEmailFrom, upgradeNotificationsEnabled, analytics, loading, domainWorkspaces, updateDomainWorkspaceAccess, brandName, brandSubtitle, brandLogo, brandIcon, installationName, avatarStyle, setInstallationAvatarStyle: setAvatarStyle, setInstallationAiEnabled: setAiEnabled, ticketOpenMode, setInstallationTicketOpenMode: setTicketOpenMode }}>
+    <ConfigContext.Provider value={{ saasMode, paymentGateways, defaultGateway, paddleClientToken, paddleEnvironment, aiEnabled, emailConfigured, sessionRememberDays, appUrl, systemEmailFrom, upgradeNotificationsEnabled, analytics, loading, domainWorkspaces, updateDomainWorkspaceAccess, brandName, brandSubtitle, brandLogo, brandIcon, installationName, systemBranding, avatarStyle, setInstallationAvatarStyle: setAvatarStyle, setInstallationAiEnabled: setAiEnabled, ticketOpenMode, setInstallationTicketOpenMode: setTicketOpenMode }}>
       {children}
     </ConfigContext.Provider>
   );

@@ -1,10 +1,11 @@
+
 import { TEAM_NOTICE_EVENTS, TEAM_NOTICE_WAYS, noticeChoiceSummary } from "@modules/shared/domain/notice-choice";
 import { nameIn } from "@modules/app/i18n/localized-name";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { useTicketStatuses } from "@modules/ticket-status/hooks/useTicketStatuses";
 import useTranslation from "@modules/app/i18n/useTranslation";
-import useExtensions from "@modules/app/extensions/useExtensions";
+import LoadError from "@modules/app/modules/ui/components/LoadError/LoadError";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import Card from "@modules/app/modules/ui/components/Card/Card";
 import UserAvatar from "@modules/user/components/UserAvatar";
@@ -38,6 +39,8 @@ interface TimelineCommentItem {
 }
 
 interface Props {
+  /** Where mentions lead, for whoever may open it; left out, they are text */
+  mentionHref?: (id: string) => string | null;
   workspaceSlug: string;
   ticket: { id: string; description: string; reporterId: string; createdAt: string | null };
   comments: TimelineCommentItem[];
@@ -56,14 +59,14 @@ const FOLD_AFTER_CHARS = 400;
 const SUMMARY_CHARS = 140;
 const SUMMARY_KEY = "ticketTimeline.summary";
 
-function Folded({ content, members }: { content: string; members: readonly CardMember[] }) {
+function Folded({ content, members, mentionHref }: { content: string; members: readonly CardMember[]; mentionHref?: (id: string) => string | null }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const long = htmlToText(content).length > FOLD_AFTER_CHARS;
   return (
     <div>
       <div className={long && !open ? "max-h-28 overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]" : undefined}>
-        <RichContent content={content} members={members} className="text-sm text-body" />
+        <RichContent content={content} members={members} mentionHref={mentionHref} className="text-sm text-body" />
       </div>
       {long && (
         <button type="button" onClick={() => setOpen(!open)} className="text-xs text-primary hover:underline mt-1 cursor-pointer">
@@ -78,9 +81,8 @@ function Folded({ content, members }: { content: string; members: readonly CardM
  * The Activity tab: the whole story of the ticket, read-only. The opening request, every comment
  * with its files, and the changes in between as short lines. Answering happens in Details.
  */
-export default function TicketTimeline({ workspaceSlug, ticket, comments, attachments, members, getPerson, onOpenAttachment, onGoToDetails, refreshKey }: Props) {
+export default function TicketTimeline({ workspaceSlug, ticket, comments, attachments, members, mentionHref, getPerson, onOpenAttachment, onGoToDetails, refreshKey }: Props) {
   const { t, tEnum, lang } = useTranslation();
-  const { isPlanLimitError } = useExtensions();
   const ticketStatuses = useTicketStatuses(workspaceSlug);
   /** A workspace status in the reader's language; none for one deleted since. */
   const statusName = (statusId: string) => {
@@ -94,7 +96,10 @@ export default function TicketTimeline({ workspaceSlug, ticket, comments, attach
   const formatDate = useFormatDate();
   const [activity, setActivity] = useState<AuditLogItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [locked, setLocked] = useState(false);
+  // The changes could not be read: the messages still show, with a note that the changes are missing
+  const [activityFailed, setActivityFailed] = useState(false);
+  // Bumped by "Try again"
+  const [attempt, setAttempt] = useState(0);
   // Summary shows each message as one line; remembered in this browser only
   const [summary, setSummary] = useState(() => {
     try { return localStorage.getItem(SUMMARY_KEY) === "1"; } catch { return false; }
@@ -106,10 +111,10 @@ export default function TicketTimeline({ workspaceSlug, ticket, comments, attach
 
   useEffect(() => {
     listTicketActivity(workspaceSlug, ticket.id)
-      .then((items) => { setActivity(items); setLocked(false); })
-      .catch((err) => { if (isPlanLimitError(err)) setLocked(true); })
+      .then((items) => { setActivity(items); setActivityFailed(false); })
+      .catch(() => setActivityFailed(true))
       .finally(() => setLoading(false));
-  }, [workspaceSlug, ticket.id, refreshKey]);
+  }, [workspaceSlug, ticket.id, refreshKey, attempt]);
 
   const timeline = useMemo(
     () => buildTicketTimeline({ ticket, comments, files: attachments, activity }),
@@ -146,21 +151,6 @@ export default function TicketTimeline({ workspaceSlug, ticket, comments, attach
   };
 
   if (loading) return null;
-  if (locked) {
-    return (
-      <div className="flex items-center gap-3 py-3">
-        <svg className="w-4 h-4 text-muted shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
-        </svg>
-        <div>
-          <p className="text-xs text-muted">{t("auditLog.feed.locked")}</p>
-          <Link to="/dashboard/settings/billing" className="text-xs text-primary hover:underline">
-            {t("planLimit.upgradeToUnlock")}
-          </Link>
-        </div>
-      </div>
-    );
-  }
 
   const modeButton = (value: boolean, label: string) => (
     <button
@@ -181,6 +171,9 @@ export default function TicketTimeline({ workspaceSlug, ticket, comments, attach
           {modeButton(true, t("timeline.summary"))}
         </div>
       </div>
+      {activityFailed && (
+        <LoadError className="mb-3" message={t("timeline.activityLoadError")} onRetry={() => setAttempt((n) => n + 1)} />
+      )}
       <div className="relative ml-1 pl-5 space-y-3 border-l-2 border-border-input">
         {timeline.map((entry, index) => {
           if (entry.kind === "opening" || entry.kind === "comment") {
@@ -224,7 +217,7 @@ export default function TicketTimeline({ workspaceSlug, ticket, comments, attach
                     {entry.kind === "opening" && <p className="text-xs text-muted">{t("timeline.opened")}{via}{forwarded}</p>}
                     <p className="text-exs text-subtle ml-auto">{formatDate(entry.at)}</p>
                   </div>
-                  <Folded content={entry.kind === "opening" ? ticket.description : entry.comment.content} members={members} />
+                  <Folded content={entry.kind === "opening" ? ticket.description : entry.comment.content} members={members} mentionHref={mentionHref} />
                   <AttachmentList attachments={entry.files} onOpen={onOpenAttachment} />
                 </Card>
               </div>

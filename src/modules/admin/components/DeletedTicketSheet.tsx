@@ -32,7 +32,7 @@ export default function DeletedTicketSheet({ ticketId, onClose, onRestore }: Pro
     ? [
         [t("deletedItems.col.workspace"), ticket.workspace.name],
         [t("deletedItems.reporter"), personName(ticket.reporter) ?? "—"],
-        [t("deletedItems.assignee"), personName(ticket.assignee) ?? "—"],
+        [t("deletedItems.assignee"), (ticket.assignees ?? []).map((p) => personName(p)).filter(Boolean).join(", ") || "—"],
         [t("deletedItems.createdOn"), ticket.createdAt ? formatDate(ticket.createdAt) : "—"],
         [t("workspaceDelete.deletedOn"), formatDate(ticket.deletedAt)],
         [t("deletedItems.col.deletedBy"), personName(ticket.deletedBy) ?? "—"],

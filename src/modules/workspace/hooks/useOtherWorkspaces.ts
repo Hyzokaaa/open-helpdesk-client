@@ -6,7 +6,7 @@ import type { Workspace } from "../services/workspace.service";
 /**
  * The installation's workspaces a system administrator is not a member of: they can open any of
  * them, but their own list (GET /workspaces) only holds their own. Searched by name, address or
- * domain and paged A→Z; the dashboard and the sidebar's switcher both show them.
+ * domain and paged newest first; the dashboard and the sidebar's switcher both show them.
  */
 export default function useOtherWorkspaces(enabled: boolean, pageSize: number) {
   const [search, setSearch] = useState("");
@@ -23,7 +23,7 @@ export default function useOtherWorkspaces(enabled: boolean, pageSize: number) {
     if (!enabled) return;
     let current = true;
     setLoading(true);
-    listWorkspaceDirectory({ q: query || undefined, membership: "others", sort: "name", order: "asc", page, limit: pageSize })
+    listWorkspaceDirectory({ q: query || undefined, membership: "others", sort: "createdAt", order: "desc", page, limit: pageSize })
       .then((result) => {
         if (!current) return;
         setItems((before) => (page === 1 ? result.items : [...before, ...result.items]));

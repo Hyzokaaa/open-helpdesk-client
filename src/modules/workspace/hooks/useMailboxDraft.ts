@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import useMailServerField from "@modules/shared/hooks/useMailServerField";
 import { savedPasswordApplies } from "@modules/workspace/domain/saved-password";
-import { isValidPort, changeSmtpHost, completeOwnOutbound, initialSendingForm, normalizeMuted, outboundPlan, rememberedList, sendingBlocker, sendingFormChanged, sendingProblems, sendTestRequired, switchSending, type SendingForm } from "@modules/workspace/domain/mailbox-sending";
+import { isValidPort, changeSmtpHost, completeOwnOutbound, initialSendingForm, normalizeMuted, outboundPlan, rememberedList, sendingBlocker, sendingFormChanged, sendingProblems, sendTestRequired, sendsAsOtherAddress, switchSending, type SendingForm } from "@modules/workspace/domain/mailbox-sending";
 import type { ConnectionTestOutcome } from "@modules/workspace/components/ConnectionTestResult";
 import { isValidEmail } from "@modules/shared/domain/is-valid-email";
 import { isValidAlias, wildcardTakenBy } from "@modules/workspace/domain/mailbox-alias";
@@ -186,7 +186,7 @@ export default function useMailboxDraft(slug: string, mailbox: MailboxDto | null
   const outboundProblems = sendsNothingNow ? [] : sendingProblems(mailbox, sending);
   const requireSendTest = sendTestRequired(initialSending, sending, { adding: !isEdit, unused: sendsNothingNow, imapPassTyped: !!imapPass.trim() });
   // Offered only while it sends as itself; not offered, nothing of it is sent (see sentCopyPlan)
-  const sentCopyIsOffered = sentCopyOffered(sending.sendMode, sendsNothingNow);
+  const sentCopyIsOffered = sentCopyOffered(sending.sendMode, sendsNothingNow, sendsAsOtherAddress(sending.fromAddress, address));
   const saveSentCopy = saveSentCopyTyped ?? defaultSaveSentCopy(sending.sendMode, sending.smtpHost);
   const sentCopy = sentCopyPlan(mailbox, { saveSentCopy, sentFolder, imapFolder: receiveFields.imapFolder }, { offered: sentCopyIsOffered });
   const customerNoticesChanged = isEdit && !sameMuted(customerMuted, savedMuted);

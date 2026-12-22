@@ -1,64 +1,37 @@
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { ReportOverview } from "../services/report.service";
+import { changeOf, pointsChange } from "../domain/change";
+import { formatCsat, formatHours } from "../domain/stat-format";
+import StatTiles, { type StatTile } from "./StatTiles";
 
 interface Props {
   overview: ReportOverview;
+  /** Tickets created in the period: the overview only counts the resolved ones. */
+  created?: number;
+  /** The same figures for the period before, to say how each one moved. */
+  previous?: { overview: ReportOverview; created: number } | null;
+  /** Created and resolved, point by point, drawn small beside their figures. */
+  trend?: { created: number[]; resolved: number[] };
+  /** Days of the period, to say what the changes compare with. */
+  days?: number | null;
 }
 
-const CARD_BORDERS = [
-  "border-l-blue-500",
-  "border-l-green-500",
-  "border-l-amber-500",
-  "border-l-purple-500",
-  "border-l-pink-500",
-  "border-l-teal-500",
-  "border-l-indigo-500",
-];
-
-export default function OverviewCards({ overview }: Props) {
+/** The figures a workspace's report opens with, each with how it moved against the period before. */
+export default function OverviewCards({ overview, created, previous, trend, days }: Props) {
   const { t } = useTranslation();
+  const before = previous?.overview;
 
-  const formatHours = (hours: number | null) => {
-    if (hours === null) return "N/A";
-    if (hours < 1) return `${Math.round(hours * 60)}m`;
-    if (hours < 24) return `${hours.toFixed(1)}h`;
-    return `${(hours / 24).toFixed(1)}d`;
-  };
-
-  const formatCsat = (score: number | null) => {
-    if (score === null) return "N/A";
-    return `${Math.round(score)}%`;
-  };
-
-  const formatSla = (pct: number | null) => {
-    if (pct === null) return null;
-    return `${pct}%`;
-  };
-
-  const cards: { label: string; value: string | number }[] = [
-    { label: t("reports.openTickets"), value: overview.openTickets },
-    { label: t("reports.resolvedPeriod"), value: overview.resolvedThisPeriod },
-    { label: t("reports.avgResolution"), value: formatHours(overview.avgResolutionTimeHours) },
-    { label: t("reports.avgFirstResponse"), value: formatHours(overview.avgFirstResponseTimeHours) },
-    { label: t("reports.csatScore"), value: formatCsat(overview.csatScore) },
-  ];
-
-  const slaFr = formatSla(overview.slaFirstResponseMet);
-  const slaRes = formatSla(overview.slaResolutionMet);
-  if (slaFr !== null) cards.push({ label: t("reports.slaFirstResponse"), value: slaFr });
-  if (slaRes !== null) cards.push({ label: t("reports.slaResolution"), value: slaRes });
-
-  return (
-    <div className={`grid grid-cols-2 ${cards.length > 5 ? "lg:grid-cols-7" : "lg:grid-cols-5"} gap-3`}>
-      {cards.map((c, i) => (
-        <div
-          key={c.label}
-          className={`bg-surface border border-border-card border-l-[3px] ${CARD_BORDERS[i]} rounded-xl p-4 shadow-sm`}
-        >
-          <p className="text-3xl font-body-bold text-heading">{c.value}</p>
-          <p className="text-xs font-body-medium text-muted uppercase tracking-wide mt-1">{c.label}</p>
-        </div>
-      ))}
-    </div>
+  const tiles: StatTile[] = [{ label: t("reports.openTickets"), value: overview.openTickets }];
+  // More tickets coming in is neither good nor bad news by itself
+  if (created !== undefined) tiles.push({ label: t("reports.created"), value: created, change: changeOf(created, previous?.created), upIsGood: null, trend: trend && { values: trend.created, color: "in" } });
+  tiles.push(
+    { label: t("reports.resolvedPeriod"), value: overview.resolvedThisPeriod, change: changeOf(overview.resolvedThisPeriod, before?.resolvedThisPeriod), trend: trend && { values: trend.resolved, color: "done" } },
+    { label: t("reports.avgFirstResponse"), value: formatHours(overview.avgFirstResponseTimeHours), change: changeOf(overview.avgFirstResponseTimeHours, before?.avgFirstResponseTimeHours), upIsGood: false },
+    { label: t("reports.avgResolution"), value: formatHours(overview.avgResolutionTimeHours), change: changeOf(overview.avgResolutionTimeHours, before?.avgResolutionTimeHours), upIsGood: false },
+    { label: t("reports.csatScore"), value: formatCsat(overview.csatScore), change: pointsChange(overview.csatScore, before?.csatScore), sub: overview.csatResponseCount > 0 ? `${overview.csatResponseCount} ${t("reports.csatResponses")}` : undefined },
   );
+  if (overview.slaFirstResponseMet !== null) tiles.push({ label: t("reports.slaFirstResponse"), value: `${overview.slaFirstResponseMet}%`, change: pointsChange(overview.slaFirstResponseMet, before?.slaFirstResponseMet) });
+  if (overview.slaResolutionMet !== null) tiles.push({ label: t("reports.slaResolution"), value: `${overview.slaResolutionMet}%`, change: pointsChange(overview.slaResolutionMet, before?.slaResolutionMet) });
+
+  return <StatTiles tiles={tiles} note={previous && days ? t("reports.vsPrevious").replace("{n}", String(days)) : undefined} />;
 }

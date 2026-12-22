@@ -1,3 +1,5 @@
+import { isDirectAssignee } from "../domain/ticket-assignees";
+import { canMoveTicketStatus } from "../domain/can-move-ticket-status";
 import { useState, useCallback, useRef, useEffect } from "react";
 import {
   DndContext,
@@ -32,13 +34,17 @@ interface Props {
   canChangeStatus: boolean;
   canMoveToOpen?: boolean;
   canViewAll?: boolean;
+  /** The teams the viewer is in: tickets assigned to them are theirs to move. */
+  myTeamIds?: string[];
   userId?: string;
   refreshTrigger?: number;
   /** A card dropped out of Resolved asks to reopen it, with a reason; without it the card goes back. droppedOn is the status of the column. */
   onReopenRequest?: (ticketId: string, droppedOn: string) => void;
 }
 
-export default function TicketBoard({ workspaceSlug, filters, tags, categories, onTicketClick, canChangeStatus, canMoveToOpen, canViewAll, userId, refreshTrigger, onReopenRequest }: Props) {
+const EMPTY_TEAMS: string[] = [];
+
+export default function TicketBoard({ workspaceSlug, filters, tags, categories, onTicketClick, canChangeStatus, canMoveToOpen, canViewAll, myTeamIds = EMPTY_TEAMS, userId, refreshTrigger, onReopenRequest }: Props) {
   const { t, tEnum, lang } = useTranslation();
   const ticketStatuses = useTicketStatuses(workspaceSlug);
   const { columns, boardStatuses, loading, truncatedInfo, commitMove, reorderColumn, setColumns, setDragging, refetch } = useBoardTickets(workspaceSlug, filters, ticketStatuses.statuses);
@@ -77,8 +83,10 @@ export default function TicketBoard({ workspaceSlug, filters, tags, categories, 
   const isTicketReadonly = useCallback((ticket: TicketListItem) => {
     if (canViewAll) return false;
     // Agents move their own tickets, or open ones, which dragging picks up
-    return ticket.assigneeId !== userId && ticket.status !== 'open';
-  }, [canViewAll, userId]);
+    // Who asked for it has it as work only when assigned by name, not through their team
+    const asker = ticket.reporterId === userId && !isDirectAssignee(ticket, userId);
+    return (asker || !canMoveTicketStatus(ticket, userId, () => false, myTeamIds)) && ticket.status !== 'open';
+  }, [canViewAll, userId, myTeamIds]);
 
   const handleDragStart = (event: DragStartEvent) => {
     const id = event.active.id as string;

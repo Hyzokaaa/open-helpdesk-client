@@ -12,11 +12,14 @@ import { clearSession, saveSession, type SessionTokens } from "@modules/app/doma
 import { renewalFailure, type SessionRenewal } from "@modules/app/domain/core/session-renewal";
 
 import { isShortWorkspacePath } from "@modules/workspace/domain/workspace-path";
+import { runHttpErrorHandlers } from "./http-error-handlers";
 export interface HttpResponseError {
   message: string;
   status: number;
   /** A stable name for the reason, when the server gives one: to show it in the user's language. */
   code?: string;
+  /** The reason a guard gives for a refusal (e.g. an extension's access rules), when there is one. */
+  errorCode?: string;
   handled?: boolean;
 }
 
@@ -159,15 +162,6 @@ http.interceptors.response.use(
           });
           handled = true;
         }
-
-        if (
-          typeof error.response.data?.message === "string" &&
-          error.response.data.message.includes("Upgrade")
-        ) {
-          const code = error.response.data.errorCode || "PLAN_LIMIT";
-          toast.warning(`${t("planLimit.featureNotAvailable")} (${code})`, { toastId: "plan-limit" });
-          handled = true;
-        }
       }
 
       // A suspended workspace: its views show the suspended screen instead of an error each
@@ -184,6 +178,15 @@ http.interceptors.response.use(
         handled = true;
       }
 
+      // An extension (the cloud) may explain errors of its own; then nobody else needs to
+      if (runHttpErrorHandlers({
+        status: error.response.status,
+        data: error.response.data,
+        url: config?.url,
+        method: config?.method,
+        silent: !!silent,
+      })) handled = true;
+
       const rawMessage = error.response.data?.message;
       const message = Array.isArray(rawMessage)
         ? rawMessage.join(", ")
@@ -193,6 +196,7 @@ http.interceptors.response.use(
         message,
         status: error.response.status,
         ...(typeof error.response.data?.code === "string" ? { code: error.response.data.code } : {}),
+        ...(typeof error.response.data?.errorCode === "string" ? { errorCode: error.response.data.errorCode } : {}),
         handled,
       };
       return Promise.reject(e);

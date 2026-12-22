@@ -1,34 +1,32 @@
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import useTranslation from "@modules/app/i18n/useTranslation";
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
+import { workspacePath } from "@modules/workspace/domain/workspace-path";
+import ChartCard, { NoChartData } from "./ChartCard";
+import RankedBars from "./RankedBars";
+import UserAvatar from "@modules/user/components/UserAvatar";
 
 interface Props {
   data: { resolvedById: string; name: string; resolved: number }[];
 }
 
+/** Who resolved the tickets of the period. Each row goes to that agent's statistics. */
 export default function TopAgentsChart({ data }: Props) {
   const { t } = useTranslation();
-
-  if (data.length === 0) {
-    return (
-      <div className="bg-surface border border-border-card rounded-xl p-4 shadow-sm">
-        <p className="text-sm font-semibold text-heading mb-3">{t("reports.topAgents")}</p>
-        <p className="text-sm text-muted text-center py-10">{t("reports.noData")}</p>
-      </div>
-    );
-  }
+  const workspaceSlug = useWorkspaceSlug() ?? "";
+  const rows = [...data].sort((a, b) => b.resolved - a.resolved).map((d) => {
+    const [firstName, ...rest] = d.name.split(" ");
+    return {
+      key: d.resolvedById,
+      name: d.name,
+      label: <span className="flex items-center gap-2 min-w-0"><UserAvatar userId={d.resolvedById} firstName={firstName} lastName={rest.join(" ")} team size="xs" /><span className="truncate">{d.name}</span></span>,
+      values: [d.resolved],
+      to: workspacePath(workspaceSlug, `stats/${d.resolvedById}`),
+    };
+  });
 
   return (
-    <div className="bg-surface border border-border-card rounded-xl p-4 shadow-sm">
-      <p className="text-sm font-semibold text-heading mb-3">{t("reports.topAgents")}</p>
-      <ResponsiveContainer width="100%" height={220}>
-        <BarChart data={data} layout="vertical" barSize={20}>
-          <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-card, #e5e7eb)" horizontal={false} />
-          <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-          <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={100} axisLine={false} tickLine={false} />
-          <Tooltip />
-          <Bar dataKey="resolved" name={t("reports.resolved")} fill="#10b981" radius={[0, 4, 4, 0]} />
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
+    <ChartCard title={t("reports.topAgents")}>
+      {rows.length === 0 ? <NoChartData text={t("reports.noData")} /> : <RankedBars rows={rows} heading={t("reports.colAgent")} series={[{ name: t("reports.resolved"), color: "done" }]} />}
+    </ChartCard>
   );
 }

@@ -6,7 +6,7 @@ export const MATRIX_NOTICE_EVENTS = ["ticket-created", "unattended-reply", "cust
 export type MatrixNoticeEvent = (typeof MATRIX_NOTICE_EVENTS)[number];
 
 /** Which tickets a room hears of. */
-export type MatrixRoomScope = "workspace" | "organization" | "project" | "department";
+export type MatrixRoomScope = "workspace" | "organization" | "project" | "department" | "team";
 
 export interface MatrixBotDto {
   userId: string;
@@ -20,7 +20,7 @@ export interface MatrixRoomDto {
   id: string;
   roomId: string;
   scope: MatrixRoomScope;
-  /** The organization, project or department; null for the whole workspace. */
+  /** The organization, project, department or team; null for the whole workspace. */
   scopeId: string | null;
   /** Its name; null for the whole workspace, or when it was deleted. */
   scopeName: string | null;

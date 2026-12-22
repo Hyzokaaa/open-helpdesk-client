@@ -21,3 +21,8 @@ export function isSlugStale(slug: string, now = Date.now()): boolean {
 export function rememberWorkspaceSlug(slug: string, current: string | null, now = Date.now()): void {
   known.set(slug, { current, at: now });
 }
+
+/** Whether a failed lookup of an address means there is no workspace there for the caller. */
+export function isMissingWorkspace(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { status?: unknown }).status === 404;
+}

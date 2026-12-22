@@ -20,6 +20,11 @@ interface Props {
   /** The id of the text that explains the field, read after its label. */
   describedBy?: string;
   invalid?: boolean;
+  /** For fields saved on their own (leaving them, or Enter) */
+  onBlur?: () => void;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  /** Its name when no visible label is tied to it */
+  ariaLabel?: string;
 }
 
 export default function Input({
@@ -38,6 +43,9 @@ export default function Input({
   maxLength,
   describedBy,
   invalid,
+  onBlur,
+  onKeyDown,
+  ariaLabel,
 }: Props) {
   const formId = useFormInputId();
   const CLASS = useMemo(
@@ -64,8 +72,11 @@ export default function Input({
         maxLength={maxLength}
         aria-describedby={describedBy}
         aria-invalid={invalid || undefined}
+        aria-label={ariaLabel}
         value={value ?? ""}
         onChange={(e) => onChange?.(e.target.value)}
+        onBlur={onBlur}
+        onKeyDown={onKeyDown}
       />
       {isPassword && value && (
         <button

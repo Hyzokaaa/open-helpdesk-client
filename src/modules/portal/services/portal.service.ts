@@ -17,6 +17,8 @@ export interface PortalInfo {
   defaultLanguage?: string | null;
   /** Its logo, shown above its name; missing on older servers */
   logo?: string | null;
+  /** Its square icon: the tab's icon, and above its name when it has no logo; missing on older servers */
+  icon?: string | null;
 }
 
 export interface PortalCustomField {
@@ -97,6 +99,8 @@ export interface PortalTicketDetail {
   workspacePalette: string | null;
   /** Its logo, shown above its name; missing on older servers */
   workspaceLogo?: string | null;
+  /** Its square icon: the tab's icon, and above its name when it has no logo; missing on older servers */
+  workspaceIcon?: string | null;
   attachments: PortalTicketAttachment[];
   comments: PortalTicketComment[];
   /** For the requester: until when they can say it is not solved (null: too late, or not resolved). Absent for others. */

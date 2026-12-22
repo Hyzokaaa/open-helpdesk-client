@@ -6,7 +6,7 @@ import useConfig from "@modules/app/hooks/useConfig";
 import useUser from "@modules/user/hooks/useUser";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { notifyWorkspaceLive, notifyWorkspaceSuspended, useWorkspaceSuspension } from "@modules/workspace/domain/workspace-suspension";
-import WorkspaceSuspendedScreen from "@modules/workspace/components/WorkspaceSuspendedScreen";
+import WorkspaceUnavailableScreen from "@modules/workspace/components/WorkspaceUnavailableScreen";
 import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 import { shortPathOnDomain } from "@modules/workspace/domain/workspace-path";
 
@@ -27,12 +27,21 @@ export default function WorkspaceGuard() {
   useEffect(() => {
     if (!workspaceSlug || !isSlugStale(workspaceSlug)) return;
     let live = true;
-    resolveWorkspaceSlug(workspaceSlug).then((slug) => {
-      rememberWorkspaceSlug(workspaceSlug, slug);
-      // On its own domain what the page knew of the domain is now old: read it again
-      if (onItsDomain && slug && slug !== workspaceSlug) { window.location.reload(); return; }
-      if (live) setLearned((n) => n + 1);
-    });
+    resolveWorkspaceSlug(workspaceSlug).then(
+      (slug) => {
+        rememberWorkspaceSlug(workspaceSlug, slug);
+        // On its own domain what the page knew of the domain is now old: read it again
+        if (onItsDomain && slug && slug !== workspaceSlug) { window.location.reload(); return; }
+        if (live) setLearned((n) => n + 1);
+      },
+      () => {
+        // No answer (no connection, say) tells nothing about the workspace: the address is taken
+        // as it is, as already stale so the next page asks again
+        if (currentSlugOf(workspaceSlug) !== undefined) return;
+        rememberWorkspaceSlug(workspaceSlug, workspaceSlug, 0);
+        if (live) setLearned((n) => n + 1);
+      },
+    );
     return () => { live = false; };
   }, [workspaceSlug, onItsDomain, location.pathname]);
 
@@ -56,10 +65,13 @@ export default function WorkspaceGuard() {
   if (domainWorkspaces && workspaceSlug && !domainWorkspaces.some((w) => w.slug === workspaceSlug)) {
     return <Navigate to="/dashboard" replace />;
   }
+  // The server knows no workspace of theirs at this address (system administrators: none at all).
+  // One answer for both, as the server's, so it never tells whether somebody else's exists
+  if (workspaceSlug && current === null) return <WorkspaceUnavailableScreen kind="not-found" showBack={domainWorkspaces?.length !== 1} />;
   if (suspension && !isSystemAdmin) {
     // On a custom domain of this one workspace there is nowhere to go back to
     const onlyWorkspace = domainWorkspaces?.length === 1;
-    return <WorkspaceSuspendedScreen reason={suspension.reason} showBack={!onlyWorkspace} />;
+    return <WorkspaceUnavailableScreen kind="suspended" reason={suspension.reason} showBack={!onlyWorkspace} />;
   }
 
   return (

@@ -18,8 +18,8 @@ interface Props {
   title?: string;
   /** A closed ticket goes back to work only by reopening it, with a reason: offered here. */
   onReopen?: () => void;
-  /** The ticket's assignee, to say what the chosen status does to it; left out, nothing is said. */
-  assigneeId?: string | null;
+  /** Whether the ticket is assigned to anybody, to say what the chosen status does; left out, nothing is said. */
+  assigned?: boolean;
   onSelect: (statusId: string) => void;
   onConfirm: () => void;
   onClose: () => void;
@@ -28,14 +28,14 @@ interface Props {
 }
 
 export default function TicketStatusModal({
-  subtitle, selected, currentId, statuses, title, onReopen, assigneeId, onSelect, onConfirm, onClose, t, tEnum,
+  subtitle, selected, currentId, statuses, title, onReopen, assigned, onSelect, onConfirm, onClose, t, tEnum,
 }: Props) {
   const { lang } = useTranslation();
   const chosen = statuses.find((s) => s.id === selected);
   const current = statuses.find((s) => s.id === currentId);
   // Only the behaviour moves the assignee: between two statuses of one behaviour nothing is said
-  const assignment = assigneeId !== undefined && chosen && chosen.behaviour !== current?.behaviour
-    ? assignmentAfterStatus(chosen.behaviour, assigneeId)
+  const assignment = assigned !== undefined && chosen && chosen.behaviour !== current?.behaviour
+    ? assignmentAfterStatus(chosen.behaviour, assigned)
     : null;
   return (
     <Sheet closeLabel={t("common.close")} size="sm" onClose={onClose}>

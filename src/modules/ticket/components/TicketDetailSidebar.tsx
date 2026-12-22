@@ -1,3 +1,5 @@
+import TeamBadge from "./TeamBadge";
+import { directAgentIds } from "../domain/ticket-assignees";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import Card from "@modules/app/modules/ui/components/Card/Card";
 import Select from "@modules/app/modules/ui/components/Select/Select";
@@ -41,6 +43,8 @@ interface TicketDetailSidebarProps {
   canEditFields: boolean;
   canAssign: boolean;
   canManageFollowers: boolean;
+  /** Admins, supervisors and whoever has the ticket: they choose its collaborators. */
+  canManageCollaborators?: boolean;
   canEditTags: boolean;
   canEditCustomFields: boolean;
   isTerminal: boolean;
@@ -57,10 +61,11 @@ interface TicketDetailSidebarProps {
   organizations: Organization[];
   customFieldDefs: CustomFieldDefinition[];
   slaPolicy: SlaPolicy | null;
-  slaLocked: boolean;
   workspaceSlug: string | undefined;
   ticketId: string | undefined;
   userId: string | undefined;
+  /** Of the staff (or a system admin): a customer is never told about the teams on it. */
+  viewerIsStaff?: boolean;
   getMemberName: (id: string) => string;
   /** Member entry, or the name the ticket carries when the caller cannot list members. */
   getPerson?: (id: string) => { firstName: string; lastName: string; avatarUrl?: string | null; role?: string } | undefined;
@@ -78,14 +83,14 @@ const EMPTY = <span className="text-xs text-muted">—</span>;
 export default function TicketDetailSidebar({
   ticket, draft, setDraft,
   isEditing,
-  canChangeStatus, canEditFields, canAssign, canManageFollowers, canEditTags, canEditCustomFields,
+  canChangeStatus, canEditFields, canAssign, canManageFollowers, canManageCollaborators, canEditTags, canEditCustomFields,
   isTerminal,
   pendingTransfer, participants, members,
   wsCategories, wsProjects, editCategories, setEditCategories,
   workspaceTags, departments, organizations,
   customFieldDefs,
-  slaPolicy, slaLocked,
-  workspaceSlug, ticketId, userId,
+  slaPolicy,
+  workspaceSlug, ticketId, userId, viewerIsStaff = true,
   getMemberName, getPerson, fetchTicket, fetchParticipants,
   handleDraftStatusChange,
   navigate, formatDate, t, tEnum,
@@ -221,8 +226,31 @@ export default function TicketDetailSidebar({
 
           {/* People close the block: badges first, avatars last, so each kind groups by shape.
               Assignee is read-only on purpose — assigning notifies people, so it is an action. */}
+          {/* A customer is not shown the teams on it: with no agent to name, the row would say nobody, which is not so */}
+          {(viewerIsStaff || ticket.assignees.length > 0) && (
+          <PropertyRow label={t("ticketDetail.assignee")}>
+            {ticket.assignees.length ? (
+              <ul className="flex flex-col gap-1.5 min-w-0 w-full">
+                {ticket.assignees.map((a) => (a.type === "agent" ? (
+                  <li key={`agent:${a.id}`} data-card-anchor className="flex items-center gap-2 min-w-0 w-full">
+                    <MemberCardTrigger userId={a.id} members={members} navigate={navigate} workspaceSlug={workspaceSlug} focusable={false} className="flex shrink-0 pr-2 -mr-2">
+                      {(() => {
+                        const person = getPerson ? getPerson(a.id) : members.find((m) => m.userId === a.id);
+                        return <UserAvatar avatarUrl={person?.avatarUrl} userId={a.id} firstName={person?.firstName ?? a.firstName} lastName={person?.lastName ?? a.lastName} team={isTeamRole(person?.role)} size="xs" />;
+                      })()}
+                    </MemberCardTrigger>
+                    <MemberLink userId={a.id} members={members} getMemberName={getMemberName} navigate={navigate} workspaceSlug={workspaceSlug} align="left" singleLine />
+                  </li>
+                ) : (
+                  <li key={`team:${a.id}`} className="flex items-center gap-2 min-w-0 w-full">
+                    <TeamBadge name={a.name ?? t("tickets.assigneeTeamUnknown")} />
+                  </li>
+                )))}
+              </ul>
+            ) : <span className="w-full text-left">{EMPTY}</span>}
+          </PropertyRow>
+          )}
           {([
-            [t("ticketDetail.assignee"), v.assigneeId],
             [t("ticketDetail.reportedBy"), ticket.reporterId],
             ...(ticket.registeredById ? [[t("ticketDetail.registeredBy"), ticket.registeredById] as const] : []),
             ...(ticket.resolvedById && ticket.resolvedAt ? [[t("ticketDetail.resolvedBy"), ticket.resolvedById] as const] : []),
@@ -267,9 +295,10 @@ export default function TicketDetailSidebar({
       <TicketFollowersCard
         participants={participants}
         canManageFollowers={canManageFollowers}
+        canManageCollaborators={canManageCollaborators}
         currentUserId={userId}
         reporterId={ticket.reporterId}
-        assigneeId={ticket.assigneeId}
+        assigneeIds={directAgentIds(ticket)}
         workspaceSlug={workspaceSlug}
         ticketId={ticketId}
         fetchParticipants={fetchParticipants}
@@ -283,7 +312,6 @@ export default function TicketDetailSidebar({
         ticket={ticket}
         isTerminal={isTerminal}
         slaPolicy={slaPolicy}
-        slaLocked={slaLocked}
         formatDate={formatDate}
         t={t}
       />

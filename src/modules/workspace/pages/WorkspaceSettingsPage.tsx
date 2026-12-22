@@ -43,7 +43,6 @@ import SettingsMenuLayout from "@modules/settings/components/SettingsMenuLayout"
 import { MenuGroup, SectionHint } from "@modules/settings/components/SettingsMenuNav";
 import { RelatedLink } from "@modules/settings/components/SettingsMenuSearch";
 import useTranslation from "@modules/app/i18n/useTranslation";
-import useExtensions from "@modules/app/extensions/useExtensions";
 import useMediaQuery from "@modules/app/hooks/useMediaQuery";
 import { useLeaveGuard } from "@modules/app/hooks/useUnsavedChanges";
 import { P } from "../domain/permissions";
@@ -74,13 +73,11 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
   const [savingAvatarStyle, setSavingAvatarStyle] = useState(false);
   const { setWorkspaceMode } = useContext(TicketOpenModeContext);
   const [savingTicketOpenMode, setSavingTicketOpenMode] = useState(false);
-  const { handlePlanLimitError, isFeatureLocked } = useExtensions();
   // The admin panel is narrow: there the list and the section take turns, as on a phone
   const wide = useMediaQuery("(min-width: 768px)") && !embedded;
 
   const [workspace, setWorkspace] = useState<WorkspaceDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [customPaletteLocked, setCustomPaletteLocked] = useState(false);
   // Bumped after an import overwrote settings, so the sections holding their own copy remount
   const [importRound, setImportRound] = useState(0);
   const [embeddedSection, setEmbeddedSection] = useState<SettingsSectionId | undefined>();
@@ -89,7 +86,6 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
     getWorkspace(workspaceSlug)
       .then(setWorkspace)
       .finally(() => setLoading(false));
-    isFeatureLocked("customPalette").then(setCustomPaletteLocked).catch(() => {});
   }, [workspaceSlug]);
 
   const base = workspacePath(workspaceSlug, `settings`);
@@ -124,11 +120,7 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
       setWorkspace({ ...workspace, palette: palette === "green" ? null : palette });
       toast.success(t("workspaceSettings.updated"));
     } catch (err: any) {
-      if (handlePlanLimitError(err)) {
-        setCustomPaletteLocked(true);
-      } else if (!err?.handled) {
-        toast.error(t("workspaceSettings.updateError"));
-      }
+      if (!err?.handled) toast.error(t("workspaceSettings.updateError"));
     }
   };
 
@@ -301,7 +293,7 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
           <div className="space-y-6">
             <div data-setting="palette">
               <h3 className="text-sm font-body-semibold text-heading mb-2">{t("workspaceSettings.palette")}</h3>
-              <PalettePicker value={workspace.palette} onChange={handlePaletteChange} customLocked={customPaletteLocked} />
+              <PalettePicker value={workspace.palette} onChange={handlePaletteChange} />
             </div>
             <div data-setting="avatars" className="border-t border-border-card pt-5">
               <h3 className="text-sm font-body-semibold text-heading mb-1">{t("avatarStyle.title")}</h3>

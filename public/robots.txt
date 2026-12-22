@@ -1,5 +1,12 @@
 User-agent: *
 Allow: /
-
-Sitemap: https://openhelpdesk.dev/sitemap.xml
-Llms-Txt: https://openhelpdesk.dev/llms.txt
+Disallow: /dashboard
+Disallow: /login
+Disallow: /signup
+Disallow: /onboarding
+Disallow: /auth/
+Disallow: /verify-email
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /invite/
+Disallow: /portal/tickets/

@@ -23,6 +23,10 @@ export interface TicketListSelection {
   statusIds: string[] | null;
   priorities: string[];
   departmentIds: string[];
+  /** Tickets assigned to any of these teams; "mine" adds the viewer's. */
+  teamIds: string[];
+  /** Who has it: "mine" (the viewer, directly or through a team) and/or "none" (the queue). */
+  assigned: string[];
   organizationIds: string[];
   categoryIds: string[];
   tagIds: string[];
@@ -31,7 +35,7 @@ export interface TicketListSelection {
 }
 
 export const EMPTY_SELECTION: TicketListSelection = {
-  statusIds: null, priorities: [], departmentIds: [], organizationIds: [], categoryIds: [], tagIds: [], reopened: false,
+  statusIds: null, priorities: [], departmentIds: [], teamIds: [], assigned: [], organizationIds: [], categoryIds: [], tagIds: [], reopened: false,
 };
 
 /** Requesters see their whole history by default; the team, its queue. */
@@ -96,7 +100,7 @@ export function toggleValue(list: string[], value: string): string[] {
 /** How many filters narrow the list: a filter counts once, however many values it has. */
 export function selectionFilterCount(selection: TicketListSelection, isReporter: boolean): number {
   return (isDefaultStatuses(selection) ? 0 : 1)
-    + [selection.priorities, selection.departmentIds, selection.organizationIds, selection.categoryIds, selection.tagIds]
+    + [selection.priorities, selection.departmentIds, selection.teamIds, selection.assigned, selection.organizationIds, selection.categoryIds, selection.tagIds]
       .filter((list) => list.length > 0).length
     + (selection.reopened ? 1 : 0);
 }
@@ -121,6 +125,8 @@ export function parseSelection(raw: string | null): TicketListSelection {
     statusIds: statusIds.length ? statusIds : null,
     priorities: strings(data.priorities).filter((p) => (PRIORITIES as readonly string[]).includes(p)),
     departmentIds: strings(data.departmentIds),
+    teamIds: strings(data.teamIds),
+    assigned: strings(data.assigned).filter((v) => v === FILTER_MINE || v === FILTER_NONE),
     organizationIds: strings(data.organizationIds),
     categoryIds: strings(data.categoryIds),
     tagIds: strings(data.tagIds).filter((id) => id !== FILTER_NONE),
@@ -132,6 +138,7 @@ export function parseSelection(raw: string | null): TicketListSelection {
 export interface KnownIds {
   statusIds?: string[];
   departmentIds?: string[];
+  teamIds?: string[];
   organizationIds?: string[];
   categoryIds?: string[];
   tagIds?: string[];
@@ -149,12 +156,13 @@ export function pruneSelection(selection: TicketListSelection, known: KnownIds):
     // Every status chosen gone: back to the default rather than an empty list
     statusIds: statusIds && statusIds.length ? statusIds : null,
     departmentIds: keep(selection.departmentIds, known.departmentIds, [FILTER_NONE, FILTER_MINE]),
+    teamIds: keep(selection.teamIds, known.teamIds, [FILTER_MINE]),
     organizationIds: keep(selection.organizationIds, known.organizationIds),
     categoryIds: keep(selection.categoryIds, known.categoryIds),
     tagIds: keep(selection.tagIds, known.tagIds, []),
   };
   const changed = next.statusIds?.length !== selection.statusIds?.length
-    || (["departmentIds", "organizationIds", "categoryIds", "tagIds"] as const).some((k) => next[k].length !== selection[k].length);
+    || (["departmentIds", "teamIds", "organizationIds", "categoryIds", "tagIds"] as const).some((k) => next[k].length !== selection[k].length);
   return changed ? next : selection;
 }
 

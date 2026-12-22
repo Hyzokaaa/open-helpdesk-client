@@ -30,6 +30,8 @@ interface Props<T> {
   suggestOnFocus?: boolean;
   /** Focuses the box when it appears. */
   autoFocus?: boolean;
+  /** Items shown but not choosable (an empty team, say): the option itself should say why. */
+  isDisabled?: (item: T) => boolean;
 }
 
 /**
@@ -37,7 +39,7 @@ interface Props<T> {
  * with forty items or forty thousand. Emptying the box clears the choice. The suggestions float
  * over the page, as a Select's list does, so a sheet or a scrolling box never cuts them.
  */
-export default function LookupField<T>({ value, onChange, search, getId, getLabel, renderOption, excludeIds = [], placeholder, ariaLabel, className, suggestOnFocus = false, autoFocus = false }: Props<T>) {
+export default function LookupField<T>({ value, onChange, search, getId, getLabel, renderOption, excludeIds = [], placeholder, ariaLabel, className, suggestOnFocus = false, autoFocus = false, isDisabled }: Props<T>) {
   const { t } = useTranslation();
   const formId = useFormInputId();
   const listId = useId();
@@ -103,6 +105,7 @@ export default function LookupField<T>({ value, onChange, search, getId, getLabe
   }, [showList, place]);
 
   const pick = (item: T) => {
+    if (isDisabled?.(item)) return;
     onChange(item);
     setText(getLabel(item));
     setOpen(false);
@@ -164,10 +167,11 @@ export default function LookupField<T>({ value, onChange, search, getId, getLabe
               id={`${listId}-${i}`}
               role="option"
               aria-selected={i === active}
+              aria-disabled={isDisabled?.(item) || undefined}
               // Before the input's blur, so the click lands
               onMouseDown={(e) => { e.preventDefault(); pick(item); }}
               onMouseEnter={() => setActive(i)}
-              className={clsx("px-3 py-1.5 cursor-pointer", i === active && "bg-surface-active")}
+              className={clsx("px-3 py-1.5", isDisabled?.(item) ? "cursor-not-allowed opacity-60" : "cursor-pointer", i === active && "bg-surface-active")}
             >
               {renderOption ? renderOption(item) : <span className="block text-sm text-body truncate">{getLabel(item)}</span>}
             </li>

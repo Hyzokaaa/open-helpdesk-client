@@ -1,3 +1,4 @@
+import useConfig from "@modules/app/hooks/useConfig";
 import ImageUploadField from "@modules/app/modules/ui/components/ImageUploadField/ImageUploadField";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
@@ -7,7 +8,6 @@ import FormInput from "@modules/app/modules/ui/components/FormInput/FormInput";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useUnsavedChanges from "@modules/app/hooks/useUnsavedChanges";
 import { setBranding, uploadLogo, deleteLogo, uploadIcon, deleteIcon } from "../services/workspace.service";
-import { getSystemBranding, type SystemBranding } from "@modules/admin/services/system-branding.service";
 
 interface Props {
   slug: string;
@@ -25,13 +25,11 @@ export default function BrandingSettings({ slug, appName, appSubtitle, logo, ico
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [system, setSystem] = useState<SystemBranding | null>(null);
   const [uploadingIcon, setUploadingIcon] = useState(false);
   const [deletingIcon, setDeletingIcon] = useState(false);
 
-  useEffect(() => {
-    getSystemBranding().then(setSystem).catch(() => {});
-  }, []);
+  // What it falls back to: the installation's, from the public configuration (its settings page is for system administrators)
+  const { systemBranding: system } = useConfig();
 
   const systemName = system?.appName ?? "";
   const systemSubtitle = system?.appSubtitle ?? "";

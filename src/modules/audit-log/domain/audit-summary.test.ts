@@ -334,6 +334,21 @@ describe("emailTemplateSummary", () => {
       .toBe("Satisfaction survey — ES — To: me@acme.com");
   });
 
+  it("says whose server a test went through and as whom", () => {
+    expect(emailTemplateSummary("email-template-test-sent", { kind: "satisfaction-survey", lang: "es", to: "me@acme.com", sent: true, server: "workspace-sender", from: "Acme <help@acme.com>" }, en))
+      .toBe("Satisfaction survey — ES — To: me@acme.com — The workspace sender's mail server — From: Acme <help@acme.com>");
+  });
+
+  it("says why a test did not leave, and names it not sent", () => {
+    const noService = { kind: "satisfaction-survey", lang: "en", to: "me@acme.com", sent: false, server: "installation", reason: "no-email-service" };
+    expect(emailTemplateSummary("email-template-test-sent", noService, en)).toContain("Not sent: no mail server configured");
+    expect(actionLabelKey("email-template-test-sent", noService)).toBe("auditLog.action.email-template-test-not-sent");
+    expect(actionLabelKey("email-template-test-sent", { sent: true })).toBe("auditLog.action.email-template-test-sent");
+    const refused = { kind: "satisfaction-survey", lang: "en", to: "me@acme.com", sent: false, server: "address", from: "abuse@acme.com", error: "550 relay denied" };
+    expect(emailTemplateSummary("email-template-test-sent", refused, es)).toContain("El servidor de correo de la dirección");
+    expect(emailTemplateSummary("email-template-test-sent", refused, es)).toContain("550");
+  });
+
   it("leaves other actions to the general summary", () => {
     expect(emailTemplateSummary("ticket-created", { kind: "received" }, en)).toBeNull();
   });

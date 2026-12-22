@@ -19,7 +19,6 @@ export interface UserItem {
   createdAt: string | null;
   signupMethod: SignupMethod | null;
   signupSource: SignupSourceInfo | null;
-  planId?: string;
 }
 
 /** Who the directory shows. */

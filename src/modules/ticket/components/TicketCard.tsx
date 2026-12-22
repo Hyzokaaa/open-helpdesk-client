@@ -1,3 +1,5 @@
+import ViewerPartBadge from "./ViewerPartBadge";
+import AssigneeStack from "./AssigneeStack";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { TicketListItem } from "../services/ticket.service";
@@ -39,8 +41,7 @@ export default function TicketCard({ ticket, tags, categoryName, onClick, tEnum,
     transition,
   };
 
-  // The ticket brings its assignee; a customer's list does not, and shows nobody
-  const assignee = ticket.assignee;
+  // The ticket brings its assignees; a customer's list does not, and shows nobody
 
   const ticketTags = ticket.tagIds
     .map((id) => tags.find((t) => t.id === id))
@@ -82,13 +83,12 @@ export default function TicketCard({ ticket, tags, categoryName, onClick, tEnum,
             {ticket.name}
           </p>
         </div>
-        {assignee && (
-          <UserAvatar avatarUrl={assignee.avatarUrl} userId={assignee.id} firstName={assignee.firstName} lastName={assignee.lastName} team size="sm" className="mt-0.5" />
-        )}
+        <AssigneeStack assignees={ticket.assignees} className="mt-0.5" withTeamName />
       </div>
 
       <div className="flex items-center gap-1.5 flex-wrap">
         {ticketId && <span className="text-[10px] text-muted font-mono">{ticketId}</span>}
+        <ViewerPartBadge ticket={ticket} />
         {categoryName && <span className="text-[10px] text-muted">{categoryName}</span>}
         {ticketTags.slice(0, 2).map((tag) => (
           <span

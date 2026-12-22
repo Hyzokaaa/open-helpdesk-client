@@ -169,7 +169,7 @@ export function useBoardTickets(
           return {
             ...prev,
             [toStatusId]: col.map((t) =>
-              t.id === ticketId ? { ...t, status: detail.status, statusId: detail.statusId, assigneeId: detail.assigneeId } : t,
+              t.id === ticketId ? { ...t, status: detail.status, statusId: detail.statusId, assignees: detail.assignees } : t,
             ),
           };
         });

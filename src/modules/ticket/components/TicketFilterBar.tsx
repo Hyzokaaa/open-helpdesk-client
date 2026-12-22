@@ -26,6 +26,8 @@ interface TicketFilterBarProps {
   statusOptions: TicketStatusDto[];
   tags: Tag[];
   departments: Department[];
+  /** The workspace's teams; none, and the filter is not offered. */
+  teams?: { id: string; name: string; isMember?: boolean }[];
   organizations: Organization[];
   categories: TicketCategoryDto[];
   activeFilterCount: number;
@@ -45,6 +47,7 @@ export default function TicketFilterBar({
   statusOptions,
   tags,
   departments,
+  teams = [],
   organizations,
   categories,
   activeFilterCount,
@@ -191,6 +194,12 @@ export default function TicketFilterBar({
 
               {departments.length > 0 && listSection("departmentIds", t("ticketDetail.department"), t("tickets.all"), t("tickets.noDepartment"), departments,
                 departments.some((d) => d.isMember) || selection.departmentIds.includes(FILTER_MINE) ? t("tickets.myDepartments") : undefined)}
+
+              {/* Who has it: the viewer (directly or through a team of theirs) or nobody */}
+              {!isReporter && listSection("assigned", t("tickets.assignedFilter"), t("tickets.all"), t("tickets.unassignedFilter"), [], t("tickets.assignedToMe"))}
+
+              {teams.length > 0 && listSection("teamIds", t("ticketPicker.teams"), t("tickets.all"), null, teams,
+                teams.some((team) => team.isMember) || selection.teamIds.includes(FILTER_MINE) ? t("tickets.myTeams") : undefined)}
 
               {organizations.length > 0 && listSection("organizationIds", t("ticketDetail.organization"), t("tickets.allFeminine"), t("tickets.noOrganization"), organizations)}
 

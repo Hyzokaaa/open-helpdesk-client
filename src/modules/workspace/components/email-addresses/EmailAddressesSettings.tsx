@@ -5,7 +5,7 @@ import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
 import ActionMenu from "@modules/app/modules/ui/components/ActionMenu/ActionMenu";
 import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/ConfirmModal";
 import useTranslation from "@modules/app/i18n/useTranslation";
-import useExtensions from "@modules/app/extensions/useExtensions";
+import LoadError from "@modules/app/modules/ui/components/LoadError/LoadError";
 import useConfig from "@modules/app/hooks/useConfig";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import { mailErrorText } from "@modules/workspace/domain/mail-error-text";
@@ -48,12 +48,12 @@ export default function EmailAddressesSettings({ slug, initialSheet, onInitialSh
   const { t } = useTranslation();
   const fmt = useFormatDate();
   const { emailConfigured, systemEmailFrom } = useConfig();
-  const { handlePlanLimitError, isPlanLimitError, PlanGate } = useExtensions();
   const [mailboxes, setMailboxes] = useState<MailboxDto[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   // undefined while loading: the Reply tab does not call the workspace server missing before it knows
   const [sender, setSender] = useState<EmailSenderDto | null | undefined>(undefined);
-  const [senderLocked, setSenderLocked] = useState(false);
+  // The last read of the workspace sender failed; a sender read before stays on screen meanwhile
+  const [senderFailed, setSenderFailed] = useState(false);
   const [sheet, setSheet] = useState<OpenSheet | null>(initialSheet === "default-sender" ? { kind: "default" } : null);
   const [pendingSheet, setPendingSheet] = useState<OpenSheet | null | false>(false);
   // The address the "⋯" menu asked to delete, waiting for its confirmation
@@ -81,11 +81,9 @@ export default function EmailAddressesSettings({ slug, initialSheet, onInitialSh
   }, [slug]);
 
   const loadSender = () => getEmailSender(slug)
-    .then(setSender)
-    .catch((err) => {
-      setSender(null);
-      if (isPlanLimitError(err)) setSenderLocked(true);
-    });
+    .then((s) => { setSender(s); setSenderFailed(false); })
+    // Not "no sender": the card and its sheet say it could not be read instead of offering to set one up
+    .catch(() => setSenderFailed(true));
 
   useEffect(() => {
     loadSender();
@@ -222,7 +220,7 @@ export default function EmailAddressesSettings({ slug, initialSheet, onInitialSh
   const setupLine = (m: MailboxDto) => {
     const mode = sendModeOf(m.sendMode);
     if (mode === "own-smtp") return sendsWithReceivingAccount(m) ? t("emailAddresses.tx.ownSame") : t("emailAddresses.tx.ownOther").replace("{host}", m.smtpHost ?? "");
-    return mode === "workspace-as-address" ? t("emailAddresses.tx.workspaceServer") : t("emailAddresses.tx.throughDefaultSender");
+    return t("emailAddresses.tx.throughDefaultSender");
   };
 
   const serverLines = (m: MailboxDto): CardLine & { sub: string } => {
@@ -238,15 +236,13 @@ export default function EmailAddressesSettings({ slug, initialSheet, onInitialSh
         };
       }
       case "noDefaultSender": return { error: true, text: t("emailAddresses.tx.cannotSend"), sub: t("emailAddresses.tx.noDefaultSender"), fix: t("emailAddresses.fix.outbound") };
+      case "noOwnServer": return { error: true, text: t("emailAddresses.tx.cannotSend"), sub: t("emailAddresses.tx.noOwnServer"), fix: t("emailAddresses.fix.outbound") };
       case "ownServer": return {
         error: false,
-        text: t("emailAddresses.tx.from").replace("{address}", m.address),
+        text: t("emailAddresses.tx.from").replace("{address}", m.fromAddress || m.address),
         sub: sendsWithReceivingAccount(m) ? t("emailAddresses.tx.ownSame") : t("emailAddresses.tx.ownOther").replace("{host}", m.smtpHost ?? ""),
       };
-      case "workspaceServer": return { error: false, text: t("emailAddresses.tx.from").replace("{address}", m.address), sub: t("emailAddresses.tx.workspaceServer") };
-      default: return senderView.kind === "none"
-        ? { error: true, text: t("emailAddresses.tx.defaultSender"), sub: t("emailAddresses.reply.defaultSendsNothing") }
-        : { error: false, text: t("emailAddresses.tx.defaultSender"), sub: t("emailAddresses.tx.customersSee").replace("{from}", defaultFrom) };
+      default: return { error: false, text: t("emailAddresses.tx.defaultSender"), sub: t("emailAddresses.tx.customersSee").replace("{from}", defaultFrom) };
     }
   };
 
@@ -325,6 +321,8 @@ export default function EmailAddressesSettings({ slug, initialSheet, onInitialSh
   }
 
   const empty = imapMailboxes.length === 0 && sender === null;
+  // Never read: nothing to show of it, only that it failed
+  const senderUnknown = sender === undefined && senderFailed;
   // The workspace sender is set up once it has a server of its own; its one way in is its card
   const senderButtonText = sender ? t("emailAddresses.default.edit") : t("emailAddresses.default.setUp");
   const senderUsers = mailboxesUsingDefaultSender(imapMailboxes);
@@ -418,6 +416,9 @@ export default function EmailAddressesSettings({ slug, initialSheet, onInitialSh
           })}
 
           {/* Green only while it sends through its own server; amber while nothing is sent at all */}
+          {senderUnknown ? (
+            <LoadError message={t("emailAddresses.default.loadFailed")} onRetry={loadSender} />
+          ) : (
           <div data-setting="workspace-sender" className={`flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 rounded-lg border ${SENDER_TONE_CLASS[defaultSenderTone(senderView)]}`}>
             <div className="min-w-0">
               <span className="block text-exs uppercase tracking-wide text-muted">{t("emailAddresses.default.label")}</span>
@@ -456,6 +457,7 @@ export default function EmailAddressesSettings({ slug, initialSheet, onInitialSh
               {senderButtonText}
             </Button>
           </div>
+          )}
         </div>
       )}
 
@@ -476,7 +478,6 @@ export default function EmailAddressesSettings({ slug, initialSheet, onInitialSh
               onCancel={() => switchSheet(null)}
               onOpenDefaultSender={() => switchSheet({ kind: "default" })}
               onDirtyChange={(d) => { isDirtyRef.current = d; }}
-              onPlanLimit={handlePlanLimitError}
             />
           )}
           {sheet.kind === "add" && (
@@ -494,11 +495,10 @@ export default function EmailAddressesSettings({ slug, initialSheet, onInitialSh
               onCancel={() => switchSheet(null)}
               onOpenDefaultSender={() => switchSheet({ kind: "default" })}
               onDirtyChange={(d) => { isDirtyRef.current = d; }}
-              onPlanLimit={handlePlanLimitError}
             />
           )}
-          {sheet.kind === "default" && (senderLocked ? (
-            <PlanGate message={t("emailSender.enterpriseOnly")} />
+          {sheet.kind === "default" && (senderUnknown ? (
+            <LoadError message={t("emailAddresses.default.loadFailed")} onRetry={loadSender} />
           ) : sender !== undefined && (
             <DefaultSenderSheet
               slug={slug}

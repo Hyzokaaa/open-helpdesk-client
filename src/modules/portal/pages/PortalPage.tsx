@@ -25,7 +25,9 @@ import usePortalSlug, { usePortalBasePath } from "../hooks/usePortalSlug";
 import usePortalAccess from "../hooks/usePortalAccess";
 
 import { portalTicketPath } from "@modules/workspace/domain/workspace-path";
-import { PROJECT_URL } from "@modules/app/domain/constants/env";
+import PoweredBy from "../components/PoweredBy";
+import PortalBrandImage from "../components/PortalBrandImage";
+import usePortalFavicon from "../hooks/usePortalFavicon";
 const t = portalText;
 
 function applyPortalPalette(def: PaletteDefinition) {
@@ -52,6 +54,7 @@ export default function PortalPage() {
   const isWidget = new URLSearchParams(window.location.search).get("mode") === "widget";
 
   const [info, setInfo] = useState<PortalInfo | null>(null);
+  usePortalFavicon(info?.icon);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
@@ -375,7 +378,7 @@ export default function PortalPage() {
               </a>
             </div>
             <div className="text-center mb-5">
-              {info.logo && <img src={info.logo} alt="" className="mx-auto mb-3 h-12 max-w-[240px] object-contain" />}
+              <PortalBrandImage logo={info.logo} icon={info.icon} />
               <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100 break-words">{info.name}</h1>
               <p className="text-gray-700 dark:text-gray-300 text-sm mt-1">
                 {t("portal.subtitle")}
@@ -392,8 +395,12 @@ export default function PortalPage() {
             <svg className="w-5 h-5 text-primary-600 dark:text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" />
             </svg>
-            {t("portal.browseKb")}
-            <span aria-hidden="true" className="text-gray-400 group-hover:translate-x-0.5 transition-transform">→</span>
+            <span className="inline-flex items-center gap-1.5">
+              {t("portal.browseKb")}
+              <svg aria-hidden="true" className="w-4 h-4 text-primary-600 dark:text-primary-400 group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
+              </svg>
+            </span>
           </a>
         )}
 
@@ -664,11 +671,7 @@ export default function PortalPage() {
           </form>
         </div>
 
-        {!isWidget && (
-          <p className="text-center text-xs mt-6">
-            <a href={PROJECT_URL} target="_blank" rel="noopener noreferrer" className="text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors">{t("portal.poweredBy")}</a>
-          </p>
-        )}
+        {!isWidget && <PoweredBy />}
       </div>
     </div>
   );

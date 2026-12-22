@@ -68,11 +68,6 @@ describe("providerSavesSent", () => {
 });
 
 describe("defaultSaveSentCopy", () => {
-  it("is on through the workspace server, whatever the host", () => {
-    expect(defaultSaveSentCopy("workspace-as-address", null)).toBe(true);
-    expect(defaultSaveSentCopy("workspace-as-address", "smtp.gmail.com")).toBe(true);
-  });
-
   it("is on with its own server, unless the provider already saves the copy", () => {
     expect(defaultSaveSentCopy("own-smtp", "mail.example.com")).toBe(true);
     expect(defaultSaveSentCopy("own-smtp", null)).toBe(true);
@@ -91,14 +86,17 @@ describe("defaultSaveSentCopy", () => {
 describe("sentCopyOffered", () => {
   it("is offered while it sends as the mailbox", () => {
     expect(sentCopyOffered("own-smtp", false)).toBe(true);
-    expect(sentCopyOffered("workspace-as-address", false)).toBe(true);
+  });
+
+  it("is not offered when it sends as another address: the copy goes to that address's mailbox", () => {
+    expect(sentCopyOffered("own-smtp", false, true)).toBe(false);
   });
 
   it("is not offered for the workspace sender nor while nothing is sent", () => {
     expect(sentCopyOffered("workspace", false)).toBe(false);
     expect(sentCopyOffered(undefined, false)).toBe(false);
     expect(sentCopyOffered("own-smtp", true)).toBe(false);
-    expect(sentCopyOffered("workspace-as-address", true)).toBe(false);
+    expect(sentCopyOffered("own-smtp", true)).toBe(false);
     expect(sentCopyOffered("workspace", true)).toBe(false);
   });
 });
@@ -107,7 +105,7 @@ describe("showsProviderNote", () => {
   it("explains a known provider with its own server only", () => {
     expect(showsProviderNote("own-smtp", "smtp.gmail.com")).toBe(true);
     expect(showsProviderNote("own-smtp", "mail.example.com")).toBe(false);
-    expect(showsProviderNote("workspace-as-address", "smtp.gmail.com")).toBe(false);
+    expect(showsProviderNote("workspace", "smtp.gmail.com")).toBe(false);
     expect(showsProviderNote("workspace", "smtp.gmail.com")).toBe(false);
   });
 });

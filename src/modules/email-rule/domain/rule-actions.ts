@@ -62,7 +62,7 @@ export const setsSingleValue = (type: RuleActionType): boolean => SINGLE_VALUE.i
  * Actions offered once per rule: lists (tags, people told, participants) gather in one action, and
  * rejecting or stopping emails twice means nothing.
  */
-export const ONCE_PER_RULE: RuleActionType[] = ["add-tags", "add-participants", "notify", "notifications", "do-not-email", "reject"];
+export const ONCE_PER_RULE: RuleActionType[] = ["assign-to", "add-tags", "add-participants", "notify", "notifications", "do-not-email", "reject"];
 
 /** Actions that can be saved with nothing chosen: reject and do-not-email each do one thing. */
 const NO_VALUE: RuleActionType[] = ["reject", "do-not-email"];
@@ -195,17 +195,24 @@ export function listValue(value: string | undefined): string[] {
   return (value ?? "").split(",").map((v) => v.trim()).filter(Boolean);
 }
 
-/** Who a notify action tells: a team member or everyone in a department. */
-export type NotifyTarget = { kind: "user" | "department"; id: string };
+/** Who a notify action tells, or an assign action gives the ticket to: an agent, a team or everyone in a department. */
+export type NotifyTarget = { kind: "user" | "team" | "department"; id: string };
 
-/** The targets of a notify value ("user:1,department:2"); anything else is left aside. */
+/** The targets of a notify value ("user:1,team:2,department:3"); anything else is left aside. */
 export function notifyTargets(value: string | undefined): NotifyTarget[] {
   return listValue(value).flatMap((item) => {
     const [kind, ...rest] = item.split(":");
     const id = rest.join(":");
-    return (kind === "user" || kind === "department") && id ? [{ kind, id }] : [];
+    return (kind === "user" || kind === "team" || kind === "department") && id ? [{ kind, id }] : [];
   });
 }
+
+/** Who an assign action gives the ticket to: agents by their bare id, as rules always saved them, and "team:<id>". */
+export function assignTargets(value: string | undefined): NotifyTarget[] {
+  return listValue(value).map((item) => (item.startsWith("team:") ? { kind: "team", id: item.slice(5) } : { kind: "user", id: item }));
+}
+
+export const assignItem = (target: NotifyTarget): string => (target.kind === "team" ? `team:${target.id}` : target.id);
 
 export const notifyItem = (target: NotifyTarget): string => `${target.kind}:${target.id}`;
 

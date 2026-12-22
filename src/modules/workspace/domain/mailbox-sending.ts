@@ -20,10 +20,10 @@ export function switchSending(on: boolean, remembered: CustomerNoticeKind[]): Cu
 }
 
 /** How a mailbox's tickets get their emails out (the backend's `sendMode`). */
-export type MailboxSendMode = "workspace" | "workspace-as-address" | "own-smtp";
+export type MailboxSendMode = "workspace" | "own-smtp";
 
 /** In the order the Reply tab offers them: the one that works with any server first. */
-export const MAILBOX_SEND_MODES: readonly MailboxSendMode[] = ["own-smtp", "workspace-as-address", "workspace"];
+export const MAILBOX_SEND_MODES: readonly MailboxSendMode[] = ["own-smtp", "workspace"];
 
 /** The sending settings of a mailbox as the backend returns them. */
 export interface SavedSending {
@@ -35,6 +35,8 @@ export interface SavedSending {
   smtpPasswordUnreadable?: boolean;
   smtpEncryption?: string | null;
   fromName?: string | null;
+  /** The address it sends as when not its own; null: its own */
+  fromAddress?: string | null;
   /** With aliases, reply from the alias the customer wrote to (on unless turned off) */
   replyFromAlias?: boolean;
   /** The IMAP account it was saved with: an empty SMTP user means this one */
@@ -53,6 +55,8 @@ export interface SendingForm {
   smtpUser: string;
   smtpPass: string;
   fromName: string;
+  /** The address customers see when it is not this one (a noreply…); empty: this one */
+  fromAddress: string;
   replyFromAlias: boolean;
   /** The IMAP account as it is in the form now */
   imapHost: string;
@@ -122,6 +126,7 @@ export function initialSendingForm(saved: (SavedSending & { id?: string }) | nul
     smtpUser: sameAccount ? "" : saved?.smtpUser ?? "",
     smtpPass: "",
     fromName: saved?.fromName ?? "",
+    fromAddress: saved?.fromAddress ?? "",
     replyFromAlias: saved?.replyFromAlias ?? true,
     imapHost: imap.host,
     imapUser: imap.user,
@@ -157,6 +162,7 @@ export interface SendingPatch {
   smtpPass?: string;
   smtpEncryption?: string;
   fromName?: string | null;
+  fromAddress?: string | null;
   replyFromAlias?: boolean;
 }
 
@@ -187,6 +193,9 @@ export function buildSendingPatch(saved: SavedSending | null | undefined, form: 
       if (user !== (saved?.smtpUser ?? null)) patch.smtpUser = user;
       if (form.smtpPass) patch.smtpPass = form.smtpPass;
     }
+    // The address it sends as goes with its own server; the backend keeps its own address as none
+    const fromAddress = textOrNull(form.fromAddress)?.toLowerCase() ?? null;
+    if (fromAddress !== (saved?.fromAddress ?? null)) patch.fromAddress = fromAddress;
   }
 
   if (sendsAsItself(form.sendMode)) {
@@ -232,17 +241,17 @@ export function buildTestSenderBody(saved: SavedSending | null | undefined, form
 }
 
 /**
- * The ways of replying not offered for lack of a workspace sender: sending through its server needs
- * one of its own; replying as it needs at least the installation's email service. The one chosen now
- * and the one an existing mailbox was saved with stay selectable, so a mailbox already set to one is
- * never locked out of it silently (it shows its own warning instead).
+ * The ways of replying not offered for lack of a workspace sender: replying as it needs one of the
+ * workspace's own (a mailbox never sends as the installation). The one chosen now and the one an
+ * existing mailbox was saved with stay selectable, so a mailbox already set to one is never locked
+ * out of it silently (it shows its own warning instead).
  */
 export function unavailableSendModes(
   sender: "own" | "installation" | "none",
   current: MailboxSendMode,
   saved: { sendMode?: string | null } | null | undefined,
 ): MailboxSendMode[] {
-  const needsSender = (m: MailboxSendMode) => (m === "workspace-as-address" ? sender !== "own" : m === "workspace" && sender === "none");
+  const needsSender = (m: MailboxSendMode) => m === "workspace" && sender !== "own";
   return MAILBOX_SEND_MODES.filter((m) => needsSender(m) && m !== current && !(saved && sendModeOf(saved.sendMode) === m));
 }
 
@@ -310,7 +319,7 @@ export function changeSmtpHost(form: SendingForm, smtpHost: string): { form: Sen
  * the person made: it must say "unsaved" and let Save show what is missing.
  */
 export function sendingFormChanged(initial: SendingForm, form: SendingForm): boolean {
-  const keys: (keyof SendingForm)[] = ["sendMode", "smtpHost", "smtpPort", "smtpEncryption", "sameAccount", "smtpUser", "smtpPass", "fromName", "replyFromAlias"];
+  const keys: (keyof SendingForm)[] = ["sendMode", "smtpHost", "smtpPort", "smtpEncryption", "sameAccount", "smtpUser", "smtpPass", "fromName", "fromAddress", "replyFromAlias"];
   return keys.some((k) => initial[k] !== form[k]);
 }
 
@@ -357,4 +366,10 @@ export function outboundOffNote(isEdit: boolean, completeOwn: boolean): "kept" |
  */
 export function modesLockedBySender(isWorkspaceSender: boolean, mode: MailboxSendMode): MailboxSendMode[] {
   return isWorkspaceSender && mode === "own-smtp" ? MAILBOX_SEND_MODES.filter((m) => m !== "own-smtp") : [];
+}
+
+/** Whether a mailbox sends as an address that is not its own (typed or saved), in any case. */
+export function sendsAsOtherAddress(fromAddress: string | null | undefined, address: string): boolean {
+  const other = (fromAddress ?? "").trim().toLowerCase();
+  return !!other && other !== address.trim().toLowerCase();
 }

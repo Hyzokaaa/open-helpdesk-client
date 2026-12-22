@@ -1,10 +1,13 @@
+import TicketsByTeamChart from "../components/TicketsByTeamChart";
 import { useEffect, useState } from "react";
+import clsx from "clsx";
 
-import { getDateRange } from "../domain/get-date-range";
+import { getDateRange, getPreviousDateRange, presetDays } from "../domain/get-date-range";
+import { chartSeries, inBuckets } from "../domain/time-series";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import useTranslation from "@modules/app/i18n/useTranslation";
-import useExtensions from "@modules/app/extensions/useExtensions";
-import { ReportData, ReportOverviewBasic, ReportOverview, getReport, getReportOverview } from "../services/report.service";
+import LoadError from "@modules/app/modules/ui/components/LoadError/LoadError";
+import { ReportData, getReport } from "../services/report.service";
 import DateRangeSelector from "../components/DateRangeSelector";
 import OverviewCards from "../components/OverviewCards";
 import TicketsOverTimeChart from "../components/TicketsOverTimeChart";
@@ -16,79 +19,101 @@ import CsatChart from "../components/CsatChart";
 import TicketsByOrganizationChart from "../components/TicketsByOrganizationChart";
 
 import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
-function toFullOverview(basic: ReportOverviewBasic): ReportOverview {
-  return { ...basic, csatScore: null, csatResponseCount: 0, slaFirstResponseMet: null, slaResolutionMet: null };
-}
+const sum = <K extends string>(rows: Record<K, number>[], key: K) => rows.reduce((total, row) => total + row[key], 0);
 
 export default function WorkspaceReportsPage() {
   const workspaceSlug = useWorkspaceSlug();
   const { t } = useTranslation();
-  const { isPlanLimitError, PlanGate } = useExtensions();
   const [preset, setPreset] = useState("30d");
-  const [overview, setOverview] = useState<ReportOverview | null>(null);
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [chartsLocked, setChartsLocked] = useState(false);
+  // The server refused the reports to this person (403): no use trying again
+  const [denied, setDenied] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // Bumped by "Try again" to ask for the same period once more
+  const [attempt, setAttempt] = useState(0);
+  // The period before, to say how each figure moved; none for "all"
+  const [previous, setPrevious] = useState<ReportData | null>(null);
 
   useEffect(() => {
     if (!workspaceSlug) return;
     setLoading(true);
     const { dateFrom, dateTo } = getDateRange(preset);
 
-    // Always fetch overview (free for all plans)
-    const overviewPromise = getReportOverview(workspaceSlug, dateFrom, dateTo)
-      .then((o) => setOverview(toFullOverview(o)))
-      .catch(() => {});
+    getReport(workspaceSlug, dateFrom, dateTo)
+      .then((d) => { setData(d); setDenied(false); setLoadFailed(false); })
+      // The figures of another period would be wrong under this one: none, and the error instead
+      .catch((err) => {
+        setData(null);
+        // A refusal with a code of its own (e.g. a suspended account) is not about this person's role
+        if (err?.status === 403 && !err?.errorCode) setDenied(true);
+        else setLoadFailed(true);
+      })
+      .finally(() => setLoading(false));
 
-    // Try full report (may 403 for Free/Starter)
-    const reportPromise = getReport(workspaceSlug, dateFrom, dateTo, { silent: true })
-      .then((d) => { setData(d); setOverview(d.overview); setChartsLocked(false); })
-      .catch((err) => { if (isPlanLimitError(err)) setChartsLocked(true); });
+    const before = getPreviousDateRange(preset);
+    setPrevious(null);
+    if (before) getReport(workspaceSlug, before.dateFrom, before.dateTo, { silent: true }).then(setPrevious).catch(() => {});
+  }, [workspaceSlug, preset, attempt]);
 
-    Promise.all([overviewPromise, reportPromise]).finally(() => setLoading(false));
-  }, [workspaceSlug, preset]);
+  // The period as dates, for the charts over time; what the figures at the top draw small
+  const range = getDateRange(preset);
+  const from = range.dateFrom ? new Date(range.dateFrom) : null;
+  const to = new Date();
+  const points = data ? chartSeries(data.ticketsOverTime, ["created", "resolved"], from, to).points : [];
+  const trend = points.length > 1 ? { created: inBuckets(points.map((p) => p.created)), resolved: inBuckets(points.map((p) => p.resolved)) } : undefined;
 
   return (
-    <div className="w-full">
+    <div className="w-full max-w-[80rem] mx-auto">
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-lg font-body-bold text-heading">{t("reports.title")}</h2>
         <DateRangeSelector selected={preset} onChange={setPreset} />
       </div>
 
-      {loading ? (
+      {loading && !data ? (
         <div className="flex justify-center py-12">
           <Spinner width={24} />
         </div>
-      ) : !overview && !data ? (
+      ) : denied ? (
+        <div className="text-center py-12">
+          <p className="text-sm text-muted">{t("reports.noPermission")}</p>
+        </div>
+      ) : loadFailed ? (
+        <LoadError message={t("reports.loadError")} onRetry={() => setAttempt((n) => n + 1)} />
+      ) : !data ? (
         <p className="text-sm text-muted text-center py-12">{t("reports.noData")}</p>
       ) : (
-        <div className="space-y-4">
-          {overview && <OverviewCards overview={overview} />}
+        // While another period loads, the page keeps what it showed instead of jumping to a spinner
+        <div className={clsx("space-y-4 transition-opacity", loading && "opacity-50")} aria-busy={loading}>
+          <OverviewCards
+            overview={data.overview}
+            created={sum(data.ticketsOverTime, "created")}
+            previous={previous ? { overview: previous.overview, created: sum(previous.ticketsOverTime, "created") } : null}
+            trend={trend}
+            days={presetDays(preset)}
+          />
 
-          {chartsLocked ? (
-            <div className="bg-surface border border-border-card rounded-xl shadow-sm">
-              <PlanGate message={t("planLimit.reportsLocked")} />
+          <TicketsOverTimeChart data={data.ticketsOverTime} from={from} to={to} />
+          {/* Each row pairs charts of the same kind, and its two cards are as tall as each other */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <TicketsByStatusChart data={data.ticketsByStatus} />
+            <CsatChart
+              data={data.csatBreakdown}
+              score={data.overview.csatScore}
+              total={data.overview.csatResponseCount}
+            />
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <TicketsByCategoryChart data={data.ticketsByCategory} />
+            <TicketsByPriorityChart data={data.ticketsByPriority} />
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {data.ticketsByOrganization && <TicketsByOrganizationChart data={data.ticketsByOrganization} />}
+            <div className="flex flex-col gap-4">
+              <div className="flex-1"><TopAgentsChart data={data.topAgents} /></div>
+              {data.ticketsByTeam && data.ticketsByTeam.length > 0 && <div className="flex-1"><TicketsByTeamChart data={data.ticketsByTeam} /></div>}
             </div>
-          ) : data ? (
-            <>
-              <TicketsOverTimeChart data={data.ticketsOverTime} />
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <TicketsByStatusChart data={data.ticketsByStatus} />
-                <TicketsByPriorityChart data={data.ticketsByPriority} />
-              </div>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <TicketsByCategoryChart data={data.ticketsByCategory} />
-                <TopAgentsChart data={data.topAgents} />
-              </div>
-              {data.ticketsByOrganization && <TicketsByOrganizationChart data={data.ticketsByOrganization} />}
-              <CsatChart
-                data={data.csatBreakdown}
-                score={data.overview.csatScore}
-                total={data.overview.csatResponseCount}
-                locked={chartsLocked}
-              />
-            </>
-          ) : null}
+          </div>
         </div>
       )}
     </div>

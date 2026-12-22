@@ -34,7 +34,6 @@ interface Props {
   onCancel: () => void;
   onOpenDefaultSender?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
-  onPlanLimit?: (err: unknown) => boolean;
 }
 
 /**
@@ -42,7 +41,7 @@ interface Props {
  * first (where it opens), then Inbound, Outbound and Triggers. Save works from any of them; the edits not
  * saved yet are said next to it, and each tab holding some has a dot.
  */
-export default function MailboxEditSheet({ slug, mailbox, otherMailboxes, initialTab = "summary", defaultSenderView, isWorkspaceSender = false, onSaved, onDeleted, onCancel, onOpenDefaultSender, onDirtyChange, onPlanLimit }: Props) {
+export default function MailboxEditSheet({ slug, mailbox, otherMailboxes, initialTab = "summary", defaultSenderView, isWorkspaceSender = false, onSaved, onDeleted, onCancel, onOpenDefaultSender, onDirtyChange }: Props) {
   const { t } = useTranslation();
   const fmt = useFormatDate();
   const draft = useMailboxDraft(slug, mailbox, otherMailboxes);
@@ -130,7 +129,8 @@ export default function MailboxEditSheet({ slug, mailbox, otherMailboxes, initia
       }
       onSaved();
     } catch (err) {
-      if (onPlanLimit?.(err)) return;
+      // Already explained to the person by the app's error handling: no second message
+      if ((err as { handled?: boolean })?.handled) return;
       // The server says what it refused (a password it needs, a port, an unknown way of sending);
       // the workspace sender's mailbox keeping its own server is said in the user's language
       const e = err as { code?: string; message?: string };

@@ -46,6 +46,8 @@ export interface ConfigContextProps {
   brandName: string;
   /** The installation's own name (system branding), never a workspace's: who runs its analytics. */
   installationName: string;
+  /** The installation's own branding as its administrators set it (null: not set), what a workspace's branding falls back to */
+  systemBranding: { appName: string | null; appSubtitle: string | null; logo: string | null; icon: string | null };
   brandSubtitle: string;
   brandLogo: string | null;
   brandIcon: string | null;
@@ -79,6 +81,7 @@ export const ConfigContext = createContext<ConfigContextProps>({
   updateDomainWorkspaceAccess: () => {},
   brandName: APP_NAME,
   installationName: [APP_NAME, APP_SUBTITLE].filter(Boolean).join(" "),
+  systemBranding: { appName: null, appSubtitle: null, logo: null, icon: null },
   brandSubtitle: APP_SUBTITLE,
   brandLogo: null,
   brandIcon: null,

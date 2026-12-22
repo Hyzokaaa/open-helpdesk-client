@@ -1,6 +1,8 @@
+import { type TicketAssigneeRef, refsOf, sameAssigneeRefs } from "../domain/ticket-assignees";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { useEffect, useState } from "react";
 import { toast } from "react-toastify";
+import type { HttpResponseError } from "@modules/app/modules/http/domain/http";
 import {
   TicketDetail,
   updateTicket,
@@ -27,7 +29,8 @@ export interface Draft {
   status: string;
   /** The workspace status chosen. */
   statusId: string;
-  assigneeId: string | null;
+  /** Agents and teams it is assigned to. */
+  assignees: TicketAssigneeRef[];
   tagIds: string[];
   departmentId: string | null;
   organizationId: string | null;
@@ -52,7 +55,6 @@ interface UseTicketEditOptions {
   onDirtyChange?: (dirty: boolean) => void;
   onClose?: () => void;
   navigate: (path: string) => void;
-  handlePlanLimitError: (err: unknown, fallbackMessage: string) => void;
   t: (key: any) => string;
   tEnum: (prefix: string, value: string) => string;
   initialMode?: "view" | "edit";
@@ -65,7 +67,7 @@ export default function useTicketEdit(options: UseTicketEditOptions) {
     workspaceSlug, ticketId, ticket,
     wsCategories, wsProjects, workspaceTags, departments, organizations, customFieldDefs,
     getMemberName, fetchTicket, getDescriptionHtml,
-    onDirtyChange, onClose, navigate, handlePlanLimitError,
+    onDirtyChange, onClose, navigate,
     t, tEnum, initialMode = "view", statusesById,
   } = options;
   const { lang } = useTranslation();
@@ -100,7 +102,7 @@ export default function useTicketEdit(options: UseTicketEditOptions) {
       projectId: ticket.projectId,
       status: ticket.status,
       statusId: ticket.statusId,
-      assigneeId: ticket.assigneeId,
+      assignees: refsOf(ticket.assignees),
       tagIds: [...ticket.tagIds],
       departmentId: ticket.departmentId,
       organizationId: ticket.organizationId,
@@ -115,7 +117,7 @@ export default function useTicketEdit(options: UseTicketEditOptions) {
 
   const getChanges = (): FieldChange[] => {
     if (!ticket || !draft) return [];
-    return getTicketChanges(ticket, draft, {
+    return getTicketChanges({ ...ticket, assignees: refsOf(ticket.assignees) }, draft, {
       projects: wsProjects,
       categories: wsCategories,
       tags: workspaceTags,
@@ -192,8 +194,8 @@ export default function useTicketEdit(options: UseTicketEditOptions) {
         await changeTicketStatus(workspaceSlug, ticketId, { statusId: draft.statusId }, draft.discardReason);
       }
 
-      if (draft.assigneeId !== ticket.assigneeId) {
-        await assignTicket(workspaceSlug, ticketId, draft.assigneeId);
+      if (!sameAssigneeRefs(draft.assignees, refsOf(ticket.assignees))) {
+        await assignTicket(workspaceSlug, ticketId, draft.assignees);
       }
 
       fetchTicket(true);
@@ -202,7 +204,7 @@ export default function useTicketEdit(options: UseTicketEditOptions) {
       toast.success(t("ticketDetail.updated"));
       onDirtyChange?.(true);
     } catch (err) {
-      handlePlanLimitError(err, t("ticketDetail.saveError"));
+      if (!(err as HttpResponseError)?.handled) toast.error(t("ticketDetail.saveError"));
     } finally {
       setSaving(false);
     }

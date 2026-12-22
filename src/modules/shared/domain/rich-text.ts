@@ -4,8 +4,7 @@
  * screen tell them apart and turn the HTML into text where markup cannot be shown.
  */
 
-/** The markup mentions are stored in: `@[Display Name](userId)`. */
-const MENTION_MARKUP = /@\[([^\]]+)\]\([^)]+\)/g;
+import { replaceMentions } from "./mention-markup";
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'" };
 
@@ -18,7 +17,7 @@ function safeFromCodePoint(code: number, fallback: string): string {
 }
 
 /** Decodes the named entities rich text commonly holds and any numeric one. */
-function decodeEntities(text: string): string {
+export function decodeEntities(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, code: string) => {
     const lower = code.toLowerCase();
     if (lower in ENTITIES) return ENTITIES[lower];
@@ -56,8 +55,7 @@ export function isRichText(content: string | null | undefined): boolean {
  */
 export function htmlToText(input: string): string {
   return decodeEntities(
-    input
-      .replace(MENTION_MARKUP, "@$1")
+    replaceMentions(input, (name) => `@${name}`)
       .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
       .replace(/<br\s*\/?>/gi, " ")
       .replace(/<\/?(p|div|li|ul|ol|h[1-6]|blockquote|pre|tr|td|th|table)\b[^>]*>/gi, " ")

@@ -16,7 +16,7 @@ const ACCOUNT = "account";
 
 /**
  * The onboarding. Which steps there are, and which one is next, comes from the backend (each
- * step answers from the account's real state, cloud adds the plan), so this page only shows
+ * step answers from the account's real state; an extension may add its own), so this page only shows
  * the next one and asks again after each. Complete, it goes where the person was headed.
  */
 export default function OnboardingPage() {
@@ -24,7 +24,6 @@ export default function OnboardingPage() {
   const navigate = useNavigate();
   const { user, loading: userLoading } = useUser();
   const [searchParams] = useSearchParams();
-  const planFromUrl = searchParams.get("plan") || "";
   const redirect = searchParams.get("redirect");
   const { renderOnboardingStep } = useExtensions();
 
@@ -63,7 +62,7 @@ export default function OnboardingPage() {
     if (step === ACCOUNT) return <StepAccount onDone={refresh} />;
     if (step === "verify") return <StepVerifyEmail onDone={refresh} />;
     if (step === "workspace") return <StepWorkspace onDone={refresh} onSkip={() => skip("workspace")} />;
-    return renderOnboardingStep?.(step, { defaultPlan: planFromUrl, onDone: refresh, onSkip: () => skip(step) }) ?? null;
+    return renderOnboardingStep?.(step, { onDone: refresh, onSkip: () => skip(step) }) ?? null;
   };
 
   return (
@@ -80,7 +79,7 @@ export default function OnboardingPage() {
           />
         )}
 
-        <div className={`w-full ${step === "plan" ? "max-w-3xl" : "max-w-md"}`}>
+        <div className="w-full max-w-md">
           {renderStep()}
         </div>
 

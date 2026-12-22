@@ -33,6 +33,8 @@ interface Props {
   tabs: PersonTab[];
   /** The person could not be loaded: a way back instead of an endless spinner. */
   failed?: boolean;
+  /** What the page is about when it is not a person (a team…): what "not found" says and its icon. */
+  notFound?: { title: string; hint: string; icon: React.ComponentProps<typeof EmptyState>["icon"] };
 }
 
 /**
@@ -40,7 +42,7 @@ interface Props {
  * facts, the actions on the whole person) and what can be changed in tabs on the right, one column
  * each. The open tab is in the address (`?tab=`), so a link or a reload keeps it.
  */
-export default function PersonPageLayout({ backTo: listPath, backLabel: listLabel, identity, facts, actions, banner, tabs, failed }: Props) {
+export default function PersonPageLayout({ backTo: listPath, backLabel: listLabel, identity, facts, actions, banner, tabs, failed, notFound }: Props) {
   const { t } = useTranslation();
   const location = useLocation();
   // Opened from another page (an installation admin's user page…): back goes there, not to the list
@@ -66,7 +68,7 @@ export default function PersonPageLayout({ backTo: listPath, backLabel: listLabe
     return (
       <div className="w-full">
         {back}
-        <EmptyState icon="members" title={t("person.notFound")} description={t("person.notFoundHint")} />
+        <EmptyState icon={notFound?.icon ?? "members"} title={notFound?.title ?? t("person.notFound")} description={notFound?.hint ?? t("person.notFoundHint")} />
       </div>
     );
   }

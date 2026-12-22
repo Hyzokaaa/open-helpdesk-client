@@ -35,22 +35,24 @@ export function providerSavesSent(smtpHost?: string | null): boolean {
 }
 
 /**
- * The setting a NEW mailbox starts with (the backend applies the same rule): through the workspace
- * server the copy can never reach the mailbox otherwise, so on; with its own server on, unless the
- * provider already saves it; never for the workspace sender, which does not send as this mailbox.
+ * The setting a NEW mailbox starts with (the backend applies the same rule): with its own server on,
+ * unless the provider already saves it; never for the workspace sender, which does not send as this
+ * mailbox.
  */
 export function defaultSaveSentCopy(sendMode: string | null | undefined, smtpHost: string | null | undefined): boolean {
   const mode = sendModeOf(sendMode);
-  if (mode === "workspace-as-address") return true;
   if (mode === "own-smtp") return !providerSavesSent(smtpHost);
   return false;
 }
 
-/** Whether Outbound offers the setting: only while emails are sent, and sent as this mailbox. */
-export function sentCopyOffered(sendMode: string | null | undefined, sendsNothing: boolean): boolean {
-  if (sendsNothing) return false;
+/**
+ * Whether Outbound offers the setting: only while emails are sent, and sent as this mailbox. One
+ * that sends as another address keeps no copy itself: it goes to that address's mailbox, if any.
+ */
+export function sentCopyOffered(sendMode: string | null | undefined, sendsNothing: boolean, sendsAsOther = false): boolean {
+  if (sendsNothing || sendsAsOther) return false;
   const mode = sendModeOf(sendMode);
-  return mode === "own-smtp" || mode === "workspace-as-address";
+  return mode === "own-smtp";
 }
 
 /** Whether Outbound explains that the provider already keeps the copy (its own server, a known provider). */

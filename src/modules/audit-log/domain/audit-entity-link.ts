@@ -16,6 +16,7 @@ const IN_WORKSPACE: Record<string, (id: string) => Target> = {
   "workspace-member": () => ({ page: "members", permission: P.WORKSPACE_MEMBERS_VIEW }),
   invitation: () => ({ page: "invitations", permission: P.WORKSPACE_INVITATIONS_MANAGE }),
   department: () => ({ page: "departments", permission: P.DEPARTMENT_VIEW }),
+  team: () => ({ page: "teams", permission: P.TEAM_VIEW }),
   organization: () => ({ page: "organizations", permission: P.ORGANIZATION_VIEW }),
   project: () => ({ page: "projects", permission: P.PROJECT_VIEW }),
   tag: () => ({ page: "tags", permission: P.TAG_VIEW }),

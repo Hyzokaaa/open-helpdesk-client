@@ -11,7 +11,8 @@ interface NamedPerson {
 interface PeopleSources {
   ticket?: {
     reporter?: PersonSummary | null;
-    assignee?: PersonSummary | null;
+    /** Its agents are named; teams are not people. */
+    assignees?: { type: "agent" | "team"; id: string; firstName?: string; lastName?: string }[];
     registeredBy?: PersonSummary | null;
     resolvedBy?: PersonSummary | null;
   } | null;
@@ -26,7 +27,7 @@ export function collectTicketPeople({ ticket, comments = [] }: PeopleSources): M
   const people = new Map<string, PersonSummary>();
   const add = (p?: PersonSummary | null) => { if (p) people.set(p.id, p); };
   add(ticket?.reporter);
-  add(ticket?.assignee);
+  for (const a of ticket?.assignees ?? []) if (a.type === "agent" && a.firstName !== undefined) add({ id: a.id, firstName: a.firstName, lastName: a.lastName ?? "" } as PersonSummary);
   add(ticket?.registeredBy);
   add(ticket?.resolvedBy);
   comments.forEach((c) => add(c.author));

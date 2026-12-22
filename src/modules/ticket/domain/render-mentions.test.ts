@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { escapeHtml, renderMentions, MENTION_CLASS } from "./render-mentions";
+import { escapeHtml, renderMentions, MENTION_CLASS, mentionPath } from "./render-mentions";
 
 const members = [
   { userId: "u1", firstName: "Ana", lastName: "García" },
@@ -47,5 +47,30 @@ describe("renderMentions", () => {
 describe("escapeHtml", () => {
   it("escapes the five HTML-significant characters", () => {
     expect(escapeHtml(`&<>"'`)).toBe("&amp;&lt;&gt;&quot;&#x27;");
+  });
+});
+
+describe("mentionPath", () => {
+  it("leads to the person or the teams page, and nowhere for an id that is not one", () => {
+    const path = mentionPath("acme", { people: true, teams: true });
+    expect(path("01MA2NTBH8VZ94SME8BBKQ2ES5")).toContain("/members/01MA2NTBH8VZ94SME8BBKQ2ES5");
+    expect(path("team:l1")).toMatch(/\/teams\/l1$/);
+    expect(path("team:../x")).toBeNull();
+    expect(path("../settings")).toBeNull();
+  });
+
+  it("leads nowhere whoever may not open the page: the mention stays text", () => {
+    const agent = mentionPath("acme", { people: false, teams: true });
+    expect(agent("01MA2NTBH8VZ94SME8BBKQ2ES5")).toBeNull();
+    expect(agent("team:l1")).toMatch(/\/teams\/l1$/);
+    expect(mentionPath("acme", { people: true, teams: false })("team:l1")).toBeNull();
+  });
+});
+
+describe("names with characters escaped in the stored HTML", () => {
+  it("shows them once escaped, as the reader typed them", () => {
+    expect(renderMentions("<p>@[Sales &amp; Marketing](team:t1) @[Adm O&#x27;Brien &amp; Co](gone) @[Night &lt;b&gt;x&lt;/b&gt; &quot;q&quot;](team:t2)</p>", members)).toBe(
+      `<p><span class="${MENTION_CLASS}">@Sales &amp; Marketing</span> <span class="${MENTION_CLASS}">@Adm O&#x27;Brien &amp; Co</span> <span class="${MENTION_CLASS}">@Night &lt;b&gt;x&lt;/b&gt; &quot;q&quot;</span></p>`,
+    );
   });
 });

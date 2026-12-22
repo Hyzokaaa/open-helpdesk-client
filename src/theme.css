@@ -46,6 +46,15 @@
 
   --th-border-card: #e5e7eb;
   --th-border-input: #e5e7eb;
+
+  /* Charts. A colour means the same in every chart: tickets that come in or are open, and
+     tickets resolved. Each pair was checked for colour-blind readers against its own surface. */
+  --th-chart-in: #257de0;
+  --th-chart-done: #059669;
+  --th-chart-grid: #eceef1;
+  --th-chart-neutral: #9ca3af;
+  --th-good: #047857;
+  --th-bad: #b91c1c;
   --th-border-row: #f3f4f6;
   --th-border-hover: #d1d5db;
 
@@ -70,6 +79,12 @@
 
   --th-page: #111827;
   --th-surface: #1f2937;
+  --th-chart-in: #338ced;
+  --th-chart-done: #10b981;
+  --th-chart-grid: #2c3644;
+  --th-chart-neutral: #6b7280;
+  --th-good: #34d399;
+  --th-bad: #f87171;
   --th-surface-hover: #374151;
   --th-surface-disabled: #374151;
   --th-surface-active: rgb(var(--palette-accent-rgb) / 0.12);
@@ -99,6 +114,12 @@
 
   --th-page: #030712;
   --th-surface: #111827;
+  --th-chart-in: #338ced;
+  --th-chart-done: #10b981;
+  --th-chart-grid: #1c2433;
+  --th-chart-neutral: #6b7280;
+  --th-good: #34d399;
+  --th-bad: #f87171;
   --th-surface-hover: #1f2937;
   --th-surface-disabled: #374151;
   --th-surface-active: rgb(var(--palette-accent-rgb) / 0.15);
@@ -162,6 +183,13 @@
   --color-danger-hover: var(--th-danger-hover);
 
   --color-border-hover: var(--th-border-hover);
+
+  --color-chart-in: var(--th-chart-in);
+  --color-chart-done: var(--th-chart-done);
+  --color-chart-grid: var(--th-chart-grid);
+  --color-chart-neutral: var(--th-chart-neutral);
+  --color-good: var(--th-good);
+  --color-bad: var(--th-bad);
 
   --shadow-input: var(--th-input-shadow);
   --shadow-input-focus: var(--th-input-focus-shadow);

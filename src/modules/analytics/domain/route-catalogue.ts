@@ -64,6 +64,7 @@ const CORE_ROUTES: AnalyticsRoute[] = [
   { pattern: `${WS}/invitations`, title: "Invitations" },
   { pattern: `${WS}/tags`, title: "Tags" },
   { pattern: `${WS}/departments`, title: "Departments" },
+  { pattern: `${WS}/teams`, title: "Teams" },
   { pattern: `${WS}/organizations`, title: "Organizations" },
   { pattern: `${WS}/projects`, title: "Projects" },
   { pattern: `${WS}/categories`, title: "Categories" },

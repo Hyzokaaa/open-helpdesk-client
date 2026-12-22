@@ -1,9 +1,9 @@
 import { http } from "@modules/app/modules/http/domain/http";
 
 /** What can be deleted and brought back by a system administrator (workspaces have their own page). */
-export type DeletedItemKind = "ticket" | "project" | "department" | "organization";
+export type DeletedItemKind = "ticket" | "project" | "department" | "team" | "organization";
 
-export const DELETED_ITEM_KINDS: DeletedItemKind[] = ["ticket", "project", "department", "organization"];
+export const DELETED_ITEM_KINDS: DeletedItemKind[] = ["ticket", "project", "department", "team", "organization"];
 
 export interface PersonSummary {
   id: string;
@@ -43,7 +43,8 @@ export interface DeletedTicket {
   deletedAt: string;
   deletedBy: PersonSummary | null;
   reporter: PersonSummary | null;
-  assignee: PersonSummary | null;
+  /** The agents it was assigned to directly. */
+  assignees: PersonSummary[];
   workspace: { id: string; name: string; slug: string };
   comments: { id: string; content: string; author: PersonSummary | null; createdAt: string | null; internal?: boolean }[];
   attachments: { id: string; originalName: string; mimeType: string; size: number; commentId: string | null }[];

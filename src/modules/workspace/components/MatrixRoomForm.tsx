@@ -1,3 +1,4 @@
+import { listTeams } from "@modules/team/services/team.service";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import { HttpResponseError } from "@modules/app/modules/http/domain/http";
@@ -24,7 +25,7 @@ import {
   saveMatrixRoom,
 } from "../services/matrix.service";
 
-const SCOPES: MatrixRoomScope[] = ["workspace", "organization", "project", "department"];
+const SCOPES: MatrixRoomScope[] = ["workspace", "organization", "project", "department", "team"];
 type RoomMode = "existing" | "create";
 
 /** "@a:x.org, @b:y.org" → each ID once. */
@@ -75,20 +76,21 @@ export default function MatrixRoomForm({ slug, workspaceName, botUserId, room: s
   }, [slug]);
 
   useEffect(() => {
-    Promise.all([listOrganizations(slug, { silent: true }), listProjects(slug, { silent: true }), listDepartments(slug, { silent: true })])
-      .then(([organization, project, department]) => setChoices({
+    Promise.all([listOrganizations(slug, { silent: true }), listProjects(slug, { silent: true }), listDepartments(slug, { silent: true }), listTeams(slug, { silent: true })])
+      .then(([organization, project, department, team]) => setChoices({
         organization: organization.map((o) => ({ id: o.id, name: o.name })),
         project: project.map((p) => ({ id: p.id, name: p.name })),
         department: department.map((d) => ({ id: d.id, name: d.name })),
+        team: team.map((g) => ({ id: g.id, name: g.name })),
       }))
-      .catch(() => setChoices({ organization: [], project: [], department: [] }));
+      .catch(() => setChoices({ organization: [], project: [], department: [], team: [] }));
   }, [slug]);
 
   const available = (s: Exclude<MatrixRoomScope, "workspace">) => (choices?.[s] ?? []).filter((c) => !taken(s).includes(c.id));
   const scoped = scope !== "workspace";
   const typed = room.trim();
   const creating = mode === "create";
-  // Follows the organization, project or department picked until the name is typed by hand
+  // Follows the organization, project, department or team picked until the name is typed by hand
   const scopeName = scoped ? choices?.[scope].find((c) => c.id === scopeId)?.name ?? saved?.scopeName ?? null : workspaceName;
   // The installation's own name (Settings → Branding), not ours
   const name = newName ?? (scopeName ? `${installationName} · ${scopeName}` : installationName);

@@ -11,13 +11,6 @@ export interface ReportOverview {
   slaResolutionMet: number | null;
 }
 
-export interface ReportOverviewBasic {
-  openTickets: number;
-  resolvedThisPeriod: number;
-  avgResolutionTimeHours: number | null;
-  avgFirstResponseTimeHours: number | null;
-}
-
 /** A slice of a "by status" chart: one workspace status, read in each person's language. */
 export interface TicketsByStatusRow {
   statusId: string;
@@ -35,6 +28,8 @@ export interface ReportData {
   ticketsByPriority: { priority: string; count: number }[];
   ticketsByCategory: { category: string; translations?: Record<string, string>; count: number }[];
   topAgents: { resolvedById: string; name: string; resolved: number }[];
+  /** Each team's tickets: open now, and resolved in the period; missing on older servers. */
+  ticketsByTeam?: { teamId: string; name: string; open: number; resolved: number }[];
   ticketsByOrganization: { organizationId: string; name: string; count: number }[];
   csatBreakdown: { rating: string; count: number }[];
 }
@@ -44,17 +39,6 @@ function buildDateParams(dateFrom: string, dateTo: string): string {
   if (dateFrom) parts.push(`dateFrom=${dateFrom}`);
   if (dateTo) parts.push(`dateTo=${dateTo}`);
   return parts.length ? `?${parts.join("&")}` : "";
-}
-
-export async function getReportOverview(
-  workspaceSlug: string,
-  dateFrom: string,
-  dateTo: string,
-): Promise<ReportOverviewBasic> {
-  const res = await http.get<ReportOverviewBasic>(
-    `/workspaces/${workspaceSlug}/reports/overview${buildDateParams(dateFrom, dateTo)}`,
-  );
-  return res.data;
 }
 
 export async function getReport(

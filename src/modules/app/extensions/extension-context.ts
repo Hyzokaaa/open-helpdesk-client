@@ -8,26 +8,24 @@ export interface ExtensionNavItem {
   icon?: ReactNode;
   /** Translation key of a group of its own in the menu; without one it joins the core pages. */
   group?: string;
+  /** Whether this person sees it; asked once when the menu opens, and hidden until it answers. */
+  isVisible?: () => Promise<boolean>;
+  /**
+   * Also listed in the person's menu at the top right, after the core account pages. Only read for
+   * extraSettingsNav items (pages of "My account").
+   */
+  userMenu?: boolean;
+  /**
+   * The page holds tables or lists that use the whole width, as the core's own pages can say
+   * (MenuSection.fullWidth); without it the page keeps a readable column. Only read for
+   * extraSettingsNav items.
+   */
+  fullWidth?: boolean;
 }
 
 export interface Extensions {
-  /** Component shown when a feature requires a higher plan */
-  PlanGate: ComponentType<{ message: string }>;
-
   /** Component shown as a banner in the dashboard layout (e.g. trial/expiration warnings) */
   DashboardBanner: ComponentType;
-
-  /** Check if an HTTP error is a plan-limit 403 */
-  isPlanLimitError: (err: unknown) => boolean;
-
-  /** Handle a plan-limit error (show toast, return true if handled) */
-  handlePlanLimitError: (err: unknown, fallbackMessage?: string) => boolean;
-
-  /** Get current user subscription (null = no billing system) */
-  getSubscription: () => Promise<unknown | null>;
-
-  /** Get available plans (empty = no billing system) */
-  getPlans: () => Promise<unknown[]>;
 
   /** Additional nav items for the Settings section in sidebar; without an icon they get a generic one */
   extraSettingsNav: ExtensionNavItem[];
@@ -42,29 +40,23 @@ export interface Extensions {
   extraPublicRoutes?: ReactNode;
 
   /**
-   * Render an onboarding step the core does not know (cloud's "plan"). Which steps there are
-   * and in what order comes from the backend (GET /onboarding). Props: defaultPlan, onDone
-   * (the step is done: ask for the next one) and onSkip (leave it for later).
+   * Render an onboarding step the core does not know (one an extension adds). Which steps there
+   * are and in what order comes from the backend (GET /onboarding). Props: onDone (the step is
+   * done: ask for the next one) and onSkip (leave it for later).
    */
   renderOnboardingStep?: (step: string, props: Record<string, unknown>) => ReactNode;
-
-  /** Get plan info for all users (admin only) */
-  getUserPlans: () => Promise<Record<string, { planId: string; source: string }>>;
-
-  /** Update a user's subscription (admin only) */
-  adminUpdateSubscription: (userId: string, data: Record<string, unknown>) => Promise<void>;
-
-  /** Get max agents per workspace for the current plan (null = unlimited or no billing) */
-  getAgentLimit: () => Promise<number | null>;
-
-  /** Check if a feature is locked by plan (returns false in core = always available) */
-  isFeatureLocked: (feature: string) => Promise<boolean>;
 
   /**
    * Shown at the top of the Updates page by a product built on the core (e.g. the cloud), which
    * then presents the core versions below as the base it runs on.
    */
   UpdatesHeader?: ComponentType;
+
+  /**
+   * One line for the Details column of the audit logs, for actions the extension records (e.g. the
+   * cloud's billing); null leaves the entry to the core's own summary.
+   */
+  auditSummary?: (action: string, metadata: Record<string, unknown>, t: (key: string) => string) => string | null;
 
   /**
    * Extra fields at the end of the signup form, above the button (e.g. the cloud's announcements
@@ -76,26 +68,10 @@ export interface Extensions {
   PreferencesExtra?: ComponentType;
 }
 
-const noopAsync = () => Promise.resolve(null);
-const noopAsyncArray = () => Promise.resolve([]);
-const noop = () => false;
-
-const noopAsyncEmpty = () => Promise.resolve({} as Record<string, { planId: string; source: string }>);
-const noopAsyncVoid = () => Promise.resolve();
-
 export const defaultExtensions: Extensions = {
-  PlanGate: () => null,
   DashboardBanner: () => null,
-  isPlanLimitError: noop,
-  handlePlanLimitError: noop,
-  getSubscription: noopAsync,
-  getPlans: noopAsyncArray,
   extraSettingsNav: [],
   extraAdminNav: [],
-  getUserPlans: noopAsyncEmpty,
-  adminUpdateSubscription: noopAsyncVoid as any,
-  getAgentLimit: noopAsync as any,
-  isFeatureLocked: () => Promise.resolve(false),
 };
 
 export const ExtensionContext = createContext<Extensions>(defaultExtensions);

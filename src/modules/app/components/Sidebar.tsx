@@ -19,6 +19,7 @@ import SidebarFlyout from "./SidebarFlyout";
 
 import { isShortWorkspacePath, workspacePath } from "@modules/workspace/domain/workspace-path";
 import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
+import { workspaceMatches } from "@modules/workspace/domain/workspace-matches";
 import useOtherWorkspaces from "@modules/workspace/hooks/useOtherWorkspaces";
 import SearchInput from "@modules/app/modules/ui/components/SearchInput/SearchInput";
 interface SidebarProps {
@@ -175,6 +176,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
         ...(can(P.TAG_VIEW) ? [{ label: t("sidebar.tags"), path: ws("tags"), icon: "tags" as const }] : []),
         ...(can(P.CATEGORY_VIEW) ? [{ label: t("sidebar.categories"), path: ws("categories"), icon: "categories" as const }] : []),
         ...(can(P.DEPARTMENT_VIEW) ? [{ label: t("sidebar.departments"), path: ws("departments"), icon: "departments" as const }] : []),
+        ...(can(P.TEAM_VIEW) ? [{ label: t("sidebar.teams"), path: ws("teams"), icon: "teams" as const }] : []),
         ...(can(P.ORGANIZATION_VIEW) ? [{ label: t("sidebar.organizations"), path: ws("organizations"), icon: "organizations" as const }] : []),
         ...(can(P.PROJECT_VIEW) ? [{ label: t("sidebar.projects"), path: ws("projects"), icon: "projects" as const }] : []),
         ...(can(P.CANNED_RESPONSE_VIEW) ? [{ label: t("sidebar.cannedResponses"), path: ws("canned-responses"), icon: "cannedResponses" as const }] : []),
@@ -348,9 +350,12 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
         </button>
   );
 
+  // The switcher's search covers your own workspaces too, not only the others
+  const ownMatching = filteredWorkspaces.filter((w) => workspaceMatches(w, others.query));
+
   const workspaceOptions = () => (
     <>
-      {filteredWorkspaces.map(workspaceOption)}
+      {ownMatching.map(workspaceOption)}
       {offersOthers && (others.total > 0 || others.query) && (
         <div className="border-t border-border-card mt-1 pt-2">
           <p className="px-3 pb-1.5 text-exs font-body-semibold text-muted uppercase tracking-wide">{t("workspaces.others")}</p>
@@ -360,7 +365,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
             </div>
           )}
           {others.items.slice(0, OTHERS_IN_SWITCHER).map(workspaceOption)}
-          {others.items.length === 0 && !others.loading && (
+          {others.items.length === 0 && ownMatching.length === 0 && !others.loading && (
             <p className="px-3 py-2 text-xs text-muted">{t("workspaces.othersNone").replace("{query}", others.query)}</p>
           )}
           {others.total > OTHERS_IN_SWITCHER && (

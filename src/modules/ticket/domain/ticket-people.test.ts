@@ -7,7 +7,7 @@ const bob = { id: "u-bob", firstName: "Bob", lastName: "Ruiz" };
 describe("ticket people", () => {
   it("collects the names the ticket and its comments carry", () => {
     const people = collectTicketPeople({
-      ticket: { reporter: ana, assignee: null, registeredBy: undefined },
+      ticket: { reporter: ana, assignees: [], registeredBy: undefined },
       comments: [{ author: bob }, { author: null }, {}],
     });
     expect([...people.keys()].sort()).toEqual(["u-ana", "u-bob"]);

@@ -40,11 +40,10 @@ import { P } from "@modules/workspace/domain/permissions";
 interface UseTicketDetailOptions {
   workspaceSlug: string | undefined;
   ticketId: string | undefined;
-  isPlanLimitError: (err: unknown) => boolean;
   t: (key: any) => string;
 }
 
-export default function useTicketDetail({ workspaceSlug, ticketId, isPlanLimitError, t }: UseTicketDetailOptions) {
+export default function useTicketDetail({ workspaceSlug, ticketId, t }: UseTicketDetailOptions) {
   // The reader's language, for the categories' names
   const { lang } = useTranslation();
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
@@ -62,7 +61,6 @@ export default function useTicketDetail({ workspaceSlug, ticketId, isPlanLimitEr
   const [wsCategories, setWsCategories] = useState<TicketCategoryDto[]>([]);
   const [wsProjects, setWsProjects] = useState<Project[]>([]);
   const [slaPolicy, setSlaPolicy] = useState<SlaPolicy | null>(null);
-  const [slaLocked, setSlaLocked] = useState(false);
   const [loading, setLoading] = useState(true);
   /** Why the ticket could not be shown: gone (missing, deleted or out of reach) or the request failed. */
   const [loadError, setLoadError] = useState<"not-found" | "failed" | null>(null);
@@ -130,9 +128,8 @@ export default function useTicketDetail({ workspaceSlug, ticketId, isPlanLimitEr
     listCategories(workspaceSlug, undefined, { lang }).then(setWsCategories).catch(() => {});
     if (can(P.PROJECT_VIEW)) listProjects(workspaceSlug).then(setWsProjects).catch(() => {});
     if (can(P.SLA_VIEW)) {
-      getSlaPolicy(workspaceSlug, { silent: true })
-        .then((r) => { setSlaPolicy(r.slaPolicy); setSlaLocked(false); })
-        .catch((err) => { if (isPlanLimitError(err)) setSlaLocked(true); });
+      // Like the lists above: without it the times show no targets, the ticket itself is unaffected
+      getSlaPolicy(workspaceSlug, { silent: true }).then((r) => setSlaPolicy(r.slaPolicy)).catch(() => {});
     }
   }, [workspaceSlug, permLoading]);
 
@@ -209,7 +206,6 @@ export default function useTicketDetail({ workspaceSlug, ticketId, isPlanLimitEr
     wsCategories,
     wsProjects,
     slaPolicy,
-    slaLocked,
     loading,
     loadError,
     activityKey, setActivityKey,

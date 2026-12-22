@@ -24,7 +24,6 @@ interface Props {
   onCancel: () => void;
   onOpenDefaultSender?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
-  onPlanLimit?: (err: unknown) => boolean;
 }
 
 /**
@@ -34,7 +33,7 @@ interface Props {
  * submit, on each step's tab with its count, and the submit goes to the first field to fix.
  * Creating sends everything, the outbound included, in one request.
  */
-export default function MailboxAddFlow({ slug, otherMailboxes, defaultSenderView, onAdded, onCancel, onOpenDefaultSender, onDirtyChange, onPlanLimit }: Props) {
+export default function MailboxAddFlow({ slug, otherMailboxes, defaultSenderView, onAdded, onCancel, onOpenDefaultSender, onDirtyChange }: Props) {
   const { t } = useTranslation();
   const fmt = useFormatDate();
   const draft = useMailboxDraft(slug, null, otherMailboxes);
@@ -68,7 +67,8 @@ export default function MailboxAddFlow({ slug, otherMailboxes, defaultSenderView
       created = await createMailbox(slug, draft.createRequest());
     } catch (err) {
       setSaving(false);
-      if (onPlanLimit?.(err)) return;
+      // Already explained to the person by the app's error handling: no second message
+      if ((err as { handled?: boolean })?.handled) return;
       toast.error(t("emailAddresses.addFailed").replace("{error}", (err as { message?: string }).message || t("emailAddresses.noAnswer")));
       return;
     }

@@ -1,3 +1,6 @@
+import { MENTION_CLASS } from "@modules/ticket/domain/render-mentions";
+import { listTeams } from "@modules/team/services/team.service";
+import { TEAM_MENTION } from "@modules/ticket/domain/render-mentions";
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import clsx from "clsx";
 import { createPortal } from "react-dom";
@@ -23,6 +26,7 @@ import NotMemberHint from "@modules/workspace/components/NotMemberHint";
 import { mentionCandidates, type MentionCandidate } from "../domain/mention-candidates";
 import type { TicketStatusDto } from "@modules/ticket-status/services/ticket-status.service";
 import { statusColorHex, ticketStatusLabel } from "@modules/ticket-status/domain/ticket-statuses";
+import { mentionMarkup } from "@modules/shared/domain/mention-markup";
 
 // ── Props ─────────────────────────────────────────────────────
 
@@ -80,6 +84,14 @@ interface Props {
 
 export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, loading, onSubmit, onSubmitAs, onStageFile, sendAsStatuses = [], currentStatusId = null, cannedResponses = [], allowMentions = true, ticketUserIds = [], organizationId = null, docked = false, notice = null, noticeDetail = null, allowInternal = false }: Props) {
   const { t, lang } = useTranslation();
+  // Who the text mentions now
+  const [mentioned, setMentioned] = useState<{ id: string; label: string }[]>([]);
+  // The teams that can be mentioned (agents only see this editor with mentions on)
+  const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    if (!allowMentions || !workspaceSlug) return;
+    listTeams(workspaceSlug, { silent: true }).then(setTeams).catch(() => setTeams([]));
+  }, [allowMentions, workspaceSlug]);
   const staged = useStagedUploads(onStageFile ?? noStaging);
   // A reply or an internal note; the ref is what the editor's placeholder and the send read
   const [internal, setInternal] = useState(false);
@@ -110,6 +122,10 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
   // typed only when the ticket has nobody else to offer. A slower, older answer never replaces a newer one.
   const searchFor = useDebouncedValue(mentionQuery, MENTION_SEARCH_DELAY);
   const [found, setFound] = useState<{ q: string; staff: MentionPerson[] }>({ q: "", staff: [] });
+  // Of those mentioned, who would read the notes: agents and teams, not customers
+  const noteReaders = mentioned
+    .filter((m) => m.id.startsWith(TEAM_MENTION) || [...ticketPeople, ...found.staff].find((p) => p.userId === m.id)?.role !== "user")
+    .map((m) => m.label);
   useEffect(() => {
     if (!allowMentions || !workspaceSlug || searchFor === null) return;
     const q = searchFor.trim();
@@ -129,8 +145,11 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
     const staff = found.q === q ? found.staff
       : found.staff.filter((m) => `${m.firstName} ${m.lastName}`.toLowerCase().includes(q.toLowerCase()));
     const notSelf = (m: MentionPerson) => m.userId !== user?.id;
-    return mentionCandidates(ticketPeople.filter(notSelf), staff.filter(notSelf), ticketUserIds, mentionQuery);
-  }, [ticketPeople, found, ticketUserIds, mentionQuery, user?.id]);
+    const people = mentionCandidates(ticketPeople.filter(notSelf), staff.filter(notSelf), ticketUserIds, mentionQuery);
+    // The workspace's teams too, once something is typed: mentioning one tells its agents
+    const matchingTeams = q ? teams.filter((team) => team.name.toLowerCase().includes(q.toLowerCase())).slice(0, 3) : [];
+    return [...people, ...matchingTeams.map((team): MentionPerson => ({ userId: `${TEAM_MENTION}${team.id}`, firstName: team.name, lastName: "", role: "team" }))];
+  }, [ticketPeople, found, ticketUserIds, mentionQuery, user?.id, teams]);
   // Answers arriving while choosing can shorten the list under the highlighted row
   const activeIndex = Math.max(0, Math.min(mentionIndex, filteredMembers.length - 1));
   const typingOwnName = mentionQuery !== null && mentionQuery.length >= 2 && !!user && needsJoin
@@ -154,12 +173,15 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
     () =>
       Mention.configure({
         HTMLAttributes: {
-          class: "inline-block bg-primary-50 text-primary font-body-semibold rounded px-0.5 mx-0.5",
+          // The same look as in the comments once sent
+          class: MENTION_CLASS,
         },
         renderLabel({ node }: { node: ProseMirrorNode }) {
           return `@${node.attrs.label}`;
         },
         suggestion: {
+          // "@Level 2" or "@Ana Pérez": the search goes on past a space while something matches
+          allowSpaces: true,
           // The popup below lists the people itself (filteredMembers), so the extension needs none
           items: () => [],
           render: () => {
@@ -184,6 +206,8 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
                 }
               },
               onKeyDown(props: SuggestionKeyDownProps) {
+                // With nothing to choose the keys are the editor's: "@Ana said…" then Enter sends, as ever
+                if (filteredMembersRef.current.length === 0 && props.event.key !== "Escape") return false;
                 if (props.event.key === "Escape") {
                   setMentionQuery(null);
                   return true;
@@ -199,7 +223,7 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
                 if (props.event.key === "Enter" || props.event.key === "Tab") {
                   const item = filteredMembersRef.current[mentionIndexRef.current];
                   if (item) {
-                    mentionCommandRef.current?.({ id: item.userId, label: `${item.firstName} ${item.lastName}` });
+                    mentionCommandRef.current?.({ id: item.userId, label: `${item.firstName} ${item.lastName}`.trim() });
                   }
                   return true;
                 }
@@ -255,7 +279,9 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
         return true;
       },
       handleKeyDown: (view, event) => {
-        if (event.key === "Enter" && !event.shiftKey && mentionQueryRef.current === null && !showCannedRef.current) {
+        // A mention being typed with nothing to choose from does not hold Enter back: it sends as ever
+        const choosingMention = mentionQueryRef.current !== null && filteredMembersRef.current.length > 0;
+        if (event.key === "Enter" && !event.shiftKey && !choosingMention && !showCannedRef.current) {
           const e = view.state;
           const $from = e.selection.$from;
           const inList = $from.node($from.depth - 1)?.type.name === "listItem";
@@ -269,8 +295,9 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
         return false;
       },
     },
-    onUpdate: () => {
+    onUpdate: ({ editor: current }) => {
       checkCannedTrigger();
+      setMentioned(mentionsIn(current.getJSON()));
     },
   }, [mentionExtension, allowMentions]);
 
@@ -365,7 +392,7 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
     // Convert mention nodes to @[Name](userId) for backend
     return html.replace(
       /<span[^>]*data-type="mention"[^>]*data-id="([^"]*)"[^>]*data-label="([^"]*)"[^>]*>[^<]*<\/span>/g,
-      '@[$2]($1)',
+      (_span, id: string, label: string) => mentionMarkup(label, id),
     );
   }, [editor]);
 
@@ -645,6 +672,12 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
         </div>
       )}
       {internal && <p className="mb-2 text-xs text-amber-800 dark:text-amber-300">{t("comment.noteHint")}</p>}
+      {/* Mentioned in a note, agents and teams become collaborators: said before it is sent */}
+      {internal && noteReaders.length > 0 && (
+        <p role="status" className="mb-2 rounded-md bg-amber-50 border border-amber-200 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-300">
+          {t("comment.noteMakesCollaborators").replace("{names}", noteReaders.join(", "))}
+        </p>
+      )}
       {notice && !internal && (
         <p className="mb-2 rounded-md bg-amber-50 border border-amber-200 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-300">
           {notice}
@@ -668,7 +701,7 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
                 title={orgOf(m) ? `${m.firstName} ${m.lastName} · ${orgOf(m)}` : `${m.firstName} ${m.lastName}`}
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  mentionCommandRef.current?.({ id: m.userId, label: `${m.firstName} ${m.lastName}` });
+                  mentionCommandRef.current?.({ id: m.userId, label: `${m.firstName} ${m.lastName}`.trim() });
                 }}
                 className={clsx(
                   "flex w-full items-baseline gap-2 text-left px-3 py-1.5 text-sm cursor-pointer",
@@ -677,8 +710,9 @@ export default function CommentInput({ workspaceSlug, ticketPeople = NO_PEOPLE, 
                     : "text-body hover:bg-surface-hover",
                 )}
               >
-                <span className="truncate max-w-[65%] shrink-0">{m.firstName} {m.lastName}</span>
+                <span className="truncate max-w-[65%] shrink-0">{`${m.firstName} ${m.lastName}`.trim()}</span>
                 {orgOf(m) && <span className="truncate min-w-0 text-xs text-subtle">{orgOf(m)}</span>}
+                {m.role === "team" && <span className="truncate min-w-0 text-xs text-subtle">{t("mention.team")}</span>}
               </button>
             ))}
             {typingOwnName && (
@@ -867,4 +901,17 @@ function layerOf(el: HTMLElement | null): HTMLElement | null {
     if (getComputedStyle(node).position === "fixed") return node;
   }
   return null;
+}
+
+/** The mentions in the editor's document, each once, in order. */
+function mentionsIn(doc: { type?: string; attrs?: Record<string, unknown>; content?: unknown[] }): { id: string; label: string }[] {
+  const out: { id: string; label: string }[] = [];
+  const walk = (node: { type?: string; attrs?: Record<string, unknown>; content?: unknown[] }) => {
+    if (node.type === "mention" && typeof node.attrs?.id === "string" && !out.some((m) => m.id === node.attrs!.id)) {
+      out.push({ id: node.attrs.id as string, label: String(node.attrs.label ?? "") });
+    }
+    for (const child of node.content ?? []) walk(child as typeof node);
+  };
+  walk(doc);
+  return out;
 }

@@ -28,8 +28,9 @@ export default function PasswordSection() {
       setNewPassword("");
       setConfirmPassword("");
       toast.success(t("settings.passwordUpdated"));
-    } catch {
-      toast.error(t("settings.passwordError"));
+    } catch (error) {
+      // A wrong current password says so; the session goes on
+      toast.error(t((error as { code?: string })?.code === "wrong-current-password" ? "settings.wrongCurrentPassword" : "settings.passwordError"));
     } finally {
       setSaving(false);
     }

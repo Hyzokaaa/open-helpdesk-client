@@ -10,10 +10,8 @@ import FormInput from "@modules/app/modules/ui/components/FormInput/FormInput";
 import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
 import { createInvitationBatch, InvitationItem, listInvitations } from "../services/invitation.service";
 import { resendInvitationAndNotify } from "./resend-invitation";
-import { getEmailSender } from "../services/email-sender.service";
 import { getWorkspace } from "../services/workspace.service";
 import usePermissions from "../hooks/usePermissions";
-import useExtensions from "@modules/app/extensions/useExtensions";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useConfig from "@modules/app/hooks/useConfig";
 import useUser from "@modules/user/hooks/useUser";
@@ -41,7 +39,6 @@ export default function InviteSheet({ workspaceSlug, onClose, onSent, fixedRole 
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { emailConfigured } = useConfig();
-  const { getAgentLimit } = useExtensions();
   const { user } = useUser();
   const defaultRole = fixedRole ?? "agent";
   // `code`: why the server refused the row when it was sent, until its email is changed
@@ -49,34 +46,23 @@ export default function InviteSheet({ workspaceSlug, onClose, onSent, fixedRole 
   const [sending, setSending] = useState(false);
   const { role: myRole } = usePermissions(workspaceSlug);
   const [pendingInvitations, setPendingInvitations] = useState<InvitationItem[]>([]);
-  const [agentSlots, setAgentSlots] = useState<number | null>(null);
   const [hasWorkspaceSender, setHasWorkspaceSender] = useState(false);
   const [checkingEmail, setCheckingEmail] = useState(true);
 
   const canSendEmail = emailConfigured || hasWorkspaceSender;
 
   useEffect(() => {
-    const isAgent = (role: string) => role === "admin" || role === "agent";
-
     const load = async () => {
+      // Whether invitations go out by email: the workspace says if it has its own sender (whoever
+      // invites may not read its settings)
       const [workspace, inv] = await Promise.all([
-        getWorkspace(workspaceSlug),
+        getWorkspace(workspaceSlug).finally(() => setCheckingEmail(false)),
         listInvitations(workspaceSlug),
-        getEmailSender(workspaceSlug).then((s) => setHasWorkspaceSender(!!s)).catch(() => {}).finally(() => setCheckingEmail(false)),
       ]);
+      setHasWorkspaceSender(!!workspace.hasEmailSender);
       // An expired invitation no longer holds the email: inviting it again replaces it
       const now = Date.now();
       setPendingInvitations(inv.filter((i) => new Date(i.expiresAt).getTime() > now));
-
-      try {
-        const limit = await getAgentLimit();
-        if (limit !== null) {
-          const counts = workspace.memberCounts;
-          const agentMembers = counts ? counts.admin + counts.agent : 0;
-          const pendingAgents = inv.filter((i) => isAgent(i.role) && new Date(i.expiresAt).getTime() > Date.now()).length;
-          setAgentSlots(limit - agentMembers - pendingAgents);
-        }
-      } catch {}
     };
 
     load();
@@ -140,10 +126,8 @@ export default function InviteSheet({ workspaceSlug, onClose, onSent, fixedRole 
     return null;
   };
 
-  const newAgentCount = validRows.filter((r) => r.role === "admin" || r.role === "agent").length;
-  const exceedsLimit = agentSlots !== null && newAgentCount > agentSlots;
   const hasErrors = rows.some((r, i) => getRowError(r.email, i) !== null);
-  const canSubmit = validRows.length > 0 && !hasErrors && !exceedsLimit;
+  const canSubmit = validRows.length > 0 && !hasErrors;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -261,12 +245,6 @@ export default function InviteSheet({ workspaceSlug, onClose, onSent, fixedRole 
               );
             })}
           </div>
-
-          {exceedsLimit && (
-            <p className="text-exs text-danger mt-3">
-              {t("invitations.agentLimitExceeded").replace("{slots}", String(Math.max(0, agentSlots ?? 0)))}
-            </p>
-          )}
 
           <button
             type="button"

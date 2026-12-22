@@ -25,7 +25,6 @@ export default function SignupPage() {
   const redirect = searchParams.get("redirect") || "";
   const invitationToken = redirect.startsWith("/invite/") ? redirect.replace("/invite/", "") : "";
   const isInviteFlow = !!inviteEmail && !!invitationToken;
-  const planParam = searchParams.get("plan") || "";
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -42,13 +41,12 @@ export default function SignupPage() {
   useEffect(() => {
     if (!isInviteFlow) {
       if (saasMode) {
-        const onboardingUrl = planParam ? `/onboarding?plan=${planParam}` : "/onboarding";
-        navigate(onboardingUrl, { replace: true });
+        navigate("/onboarding", { replace: true });
       } else {
         navigate("/login", { replace: true });
       }
     }
-  }, [isInviteFlow, saasMode, planParam, navigate]);
+  }, [isInviteFlow, saasMode, navigate]);
 
   if (!isInviteFlow) return null;
 

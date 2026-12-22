@@ -39,7 +39,8 @@ export default function usePermissions(workspaceSlug: string | undefined) {
   const cacheKey = user && workspaceSlug ? `${user.id}:${workspaceSlug}` : null;
   // Tagged with the workspace they belong to: on moving to another one, the previous answer
   // must not be read as this one's for the render before the new request starts
-  const [mine, setMine] = useState<MyPermissions & { key: string | null }>({ permissions: [], role: null, key: null });
+  // failed: nobody answered (an address with no workspace, no connection): not the same as not being a member
+  const [mine, setMine] = useState<MyPermissions & { key: string | null; failed?: boolean }>({ permissions: [], role: null, key: null });
   const [version, setVersion] = useState(0);
 
   // Joining or leaving changes the role: drop this workspace from the cache and ask again
@@ -60,7 +61,7 @@ export default function usePermissions(workspaceSlug: string | undefined) {
     let current = true;
     fetchPermissions(cacheKey, workspaceSlug)
       .then((result) => { if (current) setMine({ ...result, key: cacheKey }); })
-      .catch(() => { if (current) setMine({ permissions: [], role: null, key: cacheKey }); });
+      .catch(() => { if (current) setMine({ permissions: [], role: null, key: cacheKey, failed: true }); });
     return () => { current = false; };
   }, [cacheKey, version]);
 
@@ -70,5 +71,5 @@ export default function usePermissions(workspaceSlug: string | undefined) {
   const permissions = ready ? mine.permissions : [];
   const can = (permission: string) => permissions.includes(permission);
 
-  return { permissions, role: ready ? mine.role : null, can, loading };
+  return { permissions, role: ready ? mine.role : null, can, loading, failed: ready && !!mine.failed };
 }

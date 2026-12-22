@@ -3,6 +3,7 @@ import type { TranslationKey } from "@modules/app/i18n/translations";
 import { useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router";
 import { toast } from "react-toastify";
+import type { HttpResponseError } from "@modules/app/modules/http/domain/http";
 import Input from "@modules/app/modules/ui/components/Input/Input";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import FormInput from "@modules/app/modules/ui/components/FormInput/FormInput";
@@ -155,7 +156,7 @@ export default function WorkspaceCreatePage() {
       await createDepartment(slug, { name: deptName.trim(), description: deptDesc.trim() || undefined });
       setDeptName(""); setDeptDesc("");
       fetchDepartments();
-    } catch { toast.error(t("departments.createError")); }
+    } catch (error) { toast.error(t((error as HttpResponseError)?.code === "department-name-taken" ? "departments.nameTaken" : "departments.createError")); }
     finally { setAddingDept(false); }
   };
 
@@ -165,7 +166,7 @@ export default function WorkspaceCreatePage() {
       await updateDepartment(slug, editDeptId, { name: editDeptName, description: editDeptDesc || undefined });
       setEditDeptId(null);
       fetchDepartments();
-    } catch { toast.error(t("departments.updateError")); }
+    } catch (error) { toast.error(t((error as HttpResponseError)?.code === "department-name-taken" ? "departments.nameTaken" : "departments.updateError")); }
   };
 
   const handleDeleteDept = async () => {

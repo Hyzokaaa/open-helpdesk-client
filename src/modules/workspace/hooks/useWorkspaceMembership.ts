@@ -12,11 +12,12 @@ import { isTeamRole } from "../domain/team-role";
  */
 export default function useWorkspaceMembership(workspaceSlug: string | undefined) {
   const { user } = useUser();
-  const { role, loading } = usePermissions(workspaceSlug);
+  const { role, loading, failed: unanswered } = usePermissions(workspaceSlug);
   const [joining, setJoining] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  const needsJoin = !!user?.isSystemAdmin && !!workspaceSlug && !loading && !isTeamRole(role);
+  // Only once the workspace answered: an address with no workspace behind it has nothing to join
+  const needsJoin = !!user?.isSystemAdmin && !!workspaceSlug && !loading && !unanswered && !isTeamRole(role);
   // Already in the workspace as a customer: the role is changed instead of adding them again
   const isUserRole = role === "user";
 

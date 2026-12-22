@@ -1,3 +1,4 @@
+import { teamHasAgents } from "@modules/team/domain/team-agents";
 import LookupField from "@modules/app/modules/ui/components/LookupField/LookupField";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import UserAvatar from "@modules/user/components/UserAvatar";
@@ -5,13 +6,15 @@ import { StaffLookupItem, lookupStaff } from "@modules/workspace/services/worksp
 import { notifyItem } from "../domain/rule-actions";
 import type { RuleOption } from "./RuleActionsEditor";
 
-/** Somebody a rule can tell: one of the team, or a whole department. */
-export type NotifyChoice = { kind: "user"; person: StaffLookupItem } | { kind: "department"; id: string; name: string };
+/** Somebody a rule can tell or assign to: an agent, a team or a whole department. */
+export type NotifyChoice = { kind: "user"; person: StaffLookupItem } | { kind: "team" | "department"; id: string; name: string; noAgents?: boolean };
 
 interface Props {
   workspaceSlug: string;
-  departments: RuleOption[];
-  /** Already told by this action, as "user:<id>" and "department:<id>". */
+  teams: RuleOption[];
+  /** None where only agents and teams can be chosen. */
+  departments?: RuleOption[];
+  /** Already chosen in this action, as "user:<id>", "team:<id>" and "department:<id>". */
   excludeIds: string[];
   onPick: (choice: NotifyChoice) => void;
   ariaLabel?: string;
@@ -19,24 +22,26 @@ interface Props {
   autoFocus?: boolean;
 }
 
-const idOf = (c: NotifyChoice) => notifyItem(c.kind === "user" ? { kind: "user", id: c.person.userId } : { kind: "department", id: c.id });
+const idOf = (c: NotifyChoice) => notifyItem(c.kind === "user" ? { kind: "user", id: c.person.userId } : { kind: c.kind, id: c.id });
 
 /**
- * Adds one more to tell: the team is searched on the server and the departments, being few, here;
- * the team comes first, then the departments that match.
+ * Adds one more to tell: the agents are searched on the server and the teams and departments, being few, here;
+ * the agents come first, then the teams and the departments that match.
  */
-export default function NotifyLookupField({ workspaceSlug, departments, excludeIds, onPick, ariaLabel, placeholder, autoFocus }: Props) {
+export default function NotifyLookupField({ workspaceSlug, teams, departments = [], excludeIds, onPick, ariaLabel, placeholder, autoFocus }: Props) {
   const { t } = useTranslation();
-  const departmentLabel = (name: string) => t("emailRules.notifyDepartment").replace("{name}", name);
+  const groupLabel = (kind: "team" | "department", name: string) => t(kind === "team" ? "emailRules.notifyTeamNamed" : "emailRules.notifyDepartment").replace("{name}", name);
   const label = (c: NotifyChoice) => c.kind === "user"
     ? `${c.person.firstName} ${c.person.lastName}`.trim() || c.person.email
-    : departmentLabel(c.name);
+    : groupLabel(c.kind, c.name);
   const search = async (q: string): Promise<NotifyChoice[]> => {
     const text = q.toLowerCase();
     const staff = await lookupStaff(workspaceSlug, q);
     return [
       ...staff.map((person): NotifyChoice => ({ kind: "user", person })),
-      ...departments.filter((d) => !text || departmentLabel(d.name).toLowerCase().includes(text)).map((d): NotifyChoice => ({ kind: "department", id: d.id, name: d.name })),
+      ...(["team", "department"] as const).flatMap((kind) => (kind === "team" ? teams : departments)
+        .filter((g) => !text || groupLabel(kind, g.name).toLowerCase().includes(text))
+        .map((g): NotifyChoice => ({ kind, id: g.id, name: g.name, ...(kind === "team" && !teamHasAgents(g) && { noAgents: true }) }))),
     ];
   };
   return (
@@ -51,6 +56,8 @@ export default function NotifyLookupField({ workspaceSlug, departments, excludeI
       ariaLabel={ariaLabel}
       autoFocus={autoFocus}
       suggestOnFocus
+      // An empty team is shown, saying why it cannot be chosen, rather than missing
+      isDisabled={(c) => c.kind !== "user" && !!c.noAgents}
       renderOption={(c) => c.kind === "user" ? (
         <span className="flex items-center gap-2.5">
           <UserAvatar avatarUrl={c.person.avatarUrl ?? null} userId={c.person.userId} firstName={c.person.firstName} lastName={c.person.lastName} team size="sm" />
@@ -59,7 +66,12 @@ export default function NotifyLookupField({ workspaceSlug, departments, excludeI
             <span className="block text-exs text-muted truncate">{c.person.email}</span>
           </span>
         </span>
-      ) : <span className="block text-sm text-body truncate">{label(c)}</span>}
+      ) : (
+        <span className="flex items-center gap-2 text-sm text-body">
+          <span className="truncate">{label(c)}</span>
+          {c.noAgents && <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-1.5 text-exs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">{t("teams.noAgentsChip")}</span>}
+        </span>
+      )}
     />
   );
 }

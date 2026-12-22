@@ -3,7 +3,8 @@ import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useUnsavedChanges from "@modules/app/hooks/useUnsavedChanges";
-import useExtensions from "@modules/app/extensions/useExtensions";
+import LoadError from "@modules/app/modules/ui/components/LoadError/LoadError";
+import { slaSettingsView } from "../domain/sla-settings-view";
 import {
   SlaPolicy,
   SlaPriorityTargets,
@@ -33,10 +34,9 @@ function targetsEqual(a: SlaPriorityTargets, b: SlaPriorityTargets): boolean {
 
 export default function SlaSettings({ slug }: Props) {
   const { t, tEnum } = useTranslation();
-  const { isPlanLimitError, PlanGate } = useExtensions();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [locked, setLocked] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [policy, setPolicy] = useState<SlaPolicy | null>(null);
   const [firstResponse, setFirstResponse] = useState<SlaPriorityTargets>({ ...EMPTY_TARGETS });
   const [resolution, setResolution] = useState<SlaPriorityTargets>({ ...EMPTY_TARGETS });
@@ -56,18 +56,19 @@ export default function SlaSettings({ slug }: Props) {
     setRawInputs({});
   };
 
-  useEffect(() => {
-    getSlaPolicy(slug, { silent: true })
+  const load = () => {
+    setLoading(true);
+    getSlaPolicy(slug)
       .then((res) => {
-        setLocked(false);
+        setLoadFailed(false);
         if (res.slaPolicy) showSaved(res.slaPolicy);
         else setPolicy(null);
       })
-      .catch((err) => {
-        if (isPlanLimitError(err)) setLocked(true);
-      })
+      // Not an empty form: saving it would replace a policy the page could not read
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
-  }, [slug]);
+  };
+  useEffect(load, [slug]);
 
   const hasChanges =
     !targetsEqual(firstResponse, savedFirstResponse.current) ||
@@ -152,9 +153,11 @@ export default function SlaSettings({ slug }: Props) {
     return targets[priority as keyof SlaPriorityTargets]?.toString() ?? "";
   };
 
-  if (loading) return null;
+  const view = slaSettingsView({ loading, loadFailed });
+  if (view === "loading") return null;
+  if (view === "load-error") return <LoadError message={t("workspaceSettings.slaLoadError")} onRetry={load} />;
 
-  const content = (
+  return (
     <div>
       <p className="text-xs text-muted mb-4">
         {t("workspaceSettings.slaDescription")}
@@ -183,7 +186,6 @@ export default function SlaSettings({ slug }: Props) {
                       type="text"
                       inputMode="decimal"
                       placeholder="--"
-                      disabled={locked}
                       aria-label={`${t("workspaceSettings.slaFirstResponse")} — ${tEnum("priority", p)}`}
                       value={getRawOrValue("fr", p, firstResponse)}
                       onChange={(e) => {
@@ -203,7 +205,6 @@ export default function SlaSettings({ slug }: Props) {
                       type="text"
                       inputMode="decimal"
                       placeholder="--"
-                      disabled={locked}
                       aria-label={`${t("workspaceSettings.slaResolution")} — ${tEnum("priority", p)}`}
                       value={getRawOrValue("res", p, resolution)}
                       onChange={(e) => {
@@ -223,33 +224,16 @@ export default function SlaSettings({ slug }: Props) {
         </table>
       </div>
 
-      {!locked && (
-        <div data-setting="remove-sla" className="flex justify-end gap-2">
-          {policy && (
-            <Button size="xs" color="light" onClick={handleRemove} loading={saving}>
-              {t("workspaceSettings.slaRemove")}
-            </Button>
-          )}
-          <Button size="xs" color="primary" onClick={handleSave} loading={saving} disabled={!hasChanges}>
-            {t("settings.save")}
+      <div data-setting="remove-sla" className="flex justify-end gap-2">
+        {policy && (
+          <Button size="xs" color="light" onClick={handleRemove} loading={saving}>
+            {t("workspaceSettings.slaRemove")}
           </Button>
-        </div>
-      )}
+        )}
+        <Button size="xs" color="primary" onClick={handleSave} loading={saving} disabled={!hasChanges}>
+          {t("settings.save")}
+        </Button>
+      </div>
     </div>
   );
-
-  if (locked) {
-    return (
-      <div className="relative overflow-hidden rounded-lg">
-        <div className="pointer-events-none select-none blur-[2px] opacity-40" aria-hidden>
-          {content}
-        </div>
-        <div className="absolute inset-0 flex items-center justify-center">
-          <PlanGate message={t("planLimit.slaLocked")} />
-        </div>
-      </div>
-    );
-  }
-
-  return content;
 }

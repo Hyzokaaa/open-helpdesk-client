@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import useUser from "@modules/user/hooks/useUser";
 import UserAvatar from "@modules/user/components/UserAvatar";
@@ -8,6 +8,8 @@ import NotificationBell from "@modules/notification/components/NotificationBell"
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { useLeaveGuard } from "@modules/app/hooks/useUnsavedChanges";
 import { ACCOUNT_PAGES } from "@modules/user/domain/account-pages";
+import useExtensions from "@modules/app/extensions/useExtensions";
+import useVisibleNavItems from "@modules/app/extensions/useVisibleNavItems";
 import NavIcon from "./nav-icons";
 
 import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
@@ -25,6 +27,10 @@ export default function Navbar({ onMenuToggle, drawerOpen = false }: Props) {
   const workspaceSlug = useWorkspaceSlug();
   const { role } = usePermissions(workspaceSlug);
   const confirmLeave = useLeaveGuard();
+  const { extraSettingsNav } = useExtensions();
+  // "My account" pages an extension adds and wants in this menu too; asked once, as the account menu does
+  const userMenuCandidates = useMemo(() => extraSettingsNav.filter((item) => item.userMenu), [extraSettingsNav]);
+  const extraItems = useVisibleNavItems(userMenuCandidates);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -75,13 +81,16 @@ export default function Navbar({ onMenuToggle, drawerOpen = false }: Props) {
               <div className="absolute right-0 top-full mt-1 w-52 bg-surface border border-border-card rounded-lg shadow-lg z-50 py-1">
                 <p className="px-4 py-1.5 text-exs uppercase tracking-[.06em] font-body-semibold text-muted">{t("nav.userSettings")}</p>
                 {/* The person's own pages of My account, from the same list as its menu */}
-                {ACCOUNT_PAGES.filter((page) => page.group === "me").map((page) => ({ label: t(page.menuLabel ?? page.title), path: page.id, icon: page.icon })).map((item) => (
+                {[
+                  ...ACCOUNT_PAGES.filter((page) => page.group === "me").map((page) => ({ label: t(page.menuLabel ?? page.title), path: page.id, icon: <NavIcon name={page.icon} /> })),
+                  ...extraItems.map((item) => ({ label: t(item.label as any), path: item.path, icon: item.icon ?? <NavIcon name="extension" /> })),
+                ].map((item) => (
                   <button
                     key={item.path}
                     onClick={() => { setMenuOpen(false); confirmLeave(() => navigate(item.path)); }}
                     className="group w-full flex items-center gap-2.5 text-left px-4 py-2 text-sm text-body hover:bg-surface-hover transition-colors cursor-pointer"
                   >
-                    <span className="flex text-muted group-hover:text-secondary-text"><NavIcon name={item.icon} /></span>
+                    <span className="flex text-muted group-hover:text-secondary-text">{item.icon}</span>
                     {item.label}
                   </button>
                 ))}

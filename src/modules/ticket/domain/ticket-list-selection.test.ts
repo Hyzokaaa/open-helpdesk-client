@@ -102,3 +102,16 @@ describe("ticket list selection", () => {
     expect(pruneSelection(withStatuses(["gone"]), { statusIds: ALL }).statusIds).toBeNull();
   });
 });
+
+describe("who has the tickets of the list", () => {
+  it("remembers \"to me\" and \"unassigned\", nothing else, and counts as one filter", () => {
+    const selection = parseSelection(JSON.stringify({ assigned: ["mine", "none", "others"] }));
+    expect(selection.assigned).toEqual(["mine", "none"]);
+    expect(selectionFilterCount(selection, false)).toBe(1);
+  });
+
+  it("keeps \"my teams\" while the teams it had are pruned", () => {
+    const selection = { ...EMPTY_SELECTION, teamIds: ["mine", "gone", "l1"] };
+    expect(pruneSelection(selection, { teamIds: ["l1"] }).teamIds).toEqual(["mine", "l1"]);
+  });
+});

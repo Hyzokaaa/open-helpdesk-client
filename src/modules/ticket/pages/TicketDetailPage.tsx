@@ -1,6 +1,10 @@
+import { mentionPath } from "../domain/render-mentions";
+import TicketAssigneesModal from "../components/TicketAssigneesModal";
+import useMyTeamIds from "@modules/team/hooks/useMyTeamIds";
+import { directAgentIds, hasAssignees, isDirectAssignee, refsOf, assignErrorKey, releaseOutcome, releaseTexts } from "../domain/ticket-assignees";
 import clsx from "clsx";
 import RichContent from "@modules/shared/components/RichContent";
-import { useState, useRef, useMemo, useCallback } from "react";
+import { useState, useRef, useMemo, useCallback, useEffect } from "react";
 import { Link, useParams, useNavigate, useLocation } from "react-router";
 import { toast } from "react-toastify";
 import Card from "@modules/app/modules/ui/components/Card/Card";
@@ -10,7 +14,7 @@ import CommentInput, { type CommentSendOptions } from "@modules/comment/componen
 import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/ConfirmModal";
 import { useSheetCloseGuard } from "@modules/app/modules/ui/components/Sheet/sheet-close-guard";
 import Lightbox from "@modules/app/modules/ui/components/Lightbox/Lightbox";
-import useExtensions from "@modules/app/extensions/useExtensions";
+import type { HttpResponseError } from "@modules/app/modules/http/domain/http";
 import useUser from "@modules/user/hooks/useUser";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 import Button from "@modules/app/modules/ui/components/Button/Button";
@@ -60,7 +64,8 @@ import TicketDetailHeader from "../components/TicketDetailHeader";
 import ReopenTicketModal from "../components/ReopenTicketModal";
 import TicketResolutionBanner from "../components/TicketResolutionBanner";
 import { canReopenTicket, repliedAfterResolving, statusesFrom } from "../domain/ticket-reopen";
-import { reopenTicket } from "../services/ticket.service";
+import { reopenTicket, reopenTicketAsRequester } from "../services/ticket.service";
+import RequesterReopenPanel from "../components/RequesterReopenPanel";
 import TicketDetailSidebar from "../components/TicketDetailSidebar";
 import useVersionHistory from "../hooks/useVersionHistory";
 import useTicketDetail from "../hooks/useTicketDetail";
@@ -91,7 +96,6 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
   // On its own page, "Edit" in the list (when tickets open as a page) arrives in the navigation state
   const startMode: "view" | "edit" = !ticketIdProp && (location.state as { ticketMode?: string } | null)?.ticketMode === "edit" ? "edit" : initialMode;
   const { t, tEnum, lang } = useTranslation();
-  const { isPlanLimitError, handlePlanLimitError } = useExtensions();
   const { aiEnabled } = useConfig();
   const formatDate = useFormatDate();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -113,7 +117,6 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
     wsCategories,
     wsProjects,
     slaPolicy,
-    slaLocked,
     loading,
     loadError,
     activityKey, setActivityKey,
@@ -126,7 +129,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
     handleDroppedFiles,
     getMemberName,
     getPerson,
-  } = useTicketDetail({ workspaceSlug, ticketId, isPlanLimitError, t });
+  } = useTicketDetail({ workspaceSlug, ticketId, t });
 
   const {
     mode, draft, setDraft,
@@ -148,7 +151,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
       const editor = descriptionEditorRef.current;
       return editor && editor.isModified() ? editor.getHTML() : null;
     },
-    onDirtyChange, onClose, navigate, handlePlanLimitError, t, tEnum, initialMode: startMode,
+    onDirtyChange, onClose, navigate, t, tEnum, initialMode: startMode,
   });
 
   // Closing the ticket (its X, or the sheet's X, a click outside or Escape) while edits are
@@ -203,8 +206,28 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
   const isCreator = ticket?.reporterId === user?.id;
   const isTerminal = ticket?.status === "discarded" || ticket?.status === "resolved";
   const isReadonly = ticket?.accessLevel === "readonly";
+  // The team on this ticket: an agent who asked for it is not, unless they follow it (older servers: the role)
+  const teamOnTicket = ticket?.viewerIsTeam ?? (isTeamRole(role) || !!user?.isSystemAdmin);
+  // Reading the internal notes can change without leaving the page (a transfer accepted, assigned, made a
+  // collaborator, a team taken off): the comments and files then load again, with or without the notes
+  const notesAccess = useRef<{ ticketId: string; viewerIsTeam: boolean | undefined } | null>(null);
+  useEffect(() => {
+    if (!ticket) return;
+    const before = notesAccess.current;
+    notesAccess.current = { ticketId: ticket.id, viewerIsTeam: ticket.viewerIsTeam };
+    if (before && before.ticketId === ticket.id && before.viewerIsTeam !== ticket.viewerIsTeam) {
+      fetchComments();
+      fetchAttachments();
+    }
+  }, [ticket, fetchComments, fetchAttachments]);
+  // Mentions lead to the person's (or the teams') page for the agents, as names do elsewhere
+  // A mention is a link only for whoever may open what it leads to (a person's page needs managing members)
+  const mentionHref = workspaceSlug && (isTeamRole(role) || !!user?.isSystemAdmin)
+    ? mentionPath(workspaceSlug, { people: can(P.WORKSPACE_MEMBERS_MANAGE) || !!user?.isSystemAdmin, teams: can(P.TEAM_VIEW) || !!user?.isSystemAdmin })
+    : undefined;
   // Agents only move tickets assigned to them; an open one goes through pickup instead.
-  const canMoveStatus = !!ticket && canMoveTicketStatus(ticket, user?.id, can);
+  const myTeamIds = useMyTeamIds(workspaceSlug, !can(P.TICKET_VIEW));
+  const canMoveStatus = !!ticket && canMoveTicketStatus(ticket, user?.id, can, myTeamIds);
 
   const canChangeStatus = isEditing && !isReadonly && canMoveStatus && (isTerminal ? can(P.TICKET_CHANGE_STATUS_DISCARDED) : can(P.TICKET_CHANGE_STATUS));
   const canEditFields = isEditing && !isReadonly && (isTerminal ? can(P.TICKET_EDIT_DISCARDED) : can(P.TICKET_EDIT_DESCRIPTION));
@@ -212,15 +235,17 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
   const canAssign = isEditing && !isReadonly && can(P.TICKET_ASSIGN);
   // Followers change at once, like the menu actions, so they do not wait for edit mode
   const canManageFollowers = !isReadonly && can(P.TICKET_PARTICIPANTS_MANAGE);
+  // Collaborators read the internal notes: chosen by admins, supervisors and whoever has the ticket
+  const canManageCollaborators = !isReadonly && !!ticket && (can(P.TICKET_ASSIGN) || canMoveTicketStatus(ticket, user?.id, () => false, myTeamIds));
   const canEditTags = isEditing && !isReadonly && (isTerminal ? can(P.TICKET_EDIT_DISCARDED) : can(P.TICKET_EDIT_TAGS));
   const canEditCustomFields = isEditing && !isReadonly && can(P.TICKET_EDIT_DESCRIPTION);
 
   // Menu actions take effect immediately, so they must not depend on being in edit mode.
-  const canTransfer = !isReadonly && can(P.TICKET_TRANSFER) && !can(P.TICKET_ASSIGN) && ticket && (ticket.assigneeId === user?.id || ticket.reporterId === user?.id);
+  const canTransfer = !isReadonly && can(P.TICKET_TRANSFER) && !can(P.TICKET_ASSIGN) && ticket && (isDirectAssignee(ticket, user?.id) || ticket.reporterId === user?.id);
   const canDelete = !isReadonly && can(P.TICKET_DELETE);
   const canAssignAction = !isReadonly && can(P.TICKET_ASSIGN) && !isTerminal;
   // Who cannot assign may still let go of their own ticket, back to the queue
-  const canRelease = !isReadonly && !can(P.TICKET_ASSIGN) && !isTerminal && !!ticket && !!user && ticket.assigneeId === user.id;
+  const canRelease = !isReadonly && !can(P.TICKET_ASSIGN) && !isTerminal && !!ticket && !!user && isDirectAssignee(ticket, user.id);
   const canPickup = !isReadonly && can(P.TICKET_PICKUP) && ticket?.status === "open";
   const canReopen = !isReadonly && !!ticket && canReopenTicket(ticket, can);
   const canDiscard = !isReadonly && !!ticket && canDiscardFromQueue(ticket, user?.id, can);
@@ -282,7 +307,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
       setActivityKey((k) => k + 1);
       return true;
     } catch (err) {
-      handlePlanLimitError(err, t("ticketDetail.commentError"));
+      if (!(err as HttpResponseError)?.handled) toast.error(t("ticketDetail.commentError"));
       return false;
     } finally {
       setSendingComment(false);
@@ -311,7 +336,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
       return true;
     } catch (err) {
       // Refused, nothing was saved: the text stays in the box
-      handlePlanLimitError(err, t("ticketDetail.sendAsError"));
+      if (!(err as HttpResponseError)?.handled) toast.error(t("ticketDetail.sendAsError"));
       return false;
     } finally {
       setSendingComment(false);
@@ -352,12 +377,12 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
   };
 
   const mentionIds = useMemo(() => ticketMentionIds({
-    assigneeId: ticket?.assigneeId,
+    assigneeIds: ticket ? directAgentIds(ticket) : [],
     reporterId: ticket?.reporterId,
     followerIds: participants.map((p) => p.userId),
     commentAuthorIds: comments.flatMap((c) => (c.authorId ? [c.authorId] : [])),
     selfId: user?.id,
-  }), [ticket?.assigneeId, ticket?.reporterId, participants, comments, user?.id]);
+  }), [ticket?.assignees, ticket?.reporterId, participants, comments, user?.id]);
 
   const groupedAttachments = useMemo(
     () => groupAttachments(attachments, comments.map((c) => c.id)),
@@ -491,15 +516,16 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
         canRelease={canRelease}
         onRelease={() => setConfirmAction({
           title: t("ticketDetail.releaseTitle"),
-          message: t("ticketDetail.releaseMessage"),
+          message: releaseTexts(releaseOutcome(ticket.assignees, user?.id, myTeamIds), t).message,
           confirmLabel: t("ticketDetail.release"),
           danger: false,
           onConfirm: async () => {
             setConfirmAction(null);
             if (!workspaceSlug || !ticketId) return;
             try {
-              await assignTicket(workspaceSlug, ticketId, null);
-              toast.success(t("ticketDetail.released"));
+              // Only they let go: other agents and teams on it stay
+              await assignTicket(workspaceSlug, ticketId, refsOf(ticket.assignees).filter((a) => !(a.type === "agent" && a.id === user?.id)));
+              toast.success(releaseTexts(releaseOutcome(ticket.assignees, user?.id, myTeamIds), t).done);
               fetchTicket(true);
             } catch { toast.error(t("ticketDetail.actionError")); }
           },
@@ -602,21 +628,20 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
       )}
 
       {showAssignModal && workspaceSlug && ticketId && (
-        <TicketMemberPickerModal
-          mode="assign"
+        <TicketAssigneesModal
           workspaceSlug={workspaceSlug!}
-          currentUserId={user?.id ?? ""}
-          initialTarget={ticket.assignee ? { userId: ticket.assignee.id, firstName: ticket.assignee.firstName, lastName: ticket.assignee.lastName } : null}
-          allowUnassign={!!ticket.assigneeId}
+          current={ticket.assignees}
+          allowUnassign
           t={t}
           onClose={() => setShowAssignModal(false)}
-          onSubmit={async (targetUserId) => {
+          onSubmit={async (assignees) => {
+            // Refused, the modal stays open with the choice, to change it
             try {
-              await assignTicket(workspaceSlug, ticketId, targetUserId);
-              toast.success(t(targetUserId ? "tickets.assigned" : "ticketDetail.released"));
+              await assignTicket(workspaceSlug, ticketId, assignees);
+              toast.success(t(assignees.length ? "tickets.assigned" : "ticketDetail.released"));
               fetchTicket(true);
-            } catch { toast.error(t("ticketDetail.actionError")); }
-            setShowAssignModal(false);
+              setShowAssignModal(false);
+            } catch (error) { toast.error(t(assignErrorKey(error, "ticketDetail.actionError"))); }
           }}
         />
       )}
@@ -627,7 +652,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
           selected={statusModalValue}
           currentId={ticket.statusId}
           statuses={statusesFor(ticketStatuses.statuses, statusesFrom(ticket.status), ticket.statusId)}
-          assigneeId={ticket.assigneeId}
+          assigned={hasAssignees(ticket)}
           onReopen={canReopen ? () => { setStatusModalValue(null); setShowReopen(true); } : undefined}
           onSelect={setStatusModalValue}
           onClose={() => setStatusModalValue(null)}
@@ -749,7 +774,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
             >
               {t("ticketDetail.tabDetails")}
             </button>
-            {can(P.TICKET_ACTIVITY_VIEW) && (
+            {can(P.TICKET_ACTIVITY_VIEW) && teamOnTicket && (
               <button
                 className={`px-4 py-2 text-sm font-body-semibold cursor-pointer border-b-2 transition-colors ${detailTab === "activity" ? "border-primary text-primary" : "border-transparent text-muted hover:text-heading"}`}
                 onClick={() => setDetailTab("activity")}
@@ -778,7 +803,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
               </>
             ) : (
               <>
-                <RichContent content={ticket.description} members={members} className="text-sm text-body leading-relaxed overflow-hidden" />
+                <RichContent content={ticket.description} members={members} mentionHref={mentionHref} className="text-sm text-body leading-relaxed overflow-hidden" />
                 {!!ticket.descriptionQuotedLines && workspaceSlug && ticketId && (
                   <QuotedEmailText lines={ticket.descriptionQuotedLines} load={() => getDescriptionQuotedText(workspaceSlug, ticketId)} />
                 )}
@@ -791,7 +816,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
                   </button>
                 )}
                 {descriptionFiles}
-                {aiEnabled && workspaceSlug && ticketId && (isTeamRole(role) || !!user?.isSystemAdmin) && (
+                {aiEnabled && workspaceSlug && ticketId && teamOnTicket && (
                   <TicketAiResults
                     workspaceSlug={workspaceSlug}
                     ticketId={ticketId}
@@ -898,7 +923,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
                       </div>
                     </div>
                   ) : (
-                    <RichContent content={c.content} members={members} className="text-sm text-body leading-relaxed" />
+                    <RichContent content={c.content} members={members} mentionHref={mentionHref} className="text-sm text-body leading-relaxed" />
                   )}
                   {!!c.quotedLines && workspaceSlug && ticketId && (
                     <QuotedEmailText lines={c.quotedLines} load={() => getCommentQuotedText(workspaceSlug, ticketId, c.id)} />
@@ -912,8 +937,20 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
               ))}
             </div>
 
-            {/* Closed until reopened: nobody writes on it, so the box gives way to the way back */}
-            {isTerminal ? (
+            {/* Closed until reopened: nobody writes on it, so the box gives way to the way back. An agent
+                who asked for it says it is not solved, as its requester does in the portal */}
+            {isTerminal && ticket.viewerIsRequester && ticket.status === "resolved" && ticket.requesterReopenUntil !== undefined ? (
+              <RequesterReopenPanel
+                t={t}
+                reopenUntil={ticket.requesterReopenUntil}
+                onReopen={async (message) => {
+                  if (!workspaceSlug || !ticketId) return;
+                  await reopenTicketAsRequester(workspaceSlug, ticketId, message);
+                  fetchTicket(true);
+                  fetchComments();
+                }}
+              />
+            ) : isTerminal ? (
               <Card className="p-4 flex flex-wrap items-center gap-3">
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-body-semibold text-heading">{t("ticketClosed.title")}</p>
@@ -946,7 +983,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
               cannedResponses={cannedResponses}
               notice={replyNotice}
               noticeDetail={replyNoticeDetail}
-              allowInternal={isTeamRole(role) || !!user?.isSystemAdmin}
+              allowInternal={teamOnTicket}
               docked
             />
             )}
@@ -975,6 +1012,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
                 comments={comments}
                 attachments={attachments}
                 members={members}
+                mentionHref={mentionHref}
                 getPerson={getPerson}
                 onOpenAttachment={openAttachment}
                 onGoToDetails={() => setDetailTab("details")}
@@ -994,6 +1032,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
           canEditFields={canEditFields}
           canAssign={canAssign}
           canManageFollowers={canManageFollowers}
+          canManageCollaborators={canManageCollaborators}
           canEditTags={canEditTags}
           canEditCustomFields={canEditCustomFields}
           isTerminal={isTerminal}
@@ -1009,10 +1048,10 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
           organizations={organizations}
           customFieldDefs={customFieldDefs}
           slaPolicy={slaPolicy}
-          slaLocked={slaLocked}
           workspaceSlug={workspaceSlug}
           ticketId={ticketId}
           userId={user?.id}
+          viewerIsStaff={isTeamRole(role) || !!user?.isSystemAdmin}
           getMemberName={getMemberName}
           getPerson={getPerson}
           fetchTicket={fetchTicket}

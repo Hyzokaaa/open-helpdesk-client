@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "react-toastify";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import Input from "@modules/app/modules/ui/components/Input/Input";
 import FormInput from "@modules/app/modules/ui/components/FormInput/FormInput";
 import Select from "@modules/app/modules/ui/components/Select/Select";
 import useTranslation from "@modules/app/i18n/useTranslation";
-import useExtensions from "@modules/app/extensions/useExtensions";
 import { createWorkspace } from "@modules/workspace/services/workspace.service";
 import WorkspaceLanguageField, { initialWorkspaceLanguage } from "@modules/workspace/components/WorkspaceLanguageField";
 import { createInvitationBatch } from "@modules/workspace/services/invitation.service";
@@ -24,21 +23,10 @@ interface Props {
 
 export default function StepWorkspace({ onDone, onSkip }: Props) {
   const { t, lang } = useTranslation();
-  const { getAgentLimit } = useExtensions();
   const [workspaceName, setWorkspaceName] = useState("");
   const [language, setLanguage] = useState(() => initialWorkspaceLanguage(lang));
   const [invites, setInvites] = useState<Invite[]>([{ email: "", role: "agent" }]);
   const [loading, setLoading] = useState(false);
-  const [maxAgents, setMaxAgents] = useState<number | null>(null);
-
-  useEffect(() => {
-    getAgentLimit().then(setMaxAgents).catch(() => {});
-  }, []);
-
-  const agentInvites = invites.filter((i) => i.role === "agent" || i.role === "admin");
-  const remainingSlots = maxAgents !== null
-    ? Math.max(0, maxAgents - 1 - agentInvites.filter((i) => i.email.trim()).length)
-    : null;
 
   const updateInvite = (index: number, field: keyof Invite, value: string) => {
     setInvites((prev) => prev.map((inv, i) => (i === index ? { ...inv, [field]: value } : inv)));
@@ -65,24 +53,37 @@ export default function StepWorkspace({ onDone, onSkip }: Props) {
     }
 
     setLoading(true);
+    let ws: { slug: string };
     try {
-      const ws = await createWorkspace({ name: workspaceName.trim(), description: "", defaultLanguage: language });
-
-      const validInvites = invites
-        .filter((i) => i.email.trim())
-        .map((i) => ({ ...i, email: i.email.trim() }));
-      if (validInvites.length > 0) {
-        await createInvitationBatch(ws.slug, validInvites);
-      }
-
-      toast.success(t("onboarding.workspaceCreated"));
-      onDone();
+      ws = await createWorkspace({ name: workspaceName.trim(), description: "", defaultLanguage: language });
     } catch (err: unknown) {
-      const error = err as { message?: string };
-      toast.error(error.message || t("onboarding.workspaceError"));
-    } finally {
+      // Nothing was created: the form stays as it is, to try again
+      const error = err as { message?: string; handled?: boolean };
+      if (!error?.handled) toast.error(error?.message || t("onboarding.workspaceError"));
       setLoading(false);
+      return;
     }
+
+    // From here the workspace exists: whatever happens to the invitations, the step is done, so
+    // sending the form again never creates a second workspace. Those not sent are named.
+    const validInvites = invites
+      .filter((i) => i.email.trim())
+      .map((i) => ({ ...i, email: i.email.trim() }));
+    let notSent: string[] = [];
+    if (validInvites.length > 0) {
+      try {
+        const results = await createInvitationBatch(ws.slug, validInvites);
+        notSent = results.filter((r) => r.status === "error").map((r) => r.email);
+      } catch {
+        // Why it was refused (e.g. the account's agent limit) is explained by the app's error handling
+        notSent = validInvites.map((i) => i.email);
+      }
+    }
+
+    toast.success(t("onboarding.workspaceCreated"));
+    if (notSent.length > 0) toast.warning(t("onboarding.invitesNotSent").replace("{emails}", notSent.join(", ")));
+    setLoading(false);
+    onDone();
   };
 
   return (
@@ -104,11 +105,6 @@ export default function StepWorkspace({ onDone, onSkip }: Props) {
         <div className="mb-4">
           <div className="flex items-center justify-between mb-2">
             <Label>{t("onboarding.inviteMembers")}</Label>
-            {remainingSlots !== null && (
-              <span className="text-xs text-muted">
-                {remainingSlots} {t("onboarding.slotsRemaining")}
-              </span>
-            )}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -143,15 +139,13 @@ export default function StepWorkspace({ onDone, onSkip }: Props) {
             ))}
           </div>
 
-          {(remainingSlots === null || remainingSlots > 0) && (
-            <button
-              type="button"
-              onClick={addInvite}
-              className="text-xs text-primary hover:underline mt-2 cursor-pointer"
-            >
-              + {t("onboarding.addAnother")}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={addInvite}
+            className="text-xs text-primary hover:underline mt-2 cursor-pointer"
+          >
+            + {t("onboarding.addAnother")}
+          </button>
         </div>
 
         <div className="flex flex-col gap-2">

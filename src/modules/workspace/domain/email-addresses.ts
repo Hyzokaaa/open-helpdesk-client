@@ -19,6 +19,8 @@ export interface AddressSummarySource {
   /** The moment below which it never reads; null or missing: everything in its folder */
   readFrom?: string | null;
   sendMode?: string | null;
+  /** The address it sends as when not its own */
+  fromAddress?: string | null;
   smtpHost?: string | null;
   smtpUser?: string | null;
   hasSmtpPassword?: boolean;
@@ -118,10 +120,11 @@ export function receiveState(m: AddressSummarySource): ReceiveState {
 export type ReplyState =
   /** The last email through its sender could not go out: shown until one does */
   | "failed"
-  /** Set to send through the workspace server, which does not exist: nothing goes out */
+  /** Replies as the workspace sender, and the workspace has none: nothing goes out */
   | "noDefaultSender"
+  /** Replies with its own account, whose server is not set up (left so when its old way of sending went): nothing goes out */
+  | "noOwnServer"
   | "ownServer"
-  | "workspaceServer"
   | "defaultSender";
 
 /**
@@ -131,9 +134,9 @@ export type ReplyState =
 export function replyState(m: AddressSummarySource, hasDefaultSender: boolean): ReplyState {
   const mode = sendModeOf(m.sendMode);
   if (m.lastSendError && mode !== "workspace") return "failed";
-  if (mode === "workspace-as-address" && !hasDefaultSender) return "noDefaultSender";
-  if (mode === "own-smtp") return "ownServer";
-  return mode === "workspace-as-address" ? "workspaceServer" : "defaultSender";
+  if (mode === "own-smtp") return m.smtpHost?.trim() ? "ownServer" : "noOwnServer";
+  // A mailbox never sends as the installation: without the workspace's own sender it sends nothing
+  return hasDefaultSender ? "defaultSender" : "noDefaultSender";
 }
 
 /**
@@ -142,7 +145,7 @@ export function replyState(m: AddressSummarySource, hasDefaultSender: boolean): 
  */
 export function sentCopyFailure(m: AddressSummarySource): string | null {
   if (!m.lastSentCopyError || !m.saveSentCopy) return null;
-  return sentCopyOffered(m.sendMode, sendsNothing(m.customerNotices)) ? m.lastSentCopyError : null;
+  return sentCopyOffered(m.sendMode, sendsNothing(m.customerNotices), !!m.fromAddress) ? m.lastSentCopyError : null;
 }
 
 /** An error as a card shows it: its first 100 characters. */
@@ -209,6 +212,8 @@ export type DefaultSenderView =
 export interface SenderMailboxSource {
   address: string;
   fromName?: string | null;
+  /** The address it sends as when not its own */
+  fromAddress?: string | null;
   smtpHost?: string | null;
 }
 
@@ -217,7 +222,7 @@ export function defaultSenderView(
   installation: { emailConfigured?: boolean; systemEmailFrom?: string | null },
 ): DefaultSenderView {
   // One of the mailboxes: its name and address, through its server
-  if (sender?.mailbox) return { kind: "own", from: fromPreview(sender.mailbox.fromName, sender.mailbox.address), host: sender.mailbox.smtpHost ?? "", mailbox: sender.mailbox.address };
+  if (sender?.mailbox) return { kind: "own", from: fromPreview(sender.mailbox.fromName, sender.mailbox.fromAddress || sender.mailbox.address), host: sender.mailbox.smtpHost ?? "", mailbox: sender.mailbox.address };
   // A sender with no server (linked to a mailbox that is gone) sends nothing: the installation does
   if (sender && sender.smtpHost?.trim()) return { kind: "own", from: defaultSenderFrom(sender) ?? "", host: sender.smtpHost };
   if (installation.emailConfigured) return { kind: "installation", from: installation.systemEmailFrom?.trim() || null };
@@ -432,15 +437,16 @@ export function summaryReadInstant(option: ReadFromOption, custom: CustomReadFro
   return null;
 }
 
-/** Who customers see on a mailbox's replies, for the summary; null when nothing would go out (no outbound at all). */
-export function summaryReplyFrom(sending: { sendMode: string; fromName: string }, address: string, view: DefaultSenderView, installationText: string, emptyAddress = "…"): string | null {
-  if (sending.sendMode !== "workspace") return fromPreview(sending.fromName, address, emptyAddress);
-  if (view.kind === "own") return view.from;
-  if (view.kind === "installation") return view.from ?? installationText;
-  return null;
+/**
+ * Who customers see on a mailbox's replies, for the summary; null when nothing would go out: it
+ * replies as the workspace sender and the workspace has none (a mailbox never sends as the installation).
+ */
+export function summaryReplyFrom(sending: { sendMode: string; fromName: string; fromAddress?: string }, address: string, view: DefaultSenderView, emptyAddress = "…"): string | null {
+  if (sending.sendMode !== "workspace") return fromPreview(sending.fromName, sending.fromAddress?.trim().toLowerCase() || address, emptyAddress);
+  return view.kind === "own" ? view.from : null;
 }
 
-/** How many mailboxes send through the workspace sender, as its sender or through its server: "Used by n mailboxes" on its card. */
+/** How many mailboxes reply as the workspace sender: "Used by n mailboxes" on its card. */
 export function mailboxesUsingDefaultSender(mailboxes: Pick<AddressSummarySource, "sendMode">[]): number {
   return mailboxes.filter((m) => sendModeOf(m.sendMode) !== "own-smtp").length;
 }

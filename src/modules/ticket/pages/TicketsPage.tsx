@@ -1,3 +1,9 @@
+import { type Team, listTeams } from "@modules/team/services/team.service";
+import ViewerPartBadge from "../components/ViewerPartBadge";
+import AssigneeStack from "../components/AssigneeStack";
+import TicketAssigneesModal from "../components/TicketAssigneesModal";
+import useMyTeamIds from "@modules/team/hooks/useMyTeamIds";
+import { type TicketAssigneeView, hasAssignees, isDirectAssignee, assignErrorKey, releaseOutcome, releaseTexts } from "../domain/ticket-assignees";
 import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { TicketOpenModeContext, useTicketOpenMode } from "../context/ticket-open-mode-context";
@@ -153,6 +159,7 @@ export default function TicketsPage() {
   const [result, setResult] = useState<PaginatedResult<TicketListItem> | null>(null);
   const [tags, setTags] = useState<Tag[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [categories, setCategories] = useState<TicketCategoryDto[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -175,11 +182,9 @@ export default function TicketsPage() {
   const [createDirty, setCreateDirty] = useState(false);
   const [showDiscard, setShowDiscard] = useState(false);
   const [assignTicketId, setAssignTicketId] = useState<string | null>(null);
-  const [assignTarget, setAssignTarget] = useState<StaffChoice | null>(null);
-  /** The ticket's assignee as the picker shows it, from the ticket itself. */
-  const assigneeChoice = (ticket: TicketListItem): StaffChoice | null => ticket.assignee
-    ? { userId: ticket.assignee.id, firstName: ticket.assignee.firstName, lastName: ticket.assignee.lastName, avatarUrl: ticket.assignee.avatarUrl }
-    : null;
+  /** Who the ticket being assigned has now, as its list names them. */
+  const [assignCurrent, setAssignCurrent] = useState<TicketAssigneeView[]>([]);
+  const myTeamIds = useMyTeamIds(workspaceSlug, !permLoading && !can(P.TICKET_VIEW));
   const [assignMode, setAssignMode] = useState<"assign" | "transfer">("assign");
   const [pickupTarget, setPickupTarget] = useState<TicketListItem | null>(null);
   /** The workspace status a pickup goes to; it starts on the default of the first pickup behaviour. */
@@ -278,6 +283,7 @@ export default function TicketsPage() {
     const ids = (items: { id: string }[]) => items.map((i) => i.id);
     if (can(P.TAG_VIEW)) listTags(workspaceSlug).then((r) => { setTags(r); pruneUnknown({ tagIds: ids(r) }); }).catch(() => {});
     if (can(P.DEPARTMENT_VIEW)) listDepartments(workspaceSlug).then((r) => { setDepartments(r); pruneUnknown({ departmentIds: ids(r) }); }).catch(() => {});
+    if (can(P.TEAM_VIEW)) listTeams(workspaceSlug, { silent: true }).then((r) => { setTeams(r); pruneUnknown({ teamIds: ids(r) }); }).catch(() => {});
     if (can(P.ORGANIZATION_VIEW)) listOrganizations(workspaceSlug).then((r) => { setOrgs(r); pruneUnknown({ organizationIds: ids(r) }); }).catch(() => {});
     listCategories(workspaceSlug, undefined, { lang }).then((r) => { setCategories(r); pruneUnknown({ categoryIds: ids(r) }); }).catch(() => {});
     if (can(P.PROJECT_VIEW)) listProjects(workspaceSlug).then(setProjects).catch(() => {});
@@ -358,6 +364,7 @@ export default function TicketsPage() {
           isReporter={isReporter}
           tags={tags}
           departments={departments}
+          teams={teams}
           organizations={orgs}
           categories={categories}
           activeFilterCount={activeFilterCount}
@@ -380,6 +387,12 @@ export default function TicketsPage() {
           )}
           {selection.departmentIds.length > 0 && (
             <FilterChip label={`${t("ticketDetail.department")}: ${namesOf(selection.departmentIds, departments, t("tickets.noDepartment"), t("tickets.myDepartments"))}`} onRemove={() => clearField("departmentIds")} />
+          )}
+          {selection.assigned.length > 0 && (
+            <FilterChip label={`${t("tickets.assignedFilter")}: ${namesOf(selection.assigned, [], t("tickets.unassignedFilter"), t("tickets.assignedToMe"))}`} onRemove={() => clearField("assigned")} />
+          )}
+          {selection.teamIds.length > 0 && (
+            <FilterChip label={`${t("ticketPicker.teams")}: ${namesOf(selection.teamIds, teams, "", t("tickets.myTeams"))}`} onRemove={() => clearField("teamIds")} />
           )}
           {selection.organizationIds.length > 0 && (
             <FilterChip label={`${t("ticketDetail.organization")}: ${namesOf(selection.organizationIds, orgs, t("tickets.noOrganization"))}`} onRemove={() => clearField("organizationIds")} />
@@ -534,7 +547,11 @@ export default function TicketsPage() {
                                 title={t("ticketDetail.slaBreached")}
                               />
                             )}
-                            <p className="text-sm font-body-semibold text-heading truncate">{ticket.name}</p>
+                            {/* Why it is theirs ("via Level 1") goes under the name, which keeps the width */}
+                            <div className="min-w-0 flex flex-col">
+                              <p className="text-sm font-body-semibold text-heading truncate">{ticket.name}</p>
+                              <ViewerPartBadge ticket={ticket} />
+                            </div>
                             {!!ticket.reopenCount && (
                               <span
                                 title={t("reopen.listBadge").replace("{count}", String(ticket.reopenCount))}
@@ -544,6 +561,7 @@ export default function TicketsPage() {
                                 ↺ {ticket.reopenCount}
                               </span>
                             )}
+                            <AssigneeStack assignees={ticket.assignees} size="xs" className="ml-auto" withTeamName />
                           </div>
                         )}
                         {col.key === "organization" && (
@@ -584,27 +602,29 @@ export default function TicketsPage() {
                     ))}
                     <td className="px-2 py-3 sticky right-0 bg-surface">
                       <ActionMenu label={t("common.moreActions")} items={(() => {
-                        const hasDirectAccess = ticket.assigneeId === user?.id || ticket.reporterId === user?.id || ticket.status === "open" || can(P.TICKET_VIEW);
-                        const isAssigneeOrCreator = ticket.assigneeId === user?.id || ticket.reporterId === user?.id;
+                        const hasIt = canMoveTicketStatus(ticket, user?.id, () => false, myTeamIds);
+                        const hasDirectAccess = hasIt || ticket.reporterId === user?.id || ticket.status === "open" || can(P.TICKET_VIEW);
+                        // Transferring is between people: only an agent assigned directly, or who created it
+                        const isAssigneeOrCreator = isDirectAssignee(ticket, user?.id) || ticket.reporterId === user?.id;
                         const isOpen = ticket.status === "open";
                         const isClosed = ticket.status === "resolved" || ticket.status === "discarded";
                         const items = [
                           { label: t("tickets.view"), onClick: () => openTicket(ticket.id) },
                           ...(!isReporter && hasDirectAccess ? [{ label: t("tickets.edit"), onClick: () => openTicket(ticket.id, "edit") }] : []),
                           // Agents only on tickets assigned to them; an open one is picked up instead
-                          ...(can(P.TICKET_CHANGE_STATUS) && canMoveTicketStatus(ticket, user?.id, can) ? [{ label: t("tickets.changeStatus"), onClick: () => { bulk.setChangeStatusTicket(ticket); bulk.setSelectedStatus(ticket.statusId); } }] : []),
+                          ...(can(P.TICKET_CHANGE_STATUS) && canMoveTicketStatus(ticket, user?.id, can, myTeamIds) ? [{ label: t("tickets.changeStatus"), onClick: () => { bulk.setChangeStatusTicket(ticket); bulk.setSelectedStatus(ticket.statusId); } }] : []),
                           // Closed: back to work only by reopening, with a reason
                           ...(hasDirectAccess && canReopenTicket(ticket, can) ? [{ label: t("reopen.actionEllipsis"), onClick: () => openReopen(ticket.id) }] : []),
                           // Admin/Supervisor: Assign (any ticket, any state except closed)
-                          ...(can(P.TICKET_ASSIGN) && !isClosed ? [{ label: t("tickets.assign"), onClick: () => { setAssignTicketId(ticket.id); setAssignTarget(assigneeChoice(ticket)); setAssignMode("assign"); } }] : []),
+                          ...(can(P.TICKET_ASSIGN) && !isClosed ? [{ label: t("tickets.assign"), onClick: () => { setAssignTicketId(ticket.id); setAssignCurrent(ticket.assignees ?? []); setAssignMode("assign"); } }] : []),
                           // Pickup into a chosen status (only open tickets); it assigns the ticket to whoever picks it up
                           ...(can(P.TICKET_PICKUP) && isOpen ? [{ label: t("tickets.pickup"), onClick: () => { setPickupTarget(ticket); setPickupStatus(defaultStatusOf(ticketStatuses.statuses, PICKUP_STATUSES[0])?.id ?? ""); } }] : []),
                           // Agent: discard an open ticket straight from the queue (spam, duplicates)
                           ...(canDiscardFromQueue(ticket, user?.id, can) ? [{ label: t("tickets.discard"), danger: true, onClick: () => setDiscardTarget(ticket) }] : []),
                           // Agent: Transfer (only if assignee or creator, not closed)
-                          ...(!can(P.TICKET_ASSIGN) && can(P.TICKET_TRANSFER) && isAssigneeOrCreator && !isClosed ? [{ label: t("tickets.transfer"), onClick: () => { setAssignTicketId(ticket.id); setAssignTarget(assigneeChoice(ticket)); setAssignMode("transfer"); } }] : []),
+                          ...(!can(P.TICKET_ASSIGN) && can(P.TICKET_TRANSFER) && isAssigneeOrCreator && !isClosed ? [{ label: t("tickets.transfer"), onClick: () => { setAssignTicketId(ticket.id); setAssignCurrent([]); setAssignMode("transfer"); } }] : []),
                           // Agent: let go of their own ticket, back to the queue
-                          ...(!can(P.TICKET_ASSIGN) && ticket.assigneeId === user?.id && !isClosed ? [{ label: t("ticketDetail.release"), onClick: () => setReleaseTarget(ticket) }] : []),
+                          ...(!can(P.TICKET_ASSIGN) && isDirectAssignee(ticket, user?.id) && !isClosed ? [{ label: t("ticketDetail.release"), onClick: () => setReleaseTarget(ticket) }] : []),
                           ...(can(P.TICKET_DELETE) && hasDirectAccess ? [{ label: t("tickets.delete"), onClick: () => bulk.setDeleteTicketId(ticket.id), danger: true }] : []),
                         ];
                         return items;
@@ -636,7 +656,7 @@ export default function TicketsPage() {
           selected={bulk.selectedStatus}
           currentId={bulk.changeStatusTicket.statusId}
           statuses={statusesFor(ticketStatuses.statuses, statusesFrom(bulk.changeStatusTicket.status), bulk.changeStatusTicket.statusId)}
-          assigneeId={bulk.changeStatusTicket.assigneeId}
+          assigned={hasAssignees(bulk.changeStatusTicket)}
           onReopen={canReopenTicket(bulk.changeStatusTicket, can) ? () => { const id = bulk.changeStatusTicket!.id; bulk.setChangeStatusTicket(null); bulk.setSelectedStatus(""); openReopen(id); } : undefined}
           onSelect={bulk.setSelectedStatus}
           onConfirm={bulk.handleChangeStatus}
@@ -795,30 +815,44 @@ export default function TicketsPage() {
         />
       )}
 
-      {assignTicketId && workspaceSlug && (
+      {assignTicketId && workspaceSlug && assignMode === "assign" && (
+        <TicketAssigneesModal
+          workspaceSlug={workspaceSlug}
+          current={assignCurrent}
+          allowUnassign
+          t={t}
+          onClose={() => { setAssignTicketId(null); setAssignCurrent([]); }}
+          onSubmit={async (assignees) => {
+            // Refused, the modal stays open with the choice, to change it
+            try {
+              await assignTicket(workspaceSlug, assignTicketId, assignees);
+              toast.success(t(assignees.length ? "tickets.assigned" : "ticketDetail.released"));
+              fetchTickets();
+              setBoardKey((k) => k + 1);
+              setAssignTicketId(null);
+              setAssignCurrent([]);
+            } catch (error) { toast.error(t(assignErrorKey(error, "tickets.assignError"))); }
+          }}
+        />
+      )}
+
+      {assignTicketId && workspaceSlug && assignMode === "transfer" && (
         <TicketMemberPickerModal
-          mode={assignMode}
+          mode="transfer"
           workspaceSlug={workspaceSlug!}
           currentUserId={user?.id ?? ""}
-          initialTarget={assignTarget}
-          allowUnassign={!!assignTarget}
           t={t}
-          onClose={() => { setAssignTicketId(null); setAssignTarget(null); }}
+          onClose={() => { setAssignTicketId(null); setAssignCurrent([]); }}
           onSubmit={async (target) => {
             try {
-              if (assignMode === "transfer") {
-                if (!target) return;
-                await transferTicket(workspaceSlug, assignTicketId, target);
-                toast.success(t("tickets.transferred"));
-              } else {
-                await assignTicket(workspaceSlug, assignTicketId, target);
-                toast.success(t(target ? "tickets.assigned" : "ticketDetail.released"));
-              }
+              if (!target) return;
+              await transferTicket(workspaceSlug, assignTicketId, target);
+              toast.success(t("tickets.transferred"));
               fetchTickets();
               setBoardKey((k) => k + 1);
             } catch { toast.error(t("tickets.assignError")); }
             setAssignTicketId(null);
-            setAssignTarget(null);
+            setAssignCurrent([]);
           }}
         />
       )}
@@ -826,13 +860,14 @@ export default function TicketsPage() {
       {releaseTarget && workspaceSlug && (
         <ConfirmModal
           title={t("ticketDetail.releaseTitle")}
-          message={t("ticketDetail.releaseMessage")}
+          message={releaseTexts(releaseOutcome(releaseTarget.assignees, user?.id, myTeamIds), t).message}
           confirmLabel={t("ticketDetail.release")}
           onConfirm={() => {
             const id = releaseTarget.id;
+            const { done } = releaseTexts(releaseOutcome(releaseTarget.assignees, user?.id, myTeamIds), t);
             setReleaseTarget(null);
-            assignTicket(workspaceSlug, id, null)
-              .then(() => { toast.success(t("ticketDetail.released")); fetchTickets(); setBoardKey((k) => k + 1); })
+            assignTicket(workspaceSlug, id, (releaseTarget.assignees ?? []).filter((a) => !(a.type === "agent" && a.id === user?.id)))
+              .then(() => { toast.success(done); fetchTickets(); setBoardKey((k) => k + 1); })
               .catch(() => toast.error(t("tickets.assignError")));
           }}
           onCancel={() => setReleaseTarget(null)}

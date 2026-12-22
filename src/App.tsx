@@ -39,6 +39,9 @@ const WorkspaceMemberPage = lazy(() => import("@modules/workspace/pages/Workspac
 const WorkspaceContactsPage = lazy(() => import("@modules/workspace/pages/WorkspaceContactsPage"));
 const WorkspaceTagsPage = lazy(() => import("@modules/tag/pages/WorkspaceTagsPage"));
 const WorkspaceDepartmentsPage = lazy(() => import("@modules/department/pages/WorkspaceDepartmentsPage"));
+const WorkspaceTeamsPage = lazy(() => import("@modules/team/pages/WorkspaceTeamsPage"));
+const WorkspaceTeamPage = lazy(() => import("@modules/team/pages/WorkspaceTeamPage"));
+const TeamStatsPage = lazy(() => import("@modules/report/pages/TeamStatsPage"));
 const WorkspaceOrganizationsPage = lazy(() => import("@modules/organization/pages/WorkspaceOrganizationsPage"));
 const WorkspaceProjectsPage = lazy(() => import("@modules/project/pages/WorkspaceProjectsPage"));
 const WorkspaceCategoriesPage = lazy(() => import("@modules/project/pages/WorkspaceCategoriesPage"));
@@ -120,6 +123,9 @@ function workspaceRoutes(withIndex = true) {
       <Route path="invitations" element={<WorkspaceInvitationsPage />} />
       <Route path="tags" element={<WorkspaceTagsPage />} />
       <Route path="departments" element={<WorkspaceDepartmentsPage />} />
+      <Route path="teams" element={<WorkspaceTeamsPage />} />
+      <Route path="teams/:teamId" element={<WorkspaceTeamPage />} />
+      <Route path="teams/:teamId/stats" element={<TeamStatsPage />} />
       <Route path="organizations" element={<WorkspaceOrganizationsPage />} />
       <Route path="projects" element={<WorkspaceProjectsPage />} />
       <Route path="categories" element={<WorkspaceCategoriesPage />} />

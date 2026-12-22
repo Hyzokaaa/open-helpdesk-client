@@ -195,7 +195,8 @@ export default function EmailTemplateEditorPage() {
       if (result.sent) toast.success(t("emailTemplates.testSent").replace("{email}", result.to));
       else toast.warning(t("emailTemplates.testNotSent"));
     } catch (err: any) {
-      if (!err?.handled) toast.error(t("emailTemplates.testError"));
+      // The server that sends it refused it: show its answer after ours
+      if (!err?.handled) toast.error(err?.code === "test-send-failed" && err.message ? `${t("emailTemplates.testError")} ${err.message}` : t("emailTemplates.testError"));
     } finally {
       setTesting(false);
     }

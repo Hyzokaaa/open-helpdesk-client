@@ -21,7 +21,6 @@ import { isValidEmail } from "@modules/shared/domain/is-valid-email";
 import TagSelector from "@modules/tag/components/TagSelector";
 import Lightbox from "@modules/app/modules/ui/components/Lightbox/Lightbox";
 import useTranslation from "@modules/app/i18n/useTranslation";
-import useExtensions from "@modules/app/extensions/useExtensions";
 import { CustomFieldDefinition } from "@modules/custom-field/domain/custom-field-types";
 import { listCustomFields } from "@modules/custom-field/services/custom-field.service";
 import CustomFieldsForm from "@modules/custom-field/components/CustomFieldsForm";
@@ -43,7 +42,6 @@ export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, 
   const workspaceSlug = workspaceSlugProp || routeSlug;
   const navigate = useNavigate();
   const { t, tEnum, lang } = useTranslation();
-  const { handlePlanLimitError } = useExtensions();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<MiniEditorRef>(null);
 
@@ -237,7 +235,7 @@ export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, 
         );
       }
     } catch (err: any) {
-      handlePlanLimitError(err, t("ticketCreate.createError"));
+      if (!err?.handled) toast.error(t("ticketCreate.createError"));
     } finally {
       setLoading(false);
     }

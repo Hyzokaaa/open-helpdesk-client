@@ -21,7 +21,7 @@ function makeTicket(overrides: Partial<TicketSnapshot> = {}): TicketSnapshot {
     status: "open",
     categoryId: "c1",
     projectId: "p1",
-    assigneeId: "u1",
+    assignees: [{ type: "agent" as const, id: "u1" }],
     tagIds: ["t1"],
     departmentId: "d1",
     organizationId: "o1",
@@ -88,16 +88,16 @@ describe("getTicketChanges", () => {
   });
 
   it("detects assignee change with member name lookup", () => {
-    const ticket = makeTicket({ assigneeId: "u1" });
-    const draft = makeTicket({ assigneeId: "u2" });
+    const ticket = makeTicket({ assignees: [{ type: "agent" as const, id: "u1" }] });
+    const draft = makeTicket({ assignees: [{ type: "agent" as const, id: "u2" }] });
     const changes = getTicketChanges(ticket, draft, baseLookups);
     expect(changes).toHaveLength(1);
     expect(changes[0]).toEqual({ field: "ticketDetail.assignee", from: "John Doe", to: "Jane Smith" });
   });
 
   it("detects assignee removed (set to null)", () => {
-    const ticket = makeTicket({ assigneeId: "u1" });
-    const draft = makeTicket({ assigneeId: null });
+    const ticket = makeTicket({ assignees: [{ type: "agent" as const, id: "u1" }] });
+    const draft = makeTicket({ assignees: [] });
     const changes = getTicketChanges(ticket, draft, baseLookups);
     expect(changes).toHaveLength(1);
     expect(changes[0].to).toBe("—");
@@ -158,7 +158,7 @@ describe("getTicketChanges", () => {
     const draft = makeTicket({
       name: "Changed",
       priority: "critical",
-      assigneeId: "u2",
+      assignees: [{ type: "agent" as const, id: "u2" }],
       tagIds: ["t2", "t3"],
     });
     const changes = getTicketChanges(ticket, draft, baseLookups);

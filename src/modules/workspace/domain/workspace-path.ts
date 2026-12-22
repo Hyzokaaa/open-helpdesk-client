@@ -9,7 +9,7 @@
 
 /** The team's pages of a workspace, by their first segment: the routes at the root of its domain. */
 export const WORKSPACE_PAGES = [
-  "tickets", "settings", "audit-log", "members", "contacts", "invitations", "tags", "departments",
+  "tickets", "settings", "audit-log", "members", "contacts", "invitations", "tags", "departments", "teams",
   "organizations", "projects", "categories", "canned-responses", "email-rules", "custom-fields",
   "knowledge-base", "reports", "stats",
 ] as const;

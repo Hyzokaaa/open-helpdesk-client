@@ -73,3 +73,23 @@ describe("describeTicketActivity, agent notices", () => {
     expect(describeTicketActivity({ action: "ticket-team-notices-changed", metadata: {} }, t)).toBe("teamNoticesChanged");
   });
 });
+
+describe("describeTicketActivity, a department that left out whoever asked for it", () => {
+  const texts: Record<string, string> = {
+    "auditLog.feed.skippedRequesterSelf": "not to {name}, who asked",
+    "auditLog.feed.skippedRequester": "not to {name}: {requester} asked",
+    "auditLog.feed.assigneesAdded": "added",
+    "auditLog.feed.byDepartment": "by department",
+  };
+  const tt = (key: string) => texts[key] ?? key;
+  const assigned = (metadata: Record<string, unknown>) => describeTicketActivity({ action: "ticket-assigned", metadata }, tt);
+
+  it("says it was not given to the requester, alone when it went to nobody", () => {
+    expect(assigned({ reason: "department", skippedForRequester: "Ana Test (ana@acme.test)", requester: "Ana Test (ana@acme.test)" })).toBe("not to Ana Test, who asked");
+  });
+
+  it("after who got it, and names the team left out and who asked", () => {
+    expect(assigned({ reason: "department", added: "Bob Test (bob@acme.test)", skippedForRequester: "Level 1 (team)", requester: "Ana Test (ana@acme.test)" }))
+      .toBe("added Bob Test by department · not to Level 1: Ana Test asked");
+  });
+});

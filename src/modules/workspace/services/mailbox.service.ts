@@ -48,6 +48,8 @@ export interface MailboxDto {
   smtpPasswordUnreadable?: boolean;
   smtpEncryption?: string | null;
   fromName?: string | null;
+  /** The address it sends as when not its own; null: its own */
+  fromAddress?: string | null;
   /** The last email that could not go out through this mailbox's sender, until one goes out */
   lastSendError?: string | null;
   lastSendErrorAt?: string | null;

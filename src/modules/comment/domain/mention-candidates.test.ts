@@ -49,7 +49,7 @@ describe("The people the @ popup offers", () => {
 describe("The ticket's people", () => {
   it("ranks the assignee, the requester, the followers and the latest writers, once each and without oneself", () => {
     expect(ticketMentionIds({
-      assigneeId: "ana",
+      assigneeIds: ["ana"],
       reporterId: "carla",
       followerIds: ["bob", "ana"],
       commentAuthorIds: ["eva", "me", "dani", "eva"],

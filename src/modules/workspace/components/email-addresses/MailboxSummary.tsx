@@ -21,7 +21,7 @@ export function draftSummaryBlocks(draft: MailboxDraft, view: DefaultSenderView,
     // Saving an edit neither pauses nor resumes it
     isPaused: !!draft.mailbox && !draft.mailbox.isActive,
     customerNotices: { muted: draft.customerMuted },
-    replyFrom: summaryReplyFrom(draft.sending, address, view, t("emailAddresses.installationService"), t("emailAddresses.thisAddress")),
+    replyFrom: summaryReplyFrom(draft.sending, address, view, t("emailAddresses.thisAddress")),
     outboundComplete: draft.outboundComplete,
     sentCopy: sentCopySummary(draft.sentCopyOffered, draft.saveSentCopy, draft.sentFolder),
   }, t, fmt);

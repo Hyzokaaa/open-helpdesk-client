@@ -14,6 +14,8 @@ import {
   actionComplete,
   leavesUnassigned,
   listValue,
+  assignItem,
+  assignTargets,
   notifyItem,
   notifyTargets,
   overwriteWarnings,
@@ -37,6 +39,8 @@ import Textarea from "@modules/app/modules/ui/components/Textarea/Textarea";
 export interface RuleOption {
   id: string;
   name: string;
+  /** Teams only: how many of the staff are in it (none: it cannot be assigned or told) */
+  agentCount?: number;
 }
 
 /** A status a rule can put a ticket in, with what it does. */
@@ -55,6 +59,7 @@ export interface RuleFieldOption extends RuleOption {
 export interface RuleActionOptions {
   organizations: RuleOption[];
   departments: RuleOption[];
+  teams: RuleOption[];
   categories: RuleOption[];
   tags: RuleOption[];
   priorities: RuleOption[];
@@ -225,13 +230,13 @@ export default function RuleActionsEditor({ actions, onChange, options, workspac
     );
   };
 
-  /** Who an action tells, by name: a person, or a department (which tells everyone in it). */
+  /** Who an action tells or assigns to, by name: a person, a team, or a department (which tells everyone in it). */
   const notifyName = (item: string) => {
     const [target] = notifyTargets(item);
     if (!target) return notFound(item);
     if (target.kind === "user") return personName(target.id);
-    const department = options.departments.find((d) => d.id === target.id);
-    return department ? t("emailRules.notifyDepartment").replace("{name}", department.name) : notFound(target.id);
+    const group = (target.kind === "team" ? options.teams : options.departments).find((g) => g.id === target.id);
+    return group ? t(target.kind === "team" ? "emailRules.notifyTeamNamed" : "emailRules.notifyDepartment").replace("{name}", group.name) : notFound(target.id);
   };
 
   /** The value input for the chosen custom field, by the kind of value it takes. */
@@ -282,18 +287,25 @@ export default function RuleActionsEditor({ actions, onChange, options, workspac
       case "add-tags":
         return multiPick(listValue(action.value), options.tags, (ids) => update(index, { value: ids.join(",") }), index);
       case "assign-to": {
-        const chosen = action.value ? people[action.value] : undefined;
-        return (
-          <div className="flex-1 min-w-0">
-            <StaffLookupField
-              workspaceSlug={workspaceSlug}
-              value={chosen ?? null}
-              onChange={(p) => { if (p) onPersonPicked(p); update(index, { value: p?.userId }); }}
-              ariaLabel={valueName(index)}
-              placeholder={action.value && !chosen ? notFound(action.value) : t("emailRules.choose")}
-            />
-          </div>
-        );
+        // Agents and teams, as many as needed: the ticket is born assigned to all of them
+        const chosen = assignTargets(action.value);
+        const set = (items: string[]) => update(index, { value: items.join(",") || undefined });
+        return chips(chosen.map(assignItem), (item) => notifyName(notifyItem(assignTargets(item)[0])), set, index, (
+          <NotifyLookupField
+            key={`pick-${picks}`}
+            workspaceSlug={workspaceSlug}
+            teams={options.teams}
+            excludeIds={chosen.map(notifyItem)}
+            onPick={(c) => {
+              if (c.kind === "user") onPersonPicked(c.person);
+              set([...chosen, c.kind === "user" ? { kind: c.kind, id: c.person.userId } : { kind: c.kind, id: c.id }].map(assignItem));
+              pickedIn(index);
+            }}
+            placeholder={t("emailRules.choose")}
+            ariaLabel={valueName(index)}
+            autoFocus={refocusPicker === index}
+          />
+        ));
       }
       case "add-participants": {
         const chosen = listValue(action.value);
@@ -318,11 +330,12 @@ export default function RuleActionsEditor({ actions, onChange, options, workspac
           <NotifyLookupField
             key={`pick-${picks}`}
             workspaceSlug={workspaceSlug}
+            teams={options.teams}
             departments={options.departments}
             excludeIds={chosen}
             onPick={(c) => {
               if (c.kind === "user") onPersonPicked(c.person);
-              set([...chosen, notifyItem(c.kind === "user" ? { kind: "user", id: c.person.userId } : { kind: "department", id: c.id })]);
+              set([...chosen, notifyItem(c.kind === "user" ? { kind: "user", id: c.person.userId } : { kind: c.kind, id: c.id })]);
               pickedIn(index);
             }}
             placeholder={t("emailRules.choose")}

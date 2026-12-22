@@ -1,3 +1,4 @@
+import { listTeams } from "@modules/team/services/team.service";
 import { CUSTOMER_NOTICE_KINDS } from "@modules/shared/domain/customer-notices";
 import { CUSTOMER_NOTICE_WAYS, TEAM_NOTICE_EVENTS, TEAM_NOTICE_WAYS, noticeChoiceSummary } from "@modules/shared/domain/notice-choice";
 import clsx from "clsx";
@@ -31,7 +32,7 @@ import {
   reorderEmailRules,
 } from "../services/email-rule.service";
 import { compactConditions, conditionsComplete, newSet, type RuleConditionSet } from "../domain/rule-conditions";
-import { actionComplete, listValue, notificationSettingsOf, notifyTargets, statusesForRules, type RuleAction } from "../domain/rule-actions";
+import { actionComplete, assignTargets, listValue, notificationSettingsOf, notifyTargets, statusesForRules, type NotifyTarget, type RuleAction } from "../domain/rule-actions";
 import { automatedSendersConditions, automatedSendersRule, missingAutomatedSenders, withAutomatedSenders } from "../domain/automated-senders";
 import RuleConditionsEditor from "../components/RuleConditionsEditor";
 import RuleActionsEditor, { type RuleActionOptions } from "../components/RuleActionsEditor";
@@ -62,7 +63,7 @@ const COLUMNS: TableColumn[] = [
 const PRIORITIES = ["low", "medium", "high", "critical"] as const;
 
 const EMPTY_OPTIONS: RuleActionOptions = {
-  organizations: [], departments: [], categories: [], tags: [], priorities: [], statuses: [], projects: [], customFields: [],
+  organizations: [], departments: [], teams: [], categories: [], tags: [], priorities: [], statuses: [], projects: [], customFields: [],
 };
 
 type Translate = (key: any) => string;
@@ -198,10 +199,12 @@ export default function WorkspaceEmailRulesPage() {
       listTicketStatuses(workspaceSlug).catch(() => []),
       listProjects(workspaceSlug, { silent: true }).catch(() => []),
       listCustomFields(workspaceSlug).catch(() => []),
-    ]).then(([organizations, departments, categories, tags, statuses, projects, customFields]) => {
+      listTeams(workspaceSlug, { silent: true }).catch(() => []),
+    ]).then(([organizations, departments, categories, tags, statuses, projects, customFields, teams]) => {
       setOptions({
         organizations: organizations.map((o) => ({ id: o.id, name: o.reference ? `${o.name} (${o.reference})` : o.name })),
         departments: departments.map((d) => ({ id: d.id, name: d.name })),
+        teams: teams.map((team) => ({ id: team.id, name: team.name, agentCount: team.agentCount })),
         categories: categories.map((c) => ({ id: c.id, name: nameIn(c, lang) })),
         tags: tags.map((tag) => ({ id: tag.id, name: tag.name })),
         priorities: PRIORITIES.map((p) => ({ id: p, name: tEnum("priority", p) })),
@@ -234,16 +237,17 @@ export default function WorkspaceEmailRulesPage() {
       const p = people[id];
       return p ? `${p.firstName} ${p.lastName}`.trim() || p.email : t("emailRules.notFound").replace("{value}", id);
     };
+    const who = (target: NotifyTarget) => target.kind === "user" ? person(target.id)
+      : target.kind === "team" ? t("emailRules.notifyTeamNamed").replace("{name}", pick(options.teams, target.id))
+      : t("emailRules.notifyDepartment").replace("{name}", pick(options.departments, target.id));
     switch (a.type) {
       case "set-status": return `${label}: ${pick(options.statuses, a.value)}`;
       case "set-project": return `${label}: ${pick(options.projects, a.value)}`;
       case "add-participants": return `${label}: ${listValue(a.value).map(person).join(", ")}`;
-      case "notify": return `${label}: ${notifyTargets(a.value).map((target) => target.kind === "user"
-        ? person(target.id)
-        : t("emailRules.notifyDepartment").replace("{name}", pick(options.departments, target.id))).join(", ")}`;
+      case "notify": return `${label}: ${notifyTargets(a.value).map(who).join(", ")}`;
       case "set-organization": return `${label}: ${pick(options.organizations, a.value)}`;
       case "set-department": return `${label}: ${pick(options.departments, a.value)}`;
-      case "assign-to": return `${label}: ${person(a.value)}`;
+      case "assign-to": return `${label}: ${assignTargets(a.value).map(who).join(", ")}`;
       case "set-category": return `${label}: ${pick(options.categories, a.value)}`;
       case "set-priority": return `${label}: ${pick(options.priorities, a.value)}`;
       case "add-tags": return `${label}: ${a.value.split(",").map((id) => pick(options.tags, id)).join(", ")}`;

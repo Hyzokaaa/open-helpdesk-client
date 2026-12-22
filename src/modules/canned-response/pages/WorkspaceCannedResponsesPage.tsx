@@ -13,7 +13,7 @@ import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/Confir
 import usePermissions from "@modules/workspace/hooks/usePermissions";
 import { P } from "@modules/workspace/domain/permissions";
 import useTranslation from "@modules/app/i18n/useTranslation";
-import useExtensions from "@modules/app/extensions/useExtensions";
+import LoadError from "@modules/app/modules/ui/components/LoadError/LoadError";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 import {
   CannedResponse,
@@ -38,7 +38,6 @@ export default function WorkspaceCannedResponsesPage() {
   const workspaceSlug = useWorkspaceSlug();
   const { can } = usePermissions(workspaceSlug);
   const { t } = useTranslation();
-  const { isPlanLimitError, PlanGate } = useExtensions();
   const table = useTableLayout("workspace.canned-responses", COLUMNS);
   const [responses, setResponses] = useState<CannedResponse[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,7 +51,9 @@ export default function WorkspaceCannedResponsesPage() {
   const editorRef = useRef<MiniEditorRef>(null);
   const [originalTitle, setOriginalTitle] = useState("");
   const [originalContent, setOriginalContent] = useState("");
+  // The server refused the list to this person (403): no use trying again
   const [denied, setDenied] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const isDirty = title !== originalTitle || content !== originalContent;
 
@@ -67,10 +68,13 @@ export default function WorkspaceCannedResponsesPage() {
   const fetchResponses = () => {
     if (!workspaceSlug) return;
     setLoading(true);
-    listCannedResponses(workspaceSlug, { silent: true })
-      .then((res) => { setResponses(res); setDenied(false); })
+    listCannedResponses(workspaceSlug)
+      .then((res) => { setResponses(res); setDenied(false); setLoadFailed(false); })
+      // Not an empty list: the page says it could not load them and offers to try again
       .catch((err) => {
-        if (isPlanLimitError(err)) setDenied(true);
+        // A refusal with a code of its own (e.g. a suspended account) is not about this person's role
+        if (err?.status === 403 && !err?.errorCode) setDenied(true);
+        else setLoadFailed(true);
       })
       .finally(() => setLoading(false));
   };
@@ -130,15 +134,6 @@ export default function WorkspaceCannedResponsesPage() {
     toast.success(t("cannedResponses.deleted"));
   };
 
-  if (denied) {
-    return (
-      <div className="w-full">
-        <h2 className="text-lg font-body-bold text-heading mb-4">{t("cannedResponses.title")}</h2>
-        <PlanGate message={t("planLimit.cannedResponsesBlocked")} />
-      </div>
-    );
-  }
-
   return (
     <div className="w-full">
       <div className="flex items-center justify-between mb-4">
@@ -156,6 +151,12 @@ export default function WorkspaceCannedResponsesPage() {
         <div className="flex justify-center py-12">
           <Spinner width={24} />
         </div>
+      ) : denied ? (
+        <div className="text-center py-12">
+          <p className="text-sm text-muted">{t("cannedResponses.noPermission")}</p>
+        </div>
+      ) : loadFailed ? (
+        <LoadError message={t("cannedResponses.loadError")} onRetry={fetchResponses} />
       ) : responses.length === 0 ? (
         <EmptyState bordered icon="cannedResponses" title={t("emptyState.cannedResponses.title")} description={t("emptyState.cannedResponses.description")} />
       ) : (

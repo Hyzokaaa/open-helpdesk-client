@@ -1,3 +1,4 @@
+import { type TicketAssigneeRef, sameAssigneeRefs } from "./ticket-assignees";
 import { isSameRichText, summarizeRichText } from "./normalize-rich-text";
 
 export interface TicketSnapshot {
@@ -9,7 +10,8 @@ export interface TicketSnapshot {
   statusId?: string;
   categoryId: string | null;
   projectId: string | null;
-  assigneeId: string | null;
+  /** Agents and teams, as references. */
+  assignees: TicketAssigneeRef[];
   tagIds: string[];
   departmentId: string | null;
   organizationId: string | null;
@@ -40,6 +42,8 @@ export interface ChangeLookups {
   organizations: LookupItem[];
   customFieldDefs: CustomFieldDef[];
   getMemberName: (id: string) => string;
+  /** A team by id; left out, teams show as "—" (older callers). */
+  getTeamName?: (id: string) => string;
   t: (key: string) => string;
   tEnum: (prefix: string, value: string) => string;
   /** A status by its workspace name; left out, its behaviour. */
@@ -64,6 +68,7 @@ export function getTicketChanges(
   lookups: ChangeLookups,
 ): FieldChange[] {
   const { t, tEnum, getMemberName, projects, categories, tags, departments, organizations, customFieldDefs } = lookups;
+  const getTeamName = lookups.getTeamName ?? (() => "—");
   const changes: FieldChange[] = [];
 
   if (draft.name !== original.name) {
@@ -96,12 +101,9 @@ export function getTicketChanges(
     changes.push({ field: t("ticketDetail.category"), from: findName(categories, original.categoryId), to: findName(categories, draft.categoryId) });
   }
 
-  if (draft.assigneeId !== original.assigneeId) {
-    changes.push({
-      field: t("ticketDetail.assignee"),
-      from: original.assigneeId ? getMemberName(original.assigneeId) : "—",
-      to: draft.assigneeId ? getMemberName(draft.assigneeId) : "—",
-    });
+  if (!sameAssigneeRefs(draft.assignees, original.assignees)) {
+    const names = (list: TicketAssigneeRef[]) => list.map((a) => (a.type === "agent" ? getMemberName(a.id) : getTeamName(a.id))).join(", ") || "—";
+    changes.push({ field: t("ticketDetail.assignee"), from: names(original.assignees), to: names(draft.assignees) });
   }
 
   if (JSON.stringify(draft.tagIds) !== JSON.stringify(original.tagIds)) {

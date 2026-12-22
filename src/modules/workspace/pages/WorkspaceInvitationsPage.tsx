@@ -1,3 +1,4 @@
+import { getWorkspace } from "../services/workspace.service";
 import { resendInvitationAndNotify } from "../components/resend-invitation";
 import { useEffect, useState } from "react";
 import clsx from "clsx";
@@ -18,7 +19,6 @@ import {
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import useConfig from "@modules/app/hooks/useConfig";
-import { getEmailSender } from "../services/email-sender.service";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 
 import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
@@ -49,7 +49,8 @@ export default function WorkspaceInvitationsPage() {
 
   useEffect(() => {
     if (workspaceSlug) {
-      getEmailSender(workspaceSlug).then((s) => setHasWorkspaceSender(!!s)).catch(() => {});
+      // Its settings are for its admins: whoever invites learns from the workspace whether it has its own sender
+      getWorkspace(workspaceSlug, { silent: true }).then((w) => setHasWorkspaceSender(!!w.hasEmailSender)).catch(() => {});
     }
   }, [workspaceSlug]);
 

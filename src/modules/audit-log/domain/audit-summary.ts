@@ -44,6 +44,7 @@ const FIELD_KEYS: Record<string, string> = {
   trackEvents: "auditLog.field.trackEvents",
   shareWithInstallation: "auditLog.field.shareWithInstallation",
   description: "auditLog.field.description",
+  newTickets: "auditLog.field.newTickets",
   slug: "auditLog.field.slug",
   color: "auditLog.field.color",
   title: "auditLog.field.title",
@@ -94,6 +95,12 @@ const FIELD_KEYS: Record<string, string> = {
   subject: "auditLog.field.subject",
   type: "auditLog.field.type",
   via: "auditLog.field.via",
+  server: "auditLog.field.via",
+  mailServer: "auditLog.field.mailServer",
+  from: "auditLog.field.from",
+  address: "auditLog.field.address",
+  sent: "auditLog.field.emailSent",
+  lang: "auditLog.field.lang",
   reason: "auditLog.field.reason",
   error: "auditLog.field.error",
   errorCode: "auditLog.field.errorCode",
@@ -301,7 +308,10 @@ export function isSkippedEmailSend(action: string, metadata: Record<string, unkn
 
 /** The translation key of an entry's action: a send left out on purpose says it was not sent */
 export function actionLabelKey(action: string, metadata: Record<string, unknown> | null | undefined): string {
-  return isSkippedEmailSend(action, metadata) ? "auditLog.action.email-not-sent" : `auditLog.action.${action}`;
+  if (isSkippedEmailSend(action, metadata)) return "auditLog.action.email-not-sent";
+  // A template test that did not leave says so, not "sent"
+  if (action === "email-template-test-sent" && metadata?.sent === false) return "auditLog.action.email-template-test-not-sent";
+  return `auditLog.action.${action}`;
 }
 
 /** Why an email was not sent, in the reader's language, naming the customer email turned off on the ticket */
@@ -367,6 +377,7 @@ export function metadataValueLabel(key: string, value: unknown, t: (key: any) =>
   if (key === "notice") return codeLabel("customerNotices.kind", value, t);
   if (key === "type") return codeLabel("auditLog.emailType", value, t);
   if (key === "via") return codeLabel("auditLog.emailVia", value, t);
+  if (key === "server") return codeLabel("auditLog.testServer", value, t);
   if (key === "priority" || key === "status" || key === "role") return codeLabel(`enum.${key}`, value, t);
   // A ticket status's behaviour reads as the status of that name the reader knows
   if (key === "behaviour") return codeLabel("enum.status", value, t);
@@ -412,6 +423,15 @@ export function emailTemplateSummary(action: string, metadata: Record<string, un
   if (action === "email-template-test-sent") {
     const to = emailList(metadata.to, t);
     if (to) parts.push(`${t("auditLog.summary.to")}: ${to}`);
+    // Whose server it went through and as whom, then why it did not leave
+    if (typeof metadata.server === "string") parts.push(codeLabel("auditLog.testServer", metadata.server, t));
+    if (typeof metadata.from === "string" && metadata.from) parts.push(`${t("auditLog.summary.from")}: ${metadata.from}`);
+    if (metadata.sent === false) {
+      const reason = emailReasonText(metadata, t);
+      const error = typeof metadata.error === "string" ? mailErrorText(metadata.error, "smtp", t).text.slice(0, 80) : null;
+      const why = [reason, error].filter(Boolean).join(": ");
+      if (why) parts.push(why);
+    }
   }
   return parts.length > 0 ? parts.join(" — ") : null;
 }

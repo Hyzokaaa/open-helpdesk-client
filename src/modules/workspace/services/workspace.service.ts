@@ -5,6 +5,7 @@ import type { PreferenceValues } from "@modules/user/domain/preference-options";
 import type { CustomerNoticeKind } from "@modules/shared/domain/customer-notices";
 import type { SignupMethod, SignupSourceInfo } from "@modules/admin/domain/signup-origin";
 import { trackEvent } from "@modules/analytics/domain/analytics";
+import { isMissingWorkspace } from "../domain/workspace-slug-cache";
 
 export interface Workspace {
   id: string;
@@ -70,6 +71,8 @@ export interface WorkspaceDetail {
   isOwner?: boolean;
   /** Members in each role, for whoever may see the members; null for the rest, missing on older servers. */
   memberCounts?: Record<WorkspaceRoleName, number> | null;
+  /** Whether it sends email from its own sender: whoever invites needs it, its settings are for its admins */
+  hasEmailSender?: boolean;
 }
 
 export type WorkspaceRoleName = "admin" | "supervisor" | "agent" | "user";
@@ -130,13 +133,18 @@ export async function getWorkspace(slug: string, options?: { silent?: boolean })
   return res.data;
 }
 
-/** The current address of a workspace reached by an old one; null when the caller may not know it. */
+/**
+ * The current address of a workspace reached by an old one; null when the server says there is
+ * none for the caller (unknown, or not theirs). Any other failure (no connection, say) is thrown:
+ * it tells nothing about the workspace.
+ */
 export async function resolveWorkspaceSlug(slug: string): Promise<string | null> {
   try {
     const res = await http.get<{ slug: string }>(`/workspaces/resolve-slug?slug=${encodeURIComponent(slug)}`, { headers: { "X-Silent-Errors": "true" } });
     return res.data.slug;
-  } catch {
-    return null;
+  } catch (error) {
+    if (isMissingWorkspace(error)) return null;
+    throw error;
   }
 }
 

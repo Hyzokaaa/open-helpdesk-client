@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/ConfirmModal";
 import useTranslation from "@modules/app/i18n/useTranslation";
-import useExtensions from "@modules/app/extensions/useExtensions";
+import type { HttpResponseError } from "@modules/app/modules/http/domain/http";
 import { sanitizeHtml } from "@modules/app/security/sanitize-html";
 import {
   AI_TEXT_MAX_LENGTH,
@@ -37,7 +37,6 @@ interface Props {
  */
 export default function TicketAiResults({ workspaceSlug, ticketId, description, language, canAsk, canEditDescription, nameOf, onDescriptionChanged }: Props) {
   const { t } = useTranslation();
-  const { isPlanLimitError, handlePlanLimitError } = useExtensions();
   const [results, setResults] = useState<TicketAiResult[]>([]);
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -65,8 +64,8 @@ export default function TicketAiResults({ workspaceSlug, ticketId, description, 
       await requestTicketAiResult(workspaceSlug, ticketId, action.kind, "language" in action ? action.language : undefined);
       load();
     } catch (error) {
-      if (isPlanLimitError(error)) handlePlanLimitError(error);
-      else toast.error(t("ticketDetail.aiFailed"));
+      // A refusal the app already explained (e.g. the AI allowance) gets no second message
+      if (!(error as HttpResponseError)?.handled) toast.error(t("ticketDetail.aiFailed"));
     } finally {
       setAsking(null);
     }

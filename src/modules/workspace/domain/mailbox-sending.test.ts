@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  sendsAsOtherAddress,
   sendingProblems,
   modesLockedBySender,
   sendTestRequired,
@@ -53,7 +54,7 @@ describe("modes", () => {
 
   it("sends as itself unless it uses the default sender", () => {
     expect(sendsAsItself("workspace")).toBe(false);
-    expect(sendsAsItself("workspace-as-address")).toBe(true);
+    expect(sendsAsItself("workspace-as-address")).toBe(false);
     expect(sendsAsItself("own-smtp")).toBe(true);
   });
 });
@@ -83,7 +84,7 @@ describe("initialSendingForm", () => {
 
   it("opens an existing address on the mode it saved", () => {
     expect(initialSendingForm(savedDefault, imap).sendMode).toBe("workspace");
-    expect(initialSendingForm({ ...savedDefault, sendMode: "workspace-as-address" }, imap).sendMode).toBe("workspace-as-address");
+    expect(initialSendingForm({ ...savedDefault, sendMode: "own-smtp", smtpHost: "smtp.example.com", smtpPort: 465 }, imap).sendMode).toBe("own-smtp");
   });
 
   it("ticks the receiving account only when no account of its own was saved", () => {
@@ -133,6 +134,24 @@ describe("smtpPasswordSource", () => {
   });
 });
 
+describe("sending as another address", () => {
+  it("sends only the address it changed to, lower-cased; emptying it sends null", () => {
+    expect(buildSendingPatch(savedOwnAccount, form(savedOwnAccount, { fromAddress: " NoReply@Example.com " })).fromAddress).toBe("noreply@example.com");
+    expect(buildSendingPatch({ ...savedOwnAccount, fromAddress: "noreply@example.com" }, form({ ...savedOwnAccount, fromAddress: "noreply@example.com" }, { fromAddress: "" })).fromAddress).toBeNull();
+    expect(buildSendingPatch(savedOwnAccount, form(savedOwnAccount)).fromAddress).toBeUndefined();
+  });
+
+  it("counts as another address only when it is not its own", () => {
+    expect(sendsAsOtherAddress("noreply@example.com", "support@example.com")).toBe(true);
+    expect(sendsAsOtherAddress(" SUPPORT@example.com", "support@example.com")).toBe(false);
+    expect(sendsAsOtherAddress("", "support@example.com")).toBe(false);
+  });
+
+  it("marks the form changed when it is typed", () => {
+    expect(sendingFormChanged(form(savedOwnAccount), form(savedOwnAccount, { fromAddress: "noreply@example.com" }))).toBe(true);
+  });
+});
+
 describe("buildSendingPatch", () => {
   it("is empty when nothing changed", () => {
     expect(buildSendingPatch(savedSame, form(savedSame))).toEqual({});
@@ -167,8 +186,8 @@ describe("buildSendingPatch", () => {
 
 describe("buildTestSenderBody", () => {
   it("only names the mode outside its own server", () => {
-    expect(buildTestSenderBody(savedDefault, form(savedDefault, { sendMode: "workspace-as-address" }), { mailboxId: "m1", imapPass: "" }))
-      .toEqual({ mailboxId: "m1", sendMode: "workspace-as-address" });
+    expect(buildTestSenderBody(savedDefault, form(savedDefault, { sendMode: "workspace" }), { mailboxId: "m1", imapPass: "" }))
+      .toEqual({ mailboxId: "m1", sendMode: "workspace" });
   });
 
   it("signs in as the IMAP user with the saved IMAP password, or the one typed and not saved yet", () => {
@@ -292,7 +311,6 @@ describe("completeOwnOutbound", () => {
   it("is a connection of its own with nothing missing", () => {
     expect(completeOwnOutbound(null, form(null))).toBe(true);
     expect(completeOwnOutbound(savedOwnAccount, form(savedOwnAccount))).toBe(true);
-    expect(completeOwnOutbound(savedDefault, form(savedDefault, { sendMode: "workspace-as-address" }))).toBe(true);
   });
 
   it("is not one with something missing", () => {
@@ -379,23 +397,20 @@ describe("unavailableSendModes", () => {
     expect(unavailableSendModes("own", "own-smtp", null)).toEqual([]);
   });
 
-  it("needs a server of its own to send through it; the installation's service is enough to reply as it", () => {
-    expect(unavailableSendModes("installation", "own-smtp", null)).toEqual(["workspace-as-address"]);
-  });
-
-  it("offers neither without any sender, for a new mailbox", () => {
-    expect(unavailableSendModes("none", "own-smtp", null)).toEqual(["workspace-as-address", "workspace"]);
+  it("does not offer replying as the workspace sender without one of its own: a mailbox never sends as the installation", () => {
+    expect(unavailableSendModes("installation", "own-smtp", null)).toEqual(["workspace"]);
+    expect(unavailableSendModes("none", "own-smtp", null)).toEqual(["workspace"]);
   });
 
   it("keeps the way chosen now selectable, so a mailbox is never shown on a disabled option", () => {
-    expect(unavailableSendModes("none", "workspace", null)).toEqual(["workspace-as-address"]);
+    expect(unavailableSendModes("none", "workspace", null)).toEqual([]);
   });
 
   it("keeps the way an existing mailbox was saved with, also after choosing another, so it can go back to it", () => {
-    expect(unavailableSendModes("none", "own-smtp", { sendMode: "workspace-as-address" })).toEqual(["workspace"]);
-    expect(unavailableSendModes("none", "own-smtp", { sendMode: "workspace" })).toEqual(["workspace-as-address"]);
+    expect(unavailableSendModes("none", "own-smtp", { sendMode: "workspace" })).toEqual([]);
     // An older server says nothing: it replied as the workspace sender
-    expect(unavailableSendModes("none", "own-smtp", { sendMode: null })).toEqual(["workspace-as-address"]);
+    expect(unavailableSendModes("none", "own-smtp", { sendMode: null })).toEqual([]);
+    expect(unavailableSendModes("installation", "own-smtp", { sendMode: "own-smtp" })).toEqual(["workspace"]);
   });
 });
 
@@ -427,7 +442,7 @@ describe("sendTestRequired", () => {
   });
   it("never while nothing is sent, nor through the workspace sender", () => {
     expect(sendTestRequired(opened(), opened(), { ...editing, adding: true, unused: true })).toBe(false);
-    expect(sendTestRequired(opened(), { ...opened(), sendMode: "workspace-as-address" }, { ...editing, adding: true })).toBe(false);
+    expect(sendTestRequired(opened(), { ...opened(), sendMode: "workspace" }, { ...editing, adding: true })).toBe(false);
   });
   it("editing, only once the way it signs in changed", () => {
     expect(sendTestRequired(opened(), opened(), editing)).toBe(false);
@@ -445,7 +460,7 @@ describe("sendTestRequired", () => {
 
 describe("modesLockedBySender", () => {
   it("keeps the workspace sender on its own server: the other ways are locked", () => {
-    expect(modesLockedBySender(true, "own-smtp")).toEqual(["workspace-as-address", "workspace"]);
+    expect(modesLockedBySender(true, "own-smtp")).toEqual(["workspace"]);
   });
   it("locks nothing for any other mailbox", () => {
     expect(modesLockedBySender(false, "own-smtp")).toEqual([]);

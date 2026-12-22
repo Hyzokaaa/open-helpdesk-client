@@ -10,6 +10,7 @@ import SettingsMenuSearch from "@modules/settings/components/SettingsMenuSearch"
 import useMediaQuery from "@modules/app/hooks/useMediaQuery";
 import { revealField } from "@modules/settings/components/reveal-field";
 import { ACCOUNT_PAGES } from "../domain/account-pages";
+import useVisibleNavItems from "@modules/app/extensions/useVisibleNavItems";
 
 
 /**
@@ -24,17 +25,18 @@ export default function AccountLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const confirmLeave = useLeaveGuard();
+  const extraNav = useVisibleNavItems(extraSettingsNav);
 
   const pages = [
     ...ACCOUNT_PAGES.map((p) => ({ path: p.id, label: t(p.title), group: p.group })),
     // Pages an extension adds (billing in the cloud) sit with the person's own ones, or in a group of their own
-    ...extraSettingsNav.map((item) => ({ path: item.path, label: t(item.label as any), group: item.group ?? "me" })),
+    ...extraNav.map((item) => ({ path: item.path, label: t(item.label as any), group: item.group ?? "me" })),
   ];
-  const extensionGroups = [...new Set(extraSettingsNav.flatMap((item) => (item.group ? [item.group] : [])))];
+  const extensionGroups = [...new Set(extraNav.flatMap((item) => (item.group ? [item.group] : [])))];
   // The search looks through the account's own pages, fields included, and an extension's by their name
   const sections: MenuSection[] = [
     ...ACCOUNT_PAGES,
-    ...extraSettingsNav.map((item) => ({ id: item.path, group: item.group ?? "me", keywords: [t(item.label as any)], fields: [] })),
+    ...extraNav.map((item) => ({ id: item.path, group: item.group ?? "me", keywords: [t(item.label as any)], fields: [] })),
   ];
   const rootRef = useRef<HTMLDivElement>(null);
   // Beside the menu it heads the page; narrow, under the title. Only one, so "/" has one place to go
@@ -55,6 +57,9 @@ export default function AccountLayout() {
     { id: "workspaces", title: t("sidebar.workspaces") },
   ];
   const current = pages.find((p) => location.pathname === p.path || location.pathname.startsWith(p.path + "/"))?.path ?? null;
+  // Read from every page, visible or not yet known: the width does not change while the menu asks who sees what
+  const at = (path: string) => location.pathname === path || location.pathname.startsWith(path + "/");
+  const fullWidth = !!(ACCOUNT_PAGES.find((p) => at(p.id))?.fullWidth || extraSettingsNav.find((item) => at(item.path))?.fullWidth);
   const fullName = user ? `${user.firstName} ${user.lastName}`.trim() : "";
 
   return (
@@ -80,7 +85,7 @@ export default function AccountLayout() {
         />
       </div>
       {/* Pages with tables take the whole width; the forms keep a readable column */}
-      <div className={ACCOUNT_PAGES.find((p) => p.id === current)?.fullWidth ? "min-w-0" : "min-w-0 max-w-3xl"}>
+      <div className={fullWidth ? "min-w-0" : "min-w-0 max-w-3xl"}>
         {wide && (
           <div className="max-w-md mb-5">
             <SettingsMenuSearch sections={sections} title={(id) => pages.find((p) => p.path === id)?.label ?? id} onSelect={choose} />

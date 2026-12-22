@@ -49,3 +49,19 @@ export async function getUserStats(
   const res = await http.get<UserStatsData>(`${path}${parts.length ? `?${parts.join("&")}` : ""}`);
   return res.data;
 }
+
+/** A team's statistics: the tickets assigned to it. */
+export interface TeamStatsData {
+  team: { id: string; name: string; description: string | null };
+  overview: Pick<UserStatsOverview, "resolvedTotal" | "resolvedPeriod" | "totalAssigned" | "activeTickets" | "avgResolutionTimeHours" | "avgFirstResponseTimeHours" | "csatScore" | "csatResponseCount">;
+  ticketsByStatus: TicketsByStatusRow[];
+  resolutionTrend: { date: string; resolved: number }[];
+}
+
+export async function getTeamStats(workspaceSlug: string, teamId: string, dateFrom: string, dateTo: string): Promise<TeamStatsData> {
+  const parts: string[] = [];
+  if (dateFrom) parts.push(`dateFrom=${dateFrom}`);
+  if (dateTo) parts.push(`dateTo=${dateTo}`);
+  const res = await http.get<TeamStatsData>(`/workspaces/${workspaceSlug}/team-stats/${teamId}${parts.length ? `?${parts.join("&")}` : ""}`);
+  return res.data;
+}

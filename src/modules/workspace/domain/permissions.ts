@@ -62,6 +62,8 @@ export const P = {
 
   DEPARTMENT_MANAGE: "department.manage",
   DEPARTMENT_VIEW: "department.view",
+  TEAM_MANAGE: "team.manage",
+  TEAM_VIEW: "team.view",
 
   ORGANIZATION_MANAGE: "organization.manage",
   ORGANIZATION_VIEW: "organization.view",

@@ -1,3 +1,6 @@
+import { type TicketAssigneeRef, type TicketAssigneeView, assigneeName, directAgentIds, refsOf } from "../domain/ticket-assignees";
+import AssigneeStack from "./AssigneeStack";
+import TicketAssigneesModal from "./TicketAssigneesModal";
 import { useEffect, useId, useRef, useState } from "react";
 import clsx from "clsx";
 import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
@@ -16,7 +19,8 @@ export interface ReopenTicketTarget {
   ticketNumber: string;
   name: string;
   status: string;
-  assigneeId: string | null;
+  /** Who it is assigned to: a reopen goes back to them unless another person is chosen. */
+  assignees?: TicketAssigneeView[];
   resolvedById: string | null;
   resolvedAt: string | null;
   /** Whether whoever resolved it left a comment then; unknown when left out. */
@@ -24,7 +28,6 @@ export interface ReopenTicketTarget {
   /** Its people still in the workspace, with their role: who is still on the team. */
   people?: Record<string, PersonCard>;
   /** The names the ticket carries, also of those who left. */
-  assignee?: PersonSummary | null;
   resolvedBy?: PersonSummary | null;
 }
 
@@ -38,7 +41,7 @@ interface Props {
   droppedOn?: string;
   /** The workspace's statuses, to choose the one it goes back to. */
   statuses: TicketStatusDto[];
-  onConfirm: (data: { reason: TicketReopenReason; note: string; assigneeId?: string | null; status: ReopenTarget; statusId?: string }) => Promise<void>;
+  onConfirm: (data: { reason: TicketReopenReason; note: string; assignees?: TicketAssigneeRef[]; status: ReopenTarget; statusId?: string }) => Promise<void>;
   onCancel: () => void;
 }
 
@@ -66,11 +69,12 @@ export default function ReopenTicketModal({ ticket, workspaceSlug, canChooseAssi
     if (!userId) return null;
     const p = people[userId]
       ?? (picked?.userId === userId ? picked : undefined)
-      ?? [ticket.assignee, ticket.resolvedBy].find((s) => s?.id === userId);
+      ?? (ticket.assignees ?? []).flatMap((a) => (a.type === "agent" && a.id === userId ? [{ firstName: a.firstName ?? "", lastName: a.lastName ?? "" }] : []))[0]
+      ?? (ticket.resolvedBy?.id === userId ? ticket.resolvedBy : undefined);
     return p ? `${p.firstName} ${p.lastName}`.trim() : null;
   };
   // Whoever had it, or resolved it, if still on the team; otherwise the queue
-  const defaultAssignee = [ticket.assigneeId, ticket.resolvedById].find(onTeam) ?? null;
+  const defaultAssignee = [...directAgentIds(ticket), ticket.resolvedById].find(onTeam) ?? null;
   // Where it goes follows the column it was dropped on; who takes it, whoever had it
   const options = statusesFor(statuses, reopenTargetsFor(canChooseAssignee));
   const [targetId, setTargetId] = useState<string>(() => initialReopenStatus(options, droppedOn, canChooseAssignee));
@@ -78,10 +82,13 @@ export default function ReopenTicketModal({ ticket, workspaceSlug, canChooseAssi
   useEffect(() => { if (!targetId && options.length) setTargetId(initialReopenStatus(options, droppedOn, canChooseAssignee)); }, [options.length]);
   const targetStatus = options.find((s) => s.id === targetId);
   const target = (targetStatus?.behaviour ?? "in-progress") as ReopenTarget;
-  const [assignee, setAssignee] = useState<string>(defaultAssignee ?? "");
-  const assigneeChoice: StaffChoice | null = !assignee ? null
-    : picked?.userId === assignee ? picked
-    : people[assignee] ? { ...people[assignee], email: people[assignee].email ?? undefined } : null;
+  // Who takes it: whoever had it still on the team (agents and teams), else who resolved it, else nobody
+  const [chosen, setChosen] = useState<TicketAssigneeView[]>(() => {
+    const kept = (ticket.assignees ?? []).filter((a) => a.type === "team" || onTeam(a.id));
+    if (kept.length) return kept;
+    return defaultAssignee ? [{ type: "agent", id: defaultAssignee, firstName: people[defaultAssignee]?.firstName, lastName: people[defaultAssignee]?.lastName }] : [];
+  });
+  const [choosing, setChoosing] = useState(false);
 
   useEffect(() => { firstRadio.current?.focus(); }, []);
 
@@ -89,8 +96,9 @@ export default function ReopenTicketModal({ ticket, workspaceSlug, canChooseAssi
   const valid = !!reason && length >= REOPEN_NOTE_MIN_LENGTH;
   const resolver = nameOf(ticket.resolvedById);
   // The queue takes nobody
-  const goesTo = target === "open" ? null : assignee || null;
-  const notified = [...new Set([goesTo, ticket.resolvedById].filter((u): u is string => !!u))].map(nameOf).filter(Boolean).join(", ");
+  const goesTo = target === "open" ? [] : chosen;
+  const goesToNames = goesTo.map((a) => (a.type === "agent" ? nameOf(a.id) ?? assigneeName(a) : assigneeName(a))).filter(Boolean).join(", ");
+  const notified = [...new Set([...goesTo.map((a) => (a.type === "agent" ? nameOf(a.id) ?? assigneeName(a) : assigneeName(a))), nameOf(ticket.resolvedById)].filter(Boolean))].join(", ");
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,7 +111,9 @@ export default function ReopenTicketModal({ ticket, workspaceSlug, canChooseAssi
         note: note.trim(),
         status: target,
         ...(targetStatus && { statusId: targetStatus.id }),
-        ...(canChooseAssignee && target !== "open" && goesTo !== defaultAssignee ? { assigneeId: goesTo } : {}),
+        // Choosing someone else gives it to them alone; left as it was, it goes back to whoever had it
+        // Always the list shown: what the form says is what happens
+        ...(canChooseAssignee && target !== "open" ? { assignees: refsOf(goesTo) } : {}),
       });
     } finally {
       setSaving(false);
@@ -198,22 +208,29 @@ export default function ReopenTicketModal({ ticket, workspaceSlug, canChooseAssi
           ) : canChooseAssignee ? (
             <div className="flex items-center gap-2 text-secondary-text">
               <span id={`${id}-assignee`} className="w-24 shrink-0">{t("reopen.assignedTo")}</span>
-              <div className="flex-1 min-w-0">
-                <StaffLookupField
-                  workspaceSlug={workspaceSlug}
-                  value={assigneeChoice}
-                  onChange={(p) => { setPicked(p); setAssignee(p?.userId ?? ""); }}
-                  placeholder={t("reopen.chooseSomeone")}
-                  ariaLabel={t("reopen.assignedTo")}
-                />
+              <div className="flex-1 min-w-0 flex items-center gap-2">
+                <AssigneeStack assignees={goesTo} size="xs" />
+                <span className="truncate">{goesToNames || "—"}</span>
               </div>
-              {assignee && assignee === ticket.resolvedById && <span className="text-xs text-muted shrink-0">({t("reopen.whoResolved")})</span>}
+              <button type="button" className="text-xs text-primary hover:underline cursor-pointer shrink-0" onClick={() => setChoosing(true)}>{t("reopen.chooseSomeone")}</button>
             </div>
-          ) : goesTo ? (
-            <p className="text-secondary-text">{t("reopen.assignedTo")} {nameOf(goesTo)}</p>
+          ) : goesTo.length ? (
+            <p className="text-secondary-text">{t("reopen.assignedTo")} {goesToNames}</p>
           ) : null}
+          {choosing && (
+            <TicketAssigneesModal
+              workspaceSlug={workspaceSlug}
+              current={chosen}
+              t={t}
+              onClose={() => setChoosing(false)}
+              onSubmit={async (_refs, named) => {
+                setChosen(named);
+                setChoosing(false);
+              }}
+            />
+          )}
           {/* Work needs somebody: with nobody to take it, it lands in the queue, as the backend does */}
-          {target !== "open" && !goesTo && (
+          {target !== "open" && !goesTo.length && (
             <p className="text-xs text-amber-800 dark:text-amber-300">{t("reopen.nobodyGoesToQueue")}</p>
           )}
         </div>

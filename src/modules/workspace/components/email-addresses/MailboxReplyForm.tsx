@@ -8,8 +8,9 @@ import Checkbox from "@modules/app/modules/ui/components/Checkbox/Checkbox";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import ConnectionTestResult, { ConnectionErrorCode } from "@modules/workspace/components/ConnectionTestResult";
-import { MAILBOX_SEND_MODES, MailboxSendMode, buildTestSenderBody, fromPreview, imapPasswordReusable, isValidPort, modesLockedBySender, sendModeOf, smtpPasswordSource, unavailableSendModes } from "@modules/workspace/domain/mailbox-sending";
+import { MAILBOX_SEND_MODES, MailboxSendMode, buildTestSenderBody, fromPreview, imapPasswordReusable, isValidPort, modesLockedBySender, sendModeOf, sendsAsOtherAddress, smtpPasswordSource, unavailableSendModes } from "@modules/workspace/domain/mailbox-sending";
 import { mailErrorText } from "@modules/workspace/domain/mail-error-text";
+import { isValidEmail } from "@modules/shared/domain/is-valid-email";
 import type { MailboxDraft } from "@modules/workspace/hooks/useMailboxDraft";
 import type { DefaultSenderView } from "@modules/workspace/domain/email-addresses";
 import { testMailboxSender } from "../../services/mailbox.service";
@@ -72,19 +73,18 @@ export default function MailboxReplyForm({ slug, draft, defaultSenderView, onOpe
   const portInvalid = !portError && sending.smtpPort.trim() !== "" && !isValidPort(sending.smtpPort);
 
   const mode = sending.sendMode;
-  // Only a server of the workspace's own can send as this address; until one is known the option stays off
+  // A mailbox replies as the workspace's own sender or not at all: never as the installation
   const hasDefaultSender = defaultSenderView.kind === "own";
-  // Without any sender, replying as the default sender sends nothing: said in the danger colour
-  const defaultSendsNothing = defaultSenderView.kind === "none";
-  const defaultFrom = defaultSenderView.kind === "own"
-    ? defaultSenderView.from
-    : defaultSenderView.kind === "installation" && defaultSenderView.from
-      ? t("emailAddresses.installationAddress").replace("{address}", defaultSenderView.from)
-      : t("emailAddresses.installationService");
+  // Without it, replying as the workspace sender sends nothing: said in the danger colour
+  const defaultSendsNothing = !hasDefaultSender;
+  const defaultFrom = defaultSenderView.kind === "own" ? defaultSenderView.from : "";
   const sameServer = imapPasswordReusable(sending.smtpHost, sending.imapHost);
   const passwordSource = smtpPasswordSource(mailbox, sending);
   const address = draft.address.trim();
-  const sees = fromPreview(sending.fromName, address, t("emailAddresses.thisAddress"));
+  // Another address it sends as (a noreply…): what customers see, no alias replies, no copy kept here
+  const sendsAsOther = mode === "own-smtp" && sendsAsOtherAddress(sending.fromAddress, address);
+  const fromAddressInvalid = sendsAsOther && !isValidEmail(sending.fromAddress.trim());
+  const sees = fromPreview(sending.fromName, sendsAsOther ? sending.fromAddress.trim().toLowerCase() : address, t("emailAddresses.thisAddress"));
   // A failure belongs to the way of sending that had it: shown while that is still the one chosen
   const showFailure = !!mailbox?.lastSendError && mode !== "workspace" && mode === sendModeOf(mailbox.sendMode);
   const failure = showFailure ? mailErrorText(mailbox!.lastSendError!, "smtp", t) : null;
@@ -130,7 +130,7 @@ export default function MailboxReplyForm({ slug, draft, defaultSenderView, onOpe
           {failure?.detail && <p className="text-xs opacity-80 mt-0.5">{t("connectionError.detail")}: {failure.detail}</p>}
         </div>
       )}
-      {mode === "workspace-as-address" && !hasDefaultSender && (
+      {mode === "workspace" && !hasDefaultSender && (
         <div role="alert" className="mb-4 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs text-red-700 dark:text-red-300">
           <p className="font-body-semibold">{t("emailAddresses.reply.noServerTitle")}</p>
           <p>{t("emailAddresses.reply.noServerText")} {link(t("emailAddresses.reply.setUpDefault"))}</p>
@@ -186,7 +186,7 @@ export default function MailboxReplyForm({ slug, draft, defaultSenderView, onOpe
         {/* Full opacity and outside the disabled options, so the way out is readable and reachable */}
         {unavailable.length > 0 && lockedBySender.length === 0 && (
           <p id={needsSenderId} className="text-xs text-amber-800 dark:text-amber-300 mt-2">
-            {t(unavailable.length === 1 ? "emailAddresses.reply.needsSender.one" : "emailAddresses.reply.needsSender.two")}{" "}
+            {t("emailAddresses.reply.needsSender.one")}{" "}
             {onOpenDefaultSender && (
               <button type="button" className="text-primary font-body-medium hover:underline cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-primary" onClick={onOpenDefaultSender}>
                 {t("emailAddresses.reply.needsSender.link")}<span aria-hidden="true"> →</span>
@@ -278,18 +278,26 @@ export default function MailboxReplyForm({ slug, draft, defaultSenderView, onOpe
         </div>
       )}
 
-      {mode === "workspace-as-address" && defaultSenderView.kind === "own" && (
-        <p className="mb-4 rounded-lg border border-border-card px-3 py-2.5 text-xs text-body">
-          {t("emailAddresses.reply.relayBox").replace("{host}", defaultSenderView.host)} {link(t("emailAddresses.reply.editDefault"))}
-        </p>
-      )}
-      {mode === "workspace" && (
+      {mode === "workspace" && hasDefaultSender && (
         <p className="mb-4 rounded-lg border border-border-card px-3 py-2.5 text-xs text-body">
           {t("emailAddresses.reply.defaultBox")} {link(t("emailAddresses.reply.editDefault"))}
         </p>
       )}
 
-      {mode !== "workspace" && draft.addressMode === "aliases" && (
+      {mode === "own-smtp" && (
+        <FormInput label={t("emailAddresses.reply.fromAddress")} className="!mb-4">
+          <Input
+            value={sending.fromAddress}
+            onChange={(fromAddress) => draft.changeSending({ fromAddress })}
+            placeholder={address || t("emailAddresses.thisAddress")}
+            aria-invalid={fromAddressInvalid || undefined}
+          />
+          <p className={clsx("text-xs mt-1 break-words", fromAddressInvalid ? "text-red-600 dark:text-red-400" : "text-muted")}>
+            {fromAddressInvalid ? t("emailAddresses.reply.fromAddressInvalid") : sendsAsOther ? t("emailAddresses.reply.fromAddressOther").replace("{address}", address) : t("emailAddresses.reply.fromAddressHint")}
+          </p>
+        </FormInput>
+      )}
+      {mode !== "workspace" && !sendsAsOther && draft.addressMode === "aliases" && (
         <Checkbox
           checked={sending.replyFromAlias}
           onChange={(replyFromAlias) => draft.changeSending({ replyFromAlias })}
@@ -303,11 +311,12 @@ export default function MailboxReplyForm({ slug, draft, defaultSenderView, onOpe
           <Input value={sending.fromName} onChange={(fromName) => draft.changeSending({ fromName })} placeholder={t("emailAddresses.reply.fromNamePlaceholder")} />
         </FormInput>
       )}
-      <p className={clsx("text-xs mb-4 break-words", mode === "workspace" && defaultSendsNothing ? "text-red-600 dark:text-red-400 font-body-medium" : "text-muted")} aria-live="polite">
-        {mode === "workspace" && defaultSendsNothing
-          ? t("emailAddresses.reply.defaultSendsNothing")
-          : t("emailAddresses.reply.preview").replace("{from}", mode === "workspace" ? defaultFrom : sees)}
-      </p>
+      {/* Who customers see; replying as a workspace sender that does not exist is said once, in the alert above */}
+      {!(mode === "workspace" && defaultSendsNothing) && (
+        <p className="text-xs mb-4 break-words text-muted" aria-live="polite">
+          {t("emailAddresses.reply.preview").replace("{from}", mode === "workspace" ? defaultFrom : sees)}
+        </p>
+      )}
 
       {mode !== "workspace" && (
         <div className="mb-4">

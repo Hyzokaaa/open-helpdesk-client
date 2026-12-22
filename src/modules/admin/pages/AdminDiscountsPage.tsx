@@ -333,7 +333,9 @@ export default function AdminDiscountsPage() {
                       {col.key === "description" && d.description}
                       {col.key === "amount" && formatAmount(d)}
                       {col.key === "recur" && (d.recur
-                        ? d.maximum_recurring_intervals ? `${d.maximum_recurring_intervals} ${t("discounts.cycles")}` : "∞"
+                        ? d.maximum_recurring_intervals
+                          ? d.maximum_recurring_intervals === 1 ? t("discounts.oneCycle") : t("discounts.cycles").replace("{n}", String(d.maximum_recurring_intervals))
+                          : "∞"
                         : "—")}
                       {col.key === "usage" && formatUsage(d)}
                       {col.key === "status" && (

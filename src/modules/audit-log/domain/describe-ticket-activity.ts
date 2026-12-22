@@ -94,6 +94,22 @@ export function describeTicketActivity(
     }
 
     case "ticket-assigned": {
+      // Stored as "Name (email), Team (team)"; names read enough here, the audit log keeps the rest
+      const names = (v: unknown) => String(v).split(/,\s*/).map((n) => n.replace(/\s*\([^()]*\)\s*$/, "")).join(", ");
+      // Its department's setting named whoever asked for it (or a team of only them): not given to them
+      const skipped = typeof meta.skippedForRequester === "string" && meta.skippedForRequester
+        ? (names(meta.skippedForRequester) === names(meta.requester ?? "")
+          ? t("auditLog.feed.skippedRequesterSelf").replace("{name}", names(meta.skippedForRequester))
+          : t("auditLog.feed.skippedRequester").replace("{name}", names(meta.skippedForRequester)).replace("{requester}", names(meta.requester ?? "")))
+        : "";
+      if (skipped && !meta.added && !meta.removed) return skipped;
+      if (typeof meta.added === "string" || typeof meta.removed === "string") {
+        const parts = [
+          ...(typeof meta.added === "string" && meta.added ? [`${t("auditLog.feed.assigneesAdded")} ${names(meta.added)}`] : []),
+          ...(typeof meta.removed === "string" && meta.removed ? [`${t("auditLog.feed.assigneesRemoved")} ${names(meta.removed)}`] : []),
+        ];
+        if (parts.length) return `${parts.join(" · ")}${meta.reason === "department" ? ` ${t("auditLog.feed.byDepartment")}` : ""}${skipped ? ` · ${skipped}` : ""}`;
+      }
       const newAssignee = after?.assignee;
       if (newAssignee) {
         // Stored as "Name (email)"; the name reads enough here, the audit log keeps both

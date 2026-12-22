@@ -1,3 +1,6 @@
+import AssigneeStack from "@modules/ticket/components/AssigneeStack";
+import TicketAssigneesModal from "@modules/ticket/components/TicketAssigneesModal";
+import { type TicketAssigneeView, assigneeName, refsOf, sameAssigneeRefs } from "@modules/ticket/domain/ticket-assignees";
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { useMembershipChanged } from "@modules/workspace/domain/membership-events";
@@ -5,6 +8,9 @@ import useWorkspaceMembership from "@modules/workspace/hooks/useWorkspaceMembers
 import useUser from "@modules/user/hooks/useUser";
 
 import { toast } from "react-toastify";
+import { teamHasAgents } from "@modules/team/domain/team-agents";
+import TeamMultiSelect from "@modules/team/components/TeamMultiSelect";
+import type { HttpResponseError } from "@modules/app/modules/http/domain/http";
 import Button from "@modules/app/modules/ui/components/Button/Button";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 import Input from "@modules/app/modules/ui/components/Input/Input";
@@ -26,6 +32,7 @@ import {
 } from "../services/department.service";
 import AgentMultiSelect, { type AgentMultiSelectHandle, type DepartmentAgentChoice } from "../components/AgentMultiSelect";
 import { agentsChanged } from "../domain/department-agents";
+import { type Team, listTeams } from "@modules/team/services/team.service";
 import UserAvatar from "@modules/user/components/UserAvatar";
 import { isTeamRole } from "@modules/workspace/domain/team-role";
 
@@ -41,6 +48,8 @@ const COLUMNS: TableColumn[] = [
   { key: "name", labelKey: "departments.name", hideable: false },
   { key: "description", labelKey: "departments.description", className: "hidden md:table-cell" },
   { key: "agents", labelKey: "departments.agents" },
+  { key: "teams", labelKey: "departments.teams", className: "hidden md:table-cell" },
+  { key: "newTickets", labelKey: "departments.newTickets", className: "hidden lg:table-cell" },
 ];
 
 export default function WorkspaceDepartmentsPage() {
@@ -60,13 +69,23 @@ export default function WorkspaceDepartmentsPage() {
   const [description, setDescription] = useState("");
   const [agents, setAgents] = useState<DepartmentAgentChoice[]>([]);
   const agentIds = agents.map((a) => a.userId);
-  const [original, setOriginal] = useState({ name: "", description: "", agentIds: [] as string[] });
+  const [teamIds, setTeamIds] = useState<string[]>([]);
+  const [allTeams, setAllTeams] = useState<Team[]>([]);
+  const [original, setOriginal] = useState({ name: "", description: "", agentIds: [] as string[], teamIds: [] as string[] });
+  // Where its new tickets go: the queue, or these agents and teams
+  const [assignNew, setAssignNew] = useState(false);
+  const [newAssignees, setNewAssignees] = useState<TicketAssigneeView[]>([]);
+  const [originalNew, setOriginalNew] = useState<TicketAssigneeView[]>([]);
+  const [choosingNew, setChoosingNew] = useState(false);
+  const newTicketAssignees = assignNew ? refsOf(newAssignees) : [];
+  const newDirty = !sameAssigneeRefs(newTicketAssignees, refsOf(originalNew));
   const [submitting, setSubmitting] = useState(false);
 
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [showDiscard, setShowDiscard] = useState(false);
 
-  const isDirty = name !== original.name || description !== original.description || agentsChanged(original.agentIds, agentIds);
+  const teamsDirty = agentsChanged(original.teamIds, teamIds);
+  const isDirty = name !== original.name || description !== original.description || agentsChanged(original.agentIds, agentIds) || teamsDirty || newDirty;
   const canManage = can(P.DEPARTMENT_MANAGE);
 
   const fetchDepartments = () => {
@@ -81,6 +100,13 @@ export default function WorkspaceDepartmentsPage() {
   useEffect(() => {
     fetchDepartments();
   }, [workspaceSlug]);
+  // The teams a department can have; without them the field says where to create them
+  // (the permissions may arrive after the page: it waits for them)
+  const canViewTeams = can(P.TEAM_VIEW);
+  useEffect(() => {
+    if (!workspaceSlug || !canViewTeams) return;
+    listTeams(workspaceSlug, { silent: true }).then(setAllTeams).catch(() => setAllTeams([]));
+  }, [workspaceSlug, canViewTeams]);
   // Joining or a role change shows in the agents' roles
   useMembershipChanged(workspaceSlug, fetchDepartments);
 
@@ -91,7 +117,13 @@ export default function WorkspaceDepartmentsPage() {
     setName(dept?.name ?? "");
     setDescription(dept?.description ?? "");
     setAgents(chosen);
-    setOriginal({ name: dept?.name ?? "", description: dept?.description ?? "", agentIds: ids });
+    const teamsOf = (dept?.teams ?? []).map((team) => team.id);
+    setTeamIds(teamsOf);
+    setOriginal({ name: dept?.name ?? "", description: dept?.description ?? "", agentIds: ids, teamIds: teamsOf });
+    const goesTo = (dept?.newTicketAssignees ?? []).map((a): TicketAssigneeView => (a.type === "agent" ? { type: "agent", id: a.id, firstName: a.name, lastName: "" } : a as TicketAssigneeView));
+    setNewAssignees(goesTo);
+    setOriginalNew(goesTo);
+    setAssignNew(goesTo.length > 0);
     setSheet(next);
     if (focusAgents) requestAnimationFrame(() => agentsRef.current?.focus());
   };
@@ -105,21 +137,21 @@ export default function WorkspaceDepartmentsPage() {
     setSubmitting(true);
     try {
       if (sheet.mode === "create") {
-        await createDepartment(workspaceSlug, { name, description: description || undefined, memberUserIds: agentIds });
+        await createDepartment(workspaceSlug, { name, description: description || undefined, memberUserIds: agentIds, memberTeamIds: teamIds, newTicketAssignees });
         toast.success(t("departments.created"));
       } else {
-        if (name !== original.name || description !== original.description) {
-          await updateDepartment(workspaceSlug, sheet.dept.id, { name, description: description || undefined });
+        if (name !== original.name || description !== original.description || newDirty) {
+          await updateDepartment(workspaceSlug, sheet.dept.id, { name, description: description || undefined, ...(newDirty && { newTicketAssignees }) });
         }
-        if (agentsChanged(original.agentIds, agentIds)) {
-          await setDepartmentMembers(workspaceSlug, sheet.dept.id, agentIds);
+        if (agentsChanged(original.agentIds, agentIds) || teamsDirty) {
+          await setDepartmentMembers(workspaceSlug, sheet.dept.id, agentIds, teamsDirty ? teamIds : undefined);
         }
         toast.success(t("departments.updated"));
       }
       closeSheet();
       fetchDepartments();
-    } catch {
-      toast.error(t("common.saveError"));
+    } catch (error) {
+      toast.error(t((error as HttpResponseError)?.code === "department-name-taken" ? "departments.nameTaken" : "common.saveError"));
     } finally {
       setSubmitting(false);
     }
@@ -197,6 +229,14 @@ export default function WorkspaceDepartmentsPage() {
                         <span className="text-xs text-muted">—</span>
                       ))}
                       {col.key === "agents" && <AgentsCell dept={dept} canManage={canManage} onManage={() => openSheet({ mode: "edit", dept }, true)} />}
+                      {col.key === "newTickets" && (
+                        <span className="text-sm text-muted">{(dept.newTicketAssignees ?? []).map((a) => a.name).join(", ") || t("departments.newTicketsQueue")}</span>
+                      )}
+                      {col.key === "teams" && ((dept.teams ?? []).length ? (
+                        <span className="text-sm text-muted">{dept.teams!.map((team) => team.name).join(", ")}</span>
+                      ) : (
+                        <span className="text-xs text-muted">—</span>
+                      ))}
                     </td>
                   ))}
                   <td className="px-2 py-2.5 text-right">
@@ -241,9 +281,58 @@ export default function WorkspaceDepartmentsPage() {
                   canInvite={can(P.WORKSPACE_INVITATIONS_MANAGE)}
                 />
               ) : (
-                <p className="text-sm text-muted">{agents.map((a) => `${a.firstName} ${a.lastName}`.trim()).filter(Boolean).join(", ") || t("departments.noAgentsChip")}</p>
+                <p className="text-sm text-muted">{agents.map((a) => `${a.firstName} ${a.lastName}`.trim()).filter(Boolean).join(", ") || t(teamIds.length ? "departments.agentsThroughTeams" : "departments.noAgentsChip")}</p>
               )}
               <p className="text-xs text-muted mt-1.5">{t("departments.agentsHelp")}</p>
+            </FormInput>
+            {can(P.TEAM_VIEW) && (
+              <FormInput label={t("departments.teams")}>
+                {allTeams.length === 0 ? (
+                  <p className="text-sm text-muted">{t("departments.noTeams")}</p>
+                ) : canManage ? (
+                  // Searched as its agents are: any number of teams works the same. An empty team can be
+                  // in a department (its agents may come later); it says so
+                  <TeamMultiSelect
+                    teams={allTeams}
+                    allowEmpty
+                    value={teamIds.map((id) => allTeams.find((team) => team.id === id) ?? { id, name: "" })}
+                    onChange={(chosen) => setTeamIds(chosen.map((team) => team.id))}
+                  />
+                ) : (
+                  <p className="text-sm text-muted">{allTeams.filter((team) => teamIds.includes(team.id)).map((team) => team.name).join(", ") || "—"}</p>
+                )}
+                <p className="text-xs text-muted mt-1.5">{t("departments.teamsHelp")}</p>
+              </FormInput>
+            )}
+            <FormInput label={t("departments.newTickets")}>
+              <div role="radiogroup" aria-label={t("departments.newTickets")} className="flex flex-col gap-2 text-sm text-body">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="radio" name="new-tickets" checked={!assignNew} disabled={!canManage} onChange={() => setAssignNew(false)} />
+                  {t("departments.newTicketsQueue")}
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="new-tickets"
+                    checked={assignNew}
+                    disabled={!canManage}
+                    onChange={() => { setAssignNew(true); if (!newAssignees.length) setChoosingNew(true); }}
+                  />
+                  {t("departments.newTicketsAssign")}
+                </label>
+                {assignNew && (
+                  <div className="flex items-center gap-2 pl-6 min-w-0">
+                    <AssigneeStack assignees={newAssignees} size="xs" />
+                    <span className="truncate">{newAssignees.map(assigneeName).join(", ") || t("departments.newTicketsNobody")}</span>
+                    {canManage && (
+                      <button type="button" onClick={() => setChoosingNew(true)} className="shrink-0 text-xs text-primary hover:underline cursor-pointer">
+                        {t("departments.newTicketsChoose")}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+              <p className="text-xs text-muted mt-1.5">{t("departments.newTicketsHelp")}</p>
             </FormInput>
             <div className="flex justify-end gap-3">
               <Button type="button" size="sm" color="light" onClick={handleClose}>
@@ -255,6 +344,17 @@ export default function WorkspaceDepartmentsPage() {
             </div>
           </form>
         </Sheet>
+      )}
+
+      {sheet && choosingNew && workspaceSlug && (
+        <TicketAssigneesModal
+          workspaceSlug={workspaceSlug}
+          current={newAssignees}
+          t={t}
+          texts={{ title: t("departments.newTickets"), message: t("departments.newTicketsHelp"), submit: t("departments.newTicketsUse") }}
+          onClose={() => { setChoosingNew(false); if (!newAssignees.length) setAssignNew(false); }}
+          onSubmit={(_refs, named) => { setNewAssignees(named); setChoosingNew(false); }}
+        />
       )}
 
       {deleteId && (
@@ -286,10 +386,14 @@ export default function WorkspaceDepartmentsPage() {
 function AgentsCell({ dept, canManage, onManage }: { dept: Department; canManage: boolean; onManage: () => void }) {
   const { t } = useTranslation();
   const count = dept.memberCount ?? 0;
+  // Its agents are those of its teams: nobody is missing while one of them has somebody
+  if (count === 0 && (dept.teams ?? []).some(teamHasAgents)) {
+    return <span className="text-xs text-muted">{t("departments.agentsThroughTeams")}</span>;
+  }
   if (count === 0) {
     return (
       <span className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-50 text-amber-800 border border-amber-200">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
           <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="w-3 h-3"><path d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm0 3a.75.75 0 0 1 .75.75v3a.75.75 0 0 1-1.5 0v-3A.75.75 0 0 1 8 4.5Zm0 7a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Z" /></svg>
           {t("departments.noAgentsChip")}
         </span>

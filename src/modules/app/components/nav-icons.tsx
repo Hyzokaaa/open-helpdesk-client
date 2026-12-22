@@ -11,6 +11,7 @@ export type NavIconName =
   | "tags"
   | "categories"
   | "departments"
+  | "teams"
   | "organizations"
   | "projects"
   | "cannedResponses"
@@ -60,12 +61,11 @@ const PATHS: Record<NavIconName, ReactElement> = {
       <path d="M6 13.5v-4M10 13.5v-9M14 13.5v-6"/>
     </>
   ),
+  // One person: three are a team
   members: (
     <>
-      <circle cx="7.5" cy="7" r="2.75"/>
-      <path d="M2.5 16.5c.6-2.6 2.6-4 5-4s4.4 1.4 5 4"/>
-      <path d="M13 4.4a2.75 2.75 0 0 1 0 5.2"/>
-      <path d="M14.75 12.6c1.5.5 2.4 1.7 2.75 3.9"/>
+      <circle cx="10" cy="6.75" r="3"/>
+      <path d="M4.25 17c.6-3.1 2.9-4.75 5.75-4.75s5.15 1.65 5.75 4.75"/>
     </>
   ),
   contacts: (
@@ -103,6 +103,17 @@ const PATHS: Record<NavIconName, ReactElement> = {
       <rect x="2.5" y="13.5" width="5" height="4" rx="1"/>
       <rect x="12.5" y="13.5" width="5" height="4" rx="1"/>
       <path d="M10 6.5v4M5 13.5v-2a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v2"/>
+    </>
+  ),
+  // Three people, one in front: the same drawing as a team everywhere (TeamGlyph)
+  teams: (
+    <>
+      <circle cx="10" cy="6.5" r="2.25"/>
+      <path d="M6.25 15.5c.4-2.3 1.8-3.6 3.75-3.6s3.35 1.3 3.75 3.6"/>
+      <circle cx="4.5" cy="8.5" r="1.75"/>
+      <path d="M1.75 15c.3-1.6 1.2-2.6 2.6-2.8"/>
+      <circle cx="15.5" cy="8.5" r="1.75"/>
+      <path d="M18.25 15c-.3-1.6-1.2-2.6-2.6-2.8"/>
     </>
   ),
   organizations: (

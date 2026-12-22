@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useId, useRef, useState } from "react";
 import clsx from "clsx";
+import { isInFloatingLayer } from "@modules/app/modules/ui/components/Sheet/floating-layer";
 
 interface Props {
   /** What the button says. */
@@ -17,7 +18,7 @@ interface Props {
 
 /**
  * A small button under the ticket's title that opens a panel about what the ticket sends (its
- * customer emails, its agents' notices). Escape or a click outside closes it; Escape gives the
+ * customer emails, its agents' notices). Escape or a click outside closes it (not one in a dropdown of the panel, drawn outside it); Escape gives the
  * focus back to the button, and opening it puts the focus on the panel's first control.
  */
 export default function TicketHeaderPopover({ label, icon, highlighted, title, children, marker }: Props) {
@@ -37,7 +38,9 @@ export default function TicketHeaderPopover({ label, icon, highlighted, title, c
     };
     const onPointer = (e: PointerEvent) => {
       const target = e.target as Node;
-      if (!panelRef.current?.contains(target) && !buttonRef.current?.contains(target)) setOpen(false);
+      // A dropdown of the panel is drawn outside it (a portal): choosing in it is still inside
+      if (panelRef.current?.contains(target) || buttonRef.current?.contains(target) || isInFloatingLayer(target)) return;
+      setOpen(false);
     };
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("pointerdown", onPointer);

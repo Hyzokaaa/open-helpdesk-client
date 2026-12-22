@@ -8,7 +8,7 @@ import {
 } from "../domain/ticket-list-selection";
 
 /** The filters of the popover that hold a list of ids or values (all but the statuses). */
-export type SelectionListField = "priorities" | "departmentIds" | "organizationIds" | "categoryIds" | "tagIds";
+export type SelectionListField = "priorities" | "departmentIds" | "teamIds" | "assigned" | "organizationIds" | "categoryIds" | "tagIds";
 
 export interface UseTicketFiltersReturn {
   /** Search, sort, page and page size. */
@@ -107,6 +107,8 @@ export default function useTicketFilters(
       ...(withStatuses ? statusParams(selection, statusOptions, isReporter) : {}),
       priorities: list(selection.priorities),
       departmentIds: list(selection.departmentIds),
+      teamIds: list(selection.teamIds),
+      assigned: list(selection.assigned),
       organizationIds: list(selection.organizationIds),
       categoryIds: list(selection.categoryIds),
       tagIds: list(selection.tagIds),

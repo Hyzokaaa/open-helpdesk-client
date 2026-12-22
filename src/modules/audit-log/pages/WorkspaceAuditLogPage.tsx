@@ -16,6 +16,7 @@ import usePermissions from "@modules/workspace/hooks/usePermissions";
 import { P } from "@modules/workspace/domain/permissions";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useExtensions from "@modules/app/extensions/useExtensions";
+import LoadError from "@modules/app/modules/ui/components/LoadError/LoadError";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import {
   AuditActor,
@@ -219,13 +220,14 @@ export default function WorkspaceAuditLogPage() {
   const { can } = usePermissions(workspaceSlug);
   const { t, lang } = useTranslation();
   const table = useTableLayout("workspace.audit-log", COLUMNS);
-  const { PlanGate } = useExtensions();
   const formatDate = useFormatDate();
 
   const [items, setItems] = useState<AuditLogItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [denied, setDenied] = useState<'permission' | 'upgrade' | false>(false);
+  // The server refused the log to this person (403); any other failure offers to try again
+  const [denied, setDenied] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   // Who acted, as the pages of the log brought them: name, and whether still a member
   const [actors, setActors] = useState<Record<string, AuditActor>>({});
   const [filters, setFilters] = useState<AuditLogFilters>(() => ({ page: 1, limit: readPageSize(LOCAL_STORAGE_KEY.PAGE_SIZE_AUDIT) }));
@@ -285,18 +287,19 @@ export default function WorkspaceAuditLogPage() {
   const fetchLog = () => {
     if (!workspaceSlug) return;
     setLoading(true);
+    setLoadFailed(false);
     listAuditLog(workspaceSlug, filters, { silent: true })
       .then((res) => {
         setItems(res.items);
         setTotal(res.total);
         if (res.actors) setActors((known) => ({ ...known, ...res.actors }));
         setDenied(false);
+        setLoadFailed(false);
       })
       .catch((err) => {
-        if (err?.status === 403) {
-          const isUpgrade = err.message?.includes('Upgrade');
-          setDenied(isUpgrade ? 'upgrade' : 'permission');
-        }
+        // A refusal with a code of its own (e.g. a suspended account) is not about this person's role
+        if (err?.status === 403 && !err?.errorCode) setDenied(true);
+        else setLoadFailed(true);
       })
       .finally(() => setLoading(false));
   };
@@ -324,13 +327,9 @@ export default function WorkspaceAuditLogPage() {
     return (
       <div className="w-full">
         <h2 className="text-lg font-body-bold text-heading mb-4">{t("auditLog.title")}</h2>
-        {denied === 'upgrade' ? (
-          <PlanGate message={t("auditLog.upgradeRequired")} />
-        ) : (
-          <div className="text-center py-12">
-            <p className="text-sm text-muted">{t("auditLog.noPermission")}</p>
-          </div>
-        )}
+        <div className="text-center py-12">
+          <p className="text-sm text-muted">{t("auditLog.noPermission")}</p>
+        </div>
       </div>
     );
   }
@@ -382,6 +381,8 @@ export default function WorkspaceAuditLogPage() {
 
       {loading && items.length === 0 ? (
         <div className="flex justify-center py-12"><Spinner width={24} /></div>
+      ) : loadFailed ? (
+        <LoadError message={t("auditLog.loadError")} onRetry={fetchLog} />
       ) : items.length === 0 ? (
         activeFilterCount > 0 || filters.search ? (
           <EmptyState
@@ -507,7 +508,12 @@ export function HighlightText({ text, search }: { text: string; search?: string 
 }
 
 export function MetadataSummary({ metadata, action, t, search, names = {} }: { metadata: Record<string, unknown> | null; action: string; t: (k: any) => string; search?: string; names?: ReferenceNames }) {
+  const { auditSummary } = useExtensions();
   if (!metadata) return <span className="text-xs text-muted">—</span>;
+
+  // Actions an extension records (the cloud's billing) read as it describes them
+  const extensionLine = auditSummary?.(action, metadata, t);
+  if (extensionLine) return <span className="text-xs text-muted">{search ? <HighlightText text={extensionLine} search={search} /> : extensionLine}</span>;
 
   // Emails read as who and what, not as the record's internal fields
   if (isEmailAction(action)) {

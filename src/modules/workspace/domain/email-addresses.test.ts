@@ -54,14 +54,15 @@ describe("replyState", () => {
     expect(replyState({ ...base, sendMode: "workspace", lastSendError: "535" }, true)).toBe("defaultSender");
   });
 
-  it("cannot send through the workspace server when there is none", () => {
-    expect(replyState({ ...base, sendMode: "workspace-as-address" }, false)).toBe("noDefaultSender");
-    expect(replyState({ ...base, sendMode: "workspace-as-address" }, true)).toBe("workspaceServer");
+  it("cannot send as the workspace sender when the workspace has none: never as the installation", () => {
+    expect(replyState({ ...base, sendMode: "workspace" }, false)).toBe("noDefaultSender");
+    expect(replyState({ ...base, sendMode: undefined }, false)).toBe("noDefaultSender");
+    expect(replyState({ ...base, sendMode: "workspace" }, true)).toBe("defaultSender");
   });
 
-  it("names its own server and the default sender", () => {
-    expect(replyState({ ...base, sendMode: "own-smtp" }, false)).toBe("ownServer");
-    expect(replyState({ ...base, sendMode: undefined }, false)).toBe("defaultSender");
+  it("names its own server, and says when it has none set up", () => {
+    expect(replyState({ ...base, sendMode: "own-smtp", smtpHost: "mail.example.com" }, false)).toBe("ownServer");
+    expect(replyState({ ...base, sendMode: "own-smtp", smtpHost: null }, true)).toBe("noOwnServer");
   });
 
   it("tells the receiving account from one of its own", () => {
@@ -281,7 +282,6 @@ describe("sentCopyFailure and sentCopyFailedLine", () => {
 
   it("shows the error while copies are saved and the mailbox sends as itself", () => {
     expect(sentCopyFailure(failing)).toBe("No Sent folder found: choose one");
-    expect(sentCopyFailure({ ...failing, sendMode: "workspace-as-address" })).toBe("No Sent folder found: choose one");
     // An error it cannot explain is shown as it came, with no detail under it
     expect(sentCopyFailedLine(failing, en)).toEqual({ text: "Copy to Sent failed: No Sent folder found: choose one", detail: null });
     expect(sentCopyFailedLine(failing, es)).toEqual({ text: "La copia en Enviados falló: No Sent folder found: choose one", detail: null });
@@ -368,20 +368,21 @@ describe("summaryReplyFrom", () => {
   const sending = (sendMode: string, fromName = "") => ({ sendMode, fromName });
 
   it("is the mailbox itself, with its name, unless it replies through the outbound for tickets without a mailbox", () => {
-    expect(summaryReplyFrom(sending("own-smtp", "Abuse desk"), "abuse@example.com", { kind: "none" }, "service")).toBe("Abuse desk <abuse@example.com>");
-    expect(summaryReplyFrom(sending("workspace-as-address"), "abuse@example.com", { kind: "none" }, "service")).toBe("abuse@example.com");
+    expect(summaryReplyFrom(sending("own-smtp", "Abuse desk"), "abuse@example.com", { kind: "none" })).toBe("Abuse desk <abuse@example.com>");
+    expect(summaryReplyFrom(sending("own-smtp"), "abuse@example.com", { kind: "none" })).toBe("abuse@example.com");
   });
 
-  it("is that outbound otherwise, the installation service, or nobody", () => {
-    expect(summaryReplyFrom(sending("workspace"), "a@x.com", { kind: "own", from: "Help <help@x.com>", host: "smtp.x.com" }, "service")).toBe("Help <help@x.com>");
-    expect(summaryReplyFrom(sending("workspace"), "a@x.com", { kind: "installation", from: null }, "service")).toBe("service");
-    expect(summaryReplyFrom(sending("workspace"), "a@x.com", { kind: "none" }, "service")).toBeNull();
+  it("is the workspace sender otherwise, or nobody: never the installation", () => {
+    expect(summaryReplyFrom(sending("workspace"), "a@x.com", { kind: "own", from: "Help <help@x.com>", host: "smtp.x.com" })).toBe("Help <help@x.com>");
+    // A mailbox never replies as the installation: nothing would go out
+    expect(summaryReplyFrom(sending("workspace"), "a@x.com", { kind: "installation", from: "noreply@install.example" })).toBeNull();
+    expect(summaryReplyFrom(sending("workspace"), "a@x.com", { kind: "none" })).toBeNull();
   });
 });
 
 describe("the workspace sender's card", () => {
   it("counts the mailboxes sending through it, as its sender or through its server", () => {
-    expect(mailboxesUsingDefaultSender([{ sendMode: "own-smtp" }, { sendMode: "workspace" }, { sendMode: "workspace-as-address" }, { sendMode: null }])).toBe(3);
+    expect(mailboxesUsingDefaultSender([{ sendMode: "own-smtp" }, { sendMode: "workspace" }, { sendMode: null }])).toBe(2);
     expect(mailboxesUsingDefaultSender([])).toBe(0);
   });
 
@@ -440,8 +441,8 @@ describe("cards of a mailbox that sends nothing", () => {
   it("leads with sending nothing even when its connection fails or is missing (the card then shows no warning)", () => {
     expect(replyState(failing, true)).toBe("failed");
     expect(outboundSendsNothing({ ...failing, customerNotices: { muted: "all" } })).toBe(true);
-    expect(replyState({ ...base, sendMode: "workspace-as-address" }, false)).toBe("noDefaultSender");
-    const viaWorkspace = { ...base, sendMode: "workspace-as-address", customerNotices: { muted: "all" as const } };
+    expect(replyState({ ...base, sendMode: "workspace" }, false)).toBe("noDefaultSender");
+    const viaWorkspace = { ...base, sendMode: "workspace", customerNotices: { muted: "all" as const } };
     expect(outboundSendsNothing(viaWorkspace)).toBe(true);
   });
 
@@ -461,7 +462,6 @@ describe("the workspace sender's usage count", () => {
     const mailboxes = [{ sendMode: "own-smtp" }, { sendMode: "own-smtp" }, { sendMode: "workspace" }, { sendMode: "carrier-pigeon" }];
     expect(mailboxesUsingDefaultSender(mailboxes)).toBe(2);
     expect(mailboxesUsingDefaultSender([{ sendMode: "own-smtp" }])).toBe(0);
-    expect(mailboxesUsingDefaultSender([{ sendMode: "workspace-as-address" }])).toBe(1);
     const n = mailboxesUsingDefaultSender(mailboxes);
     expect(translate(usedByKey(n), "en").replace("{n}", String(n))).toBe("2 mailboxes reply through it");
     expect(translate(usedByKey(0), "en")).toBe("No mailbox replies through it");
@@ -571,7 +571,7 @@ describe("defaultSenderTone", () => {
 describe("the workspace sender as one of the mailboxes", () => {
   const own = { id: "mb-1", address: "support@acme.example", fromName: "Acme Support", sendMode: "own-smtp", smtpHost: "smtp.acme.example", smtpPort: 587 };
   const through = { id: "mb-2", address: "sales@acme.example", fromName: null, sendMode: "workspace", smtpHost: null, smtpPort: null };
-  const asAddress = { id: "mb-3", address: "billing@acme.example", sendMode: "workspace-as-address", smtpHost: "smtp.acme.example", smtpPort: 587 };
+  const asAddress = { id: "mb-3", address: "billing@acme.example", sendMode: "own-smtp", smtpHost: null, smtpPort: null };
   const noServer = { id: "mb-4", address: "abuse@acme.example", sendMode: "own-smtp", smtpHost: " ", smtpPort: 587 };
 
   it("offers only the mailboxes that send with their own server", () => {

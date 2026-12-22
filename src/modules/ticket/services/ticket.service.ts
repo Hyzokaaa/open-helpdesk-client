@@ -1,3 +1,4 @@
+import { type TicketAssigneeRef, type TicketAssigneeView, refsOf } from "../domain/ticket-assignees";
 import type { CustomerNoticeWay } from "@modules/shared/domain/notice-choice";
 import type { TeamNotices } from "@modules/shared/domain/team-notices";
 import { http } from "@modules/app/modules/http/domain/http";
@@ -27,7 +28,6 @@ export interface TicketListItem {
   categoryId: string | null;
   projectId: string | null;
   reporterId: string;
-  assigneeId: string | null;
   ticketNumber: string;
   createdAt: string | null;
   /** When a person last acted on it: opened, answered, edited, moved… */
@@ -40,8 +40,8 @@ export interface TicketListItem {
   resolutionBreached: boolean;
   /** How many times it was reopened. */
   reopenCount?: number;
-  /** Name and photo of the assignee, for the team; missing on older servers. */
-  assignee?: { id: string; firstName: string; lastName: string; avatarUrl: string | null } | null;
+  /** Who it is assigned to, named: agents (with their photo) and teams; for the agents only. */
+  assignees?: TicketAssigneeView[];
 }
 
 /** Why a closed ticket was reopened; "requester" comes from the portal. */
@@ -83,7 +83,8 @@ export interface TicketDetail {
   reporterId: string;
   source: string;
   registeredById: string | null;
-  assigneeId: string | null;
+  /** Who it is assigned to: agents and, for the agents, teams; named. */
+  assignees: TicketAssigneeView[];
   firstResponseAt: string | null;
   resolvedAt: string | null;
   resolvedById: string | null;
@@ -103,8 +104,17 @@ export interface TicketDetail {
   /** Lines folded under the description: the signature of the email that opened the ticket. */
   descriptionQuotedLines?: number;
   accessLevel?: 'full' | 'readonly';
+  /**
+   * Whether the viewer is the team on this ticket (writes and reads internal notes, uses the AI).
+   * False for an agent who asked for it and does not have it, unless somebody made them follow it.
+   * Missing on older servers: their role decides.
+   */
+  viewerIsTeam?: boolean;
+  /** An agent who asked for it: they cannot make themselves follow it. */
+  viewerIsRequester?: true;
+  /** For that requester, while resolved: until when they can reopen it themselves; null past the window. */
+  requesterReopenUntil?: string | null;
   reporter?: PersonSummary | null;
-  assignee?: PersonSummary | null;
   registeredBy?: PersonSummary | null;
   resolvedBy?: PersonSummary | null;
   /** Its people still in the workspace, by id, for their cards (email only for the team). Missing on older servers. */
@@ -141,9 +151,15 @@ export interface TicketFilters {
   excludeStatus?: string;
   priorities?: string[];
   assigneeId?: string;
+  /** With assigneeId: only assigned to them directly, not through a team (what their statistics count). */
+  assignedDirectly?: boolean;
   reporterId?: string;
   tagIds?: string[];
   departmentIds?: string[];
+  /** Tickets assigned to any of these teams. */
+  teamIds?: string[];
+  /** "mine" (the caller, directly or through a team) and/or "none" (nobody: the queue) */
+  assigned?: string[];
   organizationIds?: string[];
   projectId?: string;
   categoryIds?: string[];
@@ -167,9 +183,12 @@ export async function listTickets(
   if (filters.excludeStatus) params.set("excludeStatus", filters.excludeStatus);
   list("priority", filters.priorities);
   if (filters.assigneeId) params.set("assigneeId", filters.assigneeId);
+  if (filters.assignedDirectly) params.set("assignedDirectly", "true");
   if (filters.reporterId) params.set("reporterId", filters.reporterId);
   list("tagIds", filters.tagIds);
   list("departmentId", filters.departmentIds);
+  list("teamId", filters.teamIds);
+  list("assigned", filters.assigned);
   list("organizationId", filters.organizationIds);
   if (filters.projectId) params.set("projectId", filters.projectId);
   list("categoryId", filters.categoryIds);
@@ -277,12 +296,17 @@ export async function setTicketTeamNotices(workspaceId: string, ticketId: string
   return res.data;
 }
 
-/** Reopens a resolved or discarded ticket with a reason; `assigneeId` chooses who takes it (null: the queue). */
+/** Its requester says it is not solved (as in the portal): the message is the reason and their reply. */
+export async function reopenTicketAsRequester(workspaceId: string, ticketId: string, content: string): Promise<void> {
+  await http.post(`/workspaces/${workspaceId}/tickets/${ticketId}/reopen-as-requester`, { content });
+}
+
+/** Reopens a resolved or discarded ticket with a reason; `assignees` chooses who takes it (empty: the queue). */
 export async function reopenTicket(
   workspaceId: string,
   ticketId: string,
-  data: { reason: TicketReopenReason; note: string; assigneeId?: string | null; status?: "open" | "pending" | "in-progress"; statusId?: string },
-): Promise<{ id: string; status: string; assigneeId: string | null; reopenCount: number }> {
+  data: { reason: TicketReopenReason; note: string; assignees?: TicketAssigneeRef[]; status?: "open" | "pending" | "in-progress"; statusId?: string },
+): Promise<{ id: string; status: string; assignees: TicketAssigneeRef[]; reopenCount: number }> {
   const res = await http.post(`/workspaces/${workspaceId}/tickets/${ticketId}/reopen`, data);
   return res.data;
 }
@@ -304,20 +328,21 @@ export async function changeTicketStatus(
 export async function assignTicket(
   workspaceId: string,
   ticketId: string,
-  assigneeId: string | null,
+  /** The whole list it ends up with; empty sends it back to the queue. */
+  assignees: TicketAssigneeRef[],
 ): Promise<void> {
   await http.patch(`/workspaces/${workspaceId}/tickets/${ticketId}/assign`, {
-    assigneeId,
+    assignees: refsOf(assignees),
   });
-  if (assigneeId) trackEvent("ticket-assigned", { via: "assign" });
+  if (assignees.length) trackEvent("ticket-assigned", { via: "assign" });
 }
 
 export async function pickupTicket(
   workspaceSlug: string,
   ticketId: string,
   target?: StatusTarget,
-): Promise<{ id: string; status: string; statusId: string; assigneeId: string }> {
-  const res = await http.post<{ id: string; status: string; statusId: string; assigneeId: string }>(
+): Promise<{ id: string; status: string; statusId: string; assignees: TicketAssigneeRef[] }> {
+  const res = await http.post<{ id: string; status: string; statusId: string; assignees: TicketAssigneeRef[] }>(
     `/workspaces/${workspaceSlug}/tickets/${ticketId}/pickup`,
     target ? statusBody(target) : {},
   );
@@ -444,7 +469,7 @@ export interface TicketParticipant {
   lastName: string;
   /** Null for a customer. */
   email: string | null;
-  /** How they take part (follower). */
+  /** How they take part: following, or collaborating (reads and writes the internal notes). */
   role: string;
   /** Their role in the workspace, for their card; null once they left it. */
   workspaceRole?: string | null;
@@ -471,6 +496,27 @@ export async function addParticipant(
   workspaceSlug: string,
   ticketId: string,
   userId: string,
+  role: "follower" | "collaborator" = "follower",
 ): Promise<void> {
-  await http.post(`/workspaces/${workspaceSlug}/tickets/${ticketId}/participants`, { userId });
+  await http.post(`/workspaces/${workspaceSlug}/tickets/${ticketId}/participants`, { userId, role });
+}
+
+/** A team following a ticket or collaborating on it. */
+export interface TicketTeamParticipant {
+  teamId: string;
+  name: string;
+  role: "follower" | "collaborator";
+}
+
+export async function listTeamParticipants(workspaceSlug: string, ticketId: string): Promise<TicketTeamParticipant[]> {
+  const res = await http.get<TicketTeamParticipant[]>(`/workspaces/${workspaceSlug}/tickets/${ticketId}/team-participants`);
+  return res.data;
+}
+
+export async function addTeamParticipant(workspaceSlug: string, ticketId: string, teamId: string, role: "follower" | "collaborator"): Promise<void> {
+  await http.post(`/workspaces/${workspaceSlug}/tickets/${ticketId}/team-participants`, { teamId, role });
+}
+
+export async function removeTeamParticipant(workspaceSlug: string, ticketId: string, teamId: string): Promise<void> {
+  await http.delete(`/workspaces/${workspaceSlug}/tickets/${ticketId}/team-participants/${teamId}`);
 }
