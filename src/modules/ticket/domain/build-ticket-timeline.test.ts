@@ -67,7 +67,7 @@ describe("buildTicketTimeline", () => {
     expect(rules).toEqual({
       kind: "rules", at: opening.at, checked: 4,
       rules: [{ name: "Automated senders", actions: ["add-tags", "set-status"], statusId: "st-1", stopped: true }],
-      ruleEffects: { participants: 0, notified: 1, emailsStoppedBy: null, teamSilencedBy: null, teamSilenced: null, confirmationStoppedBy: null, unassignedStatus: null },
+      ruleEffects: { participants: 0, notified: 1, emailsStoppedBy: null, skippedActions: [], teamSilencedBy: null, teamSilenced: null, confirmationStoppedBy: null, unassignedStatus: null },
     });
   });
 
@@ -91,9 +91,9 @@ describe("buildTicketTimeline", () => {
 
   it("tells what the rules did besides setting fields, ignoring what is not shaped as expected", () => {
     expect(ruleEffectsOf({ ruleEffects: { participants: ["a", "b"], notified: ["c"], emailsStopped: { id: "r1", name: "Robots" }, teamSilenced: { id: "r2", name: "3CX" }, unassignedWork: { statusId: "s", statusName: "In progress" } } }))
-      .toEqual({ participants: 2, notified: 1, emailsStoppedBy: "Robots", teamSilencedBy: "3CX", teamSilenced: { muted: ["created"], mutedChannels: [] }, confirmationStoppedBy: null, unassignedStatus: "In progress" });
-    expect(ruleEffectsOf({ rules: [] })).toEqual({ participants: 0, notified: 0, emailsStoppedBy: null, teamSilencedBy: null, teamSilenced: null, confirmationStoppedBy: null, unassignedStatus: null });
-    expect(ruleEffectsOf({ ruleEffects: { participants: "x", emailsStopped: { name: 3 }, teamSilenced: "3CX" } })).toEqual({ participants: 0, notified: 0, emailsStoppedBy: null, teamSilencedBy: null, teamSilenced: null, confirmationStoppedBy: null, unassignedStatus: null });
+      .toEqual({ participants: 2, notified: 1, emailsStoppedBy: "Robots", skippedActions: [], teamSilencedBy: "3CX", teamSilenced: { muted: ["created"], mutedChannels: [] }, confirmationStoppedBy: null, unassignedStatus: "In progress" });
+    expect(ruleEffectsOf({ rules: [] })).toEqual({ participants: 0, notified: 0, emailsStoppedBy: null, skippedActions: [], teamSilencedBy: null, teamSilenced: null, confirmationStoppedBy: null, unassignedStatus: null });
+    expect(ruleEffectsOf({ ruleEffects: { participants: "x", emailsStopped: { name: 3 }, skippedActions: "x", teamSilenced: "3CX" } })).toEqual({ participants: 0, notified: 0, emailsStoppedBy: null, skippedActions: [], teamSilencedBy: null, teamSilenced: null, confirmationStoppedBy: null, unassignedStatus: null });
   });
 
   it("tells what the rule turned off for the agents, and a confirmation held back", () => {

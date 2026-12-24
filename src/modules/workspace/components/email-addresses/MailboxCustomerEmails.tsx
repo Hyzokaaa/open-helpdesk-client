@@ -1,6 +1,9 @@
 import { useId } from "react";
 import Checkbox from "@modules/app/modules/ui/components/Checkbox/Checkbox";
 import useTranslation from "@modules/app/i18n/useTranslation";
+import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
+import useWorkspaceFeatures from "../../hooks/useWorkspaceFeatures";
+import { UnavailableFeatureLabel } from "../UnavailableFeature";
 import { CUSTOMER_NOTICE_KINDS, isNoticeMuted, withNotice, type CustomerNoticeKind, type CustomerNoticesMuted } from "@modules/shared/domain/customer-notices";
 
 interface Props {
@@ -23,6 +26,7 @@ export default function MailboxCustomerEmails({ muted, onChange, onOpenOutbound,
   const titleId = useId();
   const hintId = useId();
   const nothing = muted === "all";
+  const surveys = useWorkspaceFeatures(useWorkspaceSlug()).has("surveys");
 
   return (
     <fieldset className="mb-4 rounded-lg border border-border-card px-3 py-3" aria-labelledby={titleId} aria-describedby={hintId}>
@@ -43,6 +47,8 @@ export default function MailboxCustomerEmails({ muted, onChange, onOpenOutbound,
             disabled={nothing}
             onChange={(send) => onChange(withNotice(muted, kind, send))}
             label={t(`emailAddresses.triggers.kind.${kind}` as any)}
+            // Ticked, it still sends none in a workspace without surveys
+            hint={kind === "satisfaction-survey" && !surveys ? <UnavailableFeatureLabel /> : undefined}
           />
         ))}
       </div>

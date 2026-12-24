@@ -80,6 +80,25 @@ export function cleanNoticeChoice<E extends string, C extends string>(choice: No
   };
 }
 
+/** The choice without the events that are not offered, as the editor shows it: nobody told, when only those were. */
+export function withoutNoticeEvents<E extends string, C extends string>(choice: NoticeChoice<E, C>, hidden: readonly E[], events: readonly E[]): NoticeChoice<E, C> {
+  if (choice.muted === "all" || hidden.length === 0) return choice;
+  const told = eventsTold(choice, events).some((e) => !hidden.includes(e));
+  return told ? { ...choice, muted: choice.muted.filter((e) => !hidden.includes(e)) } : { muted: "all", mutedChannels: [] };
+}
+
+/**
+ * What to save after editing a choice without its hidden events: those stay as they were, told or
+ * not. So "none" lists the others one by one when a hidden one was told, and "all" leaves off a
+ * hidden one that was off. Nobody told of the others, the ways stay too, for the hidden ones.
+ */
+export function keepingNoticeEvents<E extends string, C extends string>(saved: NoticeChoice<E, C>, next: NoticeChoice<E, C>, hidden: readonly E[], events: readonly E[]): NoticeChoice<E, C> {
+  const off = hidden.filter((e) => saved.muted === "all" || saved.muted.includes(e));
+  if (next.muted === "all" && off.length === hidden.length) return next;
+  const muted = events.filter((e) => (hidden.includes(e) ? off.includes(e) : next.muted === "all" || next.muted.includes(e)));
+  return { muted, mutedChannels: next.muted === "all" ? saved.mutedChannels : next.mutedChannels };
+}
+
 export function sameNoticeChoice(a: NoticeChoice, b: NoticeChoice): boolean {
   return JSON.stringify([a.muted === "all" ? "all" : [...a.muted].sort(), [...a.mutedChannels].sort()])
     === JSON.stringify([b.muted === "all" ? "all" : [...b.muted].sort(), [...b.mutedChannels].sort()]);

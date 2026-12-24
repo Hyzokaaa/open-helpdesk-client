@@ -10,6 +10,7 @@ import LayoutHeaderRow from "@modules/app/modules/table-layout/components/Layout
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import { HttpResponseError } from "@modules/app/modules/http/domain/http";
+import useWorkspaceOpening from "@modules/workspace/hooks/useWorkspaceOpening";
 import WorkspaceExportSheet from "@modules/workspace/components/WorkspaceExportSheet";
 import {
   DeletedWorkspace,
@@ -41,6 +42,7 @@ export default function AdminDeletedWorkspaces({ refreshKey, onRestored }: Props
   const formatDate = useFormatDate();
   const [items, setItems] = useState<DeletedWorkspace[]>([]);
   const [purging, setPurging] = useState<DeletedWorkspace | null>(null);
+  const opening = useWorkspaceOpening();
   const [exporting, setExporting] = useState<DeletedWorkspace | null>(null);
   const table = useTableLayout("admin.deleted-workspaces", COLUMNS);
 
@@ -51,7 +53,9 @@ export default function AdminDeletedWorkspaces({ refreshKey, onRestored }: Props
 
   const restore = async (ws: DeletedWorkspace) => {
     try {
-      await restoreDeletedWorkspace(ws.id);
+      const restored = await opening.open({ kind: "restore", workspaceId: ws.id, name: ws.name, asAdministrator: true }, (confirmation) =>
+        restoreDeletedWorkspace(ws.id, confirmation));
+      if (!restored) return;
       toast.success(t("workspaceDelete.restored"));
       load();
       onRestored();
@@ -78,6 +82,7 @@ export default function AdminDeletedWorkspaces({ refreshKey, onRestored }: Props
 
   return (
     <div className="mt-8">
+      {opening.dialog}
       {purging && (
         <ConfirmModal
           title={t("workspaceDelete.purgeTitle")}

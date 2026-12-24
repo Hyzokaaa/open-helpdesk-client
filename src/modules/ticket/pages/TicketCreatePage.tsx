@@ -25,6 +25,7 @@ import { CustomFieldDefinition } from "@modules/custom-field/domain/custom-field
 import { listCustomFields } from "@modules/custom-field/services/custom-field.service";
 import CustomFieldsForm from "@modules/custom-field/components/CustomFieldsForm";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
+import { hasFeature } from "@modules/workspace/domain/workspace-features";
 import { P } from "@modules/workspace/domain/permissions";
 
 import { workspacePath } from "@modules/workspace/domain/workspace-path";
@@ -68,7 +69,7 @@ export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, 
   const [onBehalfOf, setOnBehalfOf] = useState("");
   // Who already has the email typed for "on behalf of", asked to the server once typing pauses
   const [behalfMatch, setBehalfMatch] = useState<{ email: string; person: StaffLookupItem | null } | null>(null);
-  const { can, loading: permLoading } = usePermissions(workspaceSlug);
+  const { can, unavailableFeatures, loading: permLoading } = usePermissions(workspaceSlug);
   // Users may only open tickets for themselves; the backend rejects onBehalfOf without this permission
   const canCreateOnBehalf = can(P.TICKET_CREATE_ON_BEHALF);
   const [loading, setLoading] = useState(false);
@@ -90,7 +91,7 @@ export default function TicketCreatePage({ workspaceSlugProp, initialProjectId, 
     if (workspaceSlug && !permLoading) {
       if (can(P.TAG_VIEW)) listTags(workspaceSlug).then(setTags).catch(() => {});
       if (can(P.DEPARTMENT_VIEW)) listDepartments(workspaceSlug).then(setDepartments).catch(() => {});
-      listCustomFields(workspaceSlug).then(setCustomFieldDefs).catch(() => {});
+      if (hasFeature(unavailableFeatures, "custom-fields")) listCustomFields(workspaceSlug).then(setCustomFieldDefs).catch(() => {});
       if (can(P.PROJECT_VIEW)) listProjects(workspaceSlug).then(setProjects).catch(() => {});
       listCategories(workspaceSlug, undefined, { lang }).then((cats) => {
         setAllCategories(cats);

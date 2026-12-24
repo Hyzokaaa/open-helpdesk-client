@@ -39,6 +39,7 @@ export default function AuthenticationGuide({ lang }: GuideProps) {
             [<>La clave no existe o fue revocada (<C>"Forbidden resource"</C>)</>, <C>403</C>],
             [<>La clave no tiene el permiso de la operación (<C>"Insufficient API key permissions"</C>)</>, <C>403</C>],
             ["El rol del creador no permite la acción", <C>403</C>],
+            [<>La instalación no incluye la API en este espacio: la respuesta lleva <C>errorCode</C> (el motivo) y <C>feature: "api"</C>. La misma clave vuelve a funcionar cuando la incluya</>, <C>403</C>],
           ]}
         />
         <P>
@@ -83,6 +84,7 @@ export default function AuthenticationGuide({ lang }: GuideProps) {
           [<>The key is unknown or revoked (<C>"Forbidden resource"</C>)</>, <C>403</C>],
           [<>The key lacks the operation's scope (<C>"Insufficient API key permissions"</C>)</>, <C>403</C>],
           ["The creator's role does not allow the action", <C>403</C>],
+          [<>The installation does not include the API in this workspace: the answer carries <C>errorCode</C> (why) and <C>feature: "api"</C>. The same key works again once it does</>, <C>403</C>],
         ]}
       />
       <P>

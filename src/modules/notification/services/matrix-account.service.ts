@@ -15,7 +15,7 @@ export interface MatrixAccountDto {
 export interface MatrixChatDto {
   botId: string;
   botUserId: string;
-  /** The user's workspaces it writes for. */
+  /** The user's workspaces it writes for, where they are an agent or a customer. */
   workspaces: string[];
   /** The user left or rejected this bot's chat: its notices wait until they reconnect it. */
   paused: boolean;
@@ -38,7 +38,10 @@ export interface MatrixSetupDto {
 }
 
 export interface MyMatrixDto {
-  /** Whether one of the user's workspaces can write on Matrix. */
+  /**
+   * Whether the user may connect an account, or another one. False with a verified account once they
+   * are a customer everywhere: it goes on, but cannot be changed for another.
+   */
   available: boolean;
   /** The bot that sends the code, whose invitation the user is to accept first. */
   botUserId: string | null;

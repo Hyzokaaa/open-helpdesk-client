@@ -1,5 +1,6 @@
 import LogEntryPanel from "../components/LogEntryPanel";
 import { actionLabelKey, codeLabel, isSkippedEmailSend } from "../domain/audit-summary";
+import { auditCategoryColor, auditCategoryLabel, auditCategoryOptions } from "../domain/audit-categories";
 import clsx from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
@@ -38,33 +39,9 @@ const COLUMNS: TableColumn[] = [
   { key: "details", labelKey: "auditLog.col.details" },
 ];
 
-const CATEGORIES = [
-  "ticket",
-  "workspace",
-  "user",
-  "email",
-  "config",
-  "knowledge-base",
-  "system",
-  "billing",
-  "security",
-];
-
 const LEVELS = ["info", "warning", "error"];
 
 const SOURCES = ["ui", "api", "email", "portal", "import", "system", "webhook", "scheduler"];
-
-const CATEGORY_COLORS: Record<string, "primary" | "yellow" | "green" | "red" | "gray" | "blue"> = {
-  ticket: "blue",
-  workspace: "green",
-  user: "primary",
-  email: "yellow",
-  config: "gray",
-  "knowledge-base": "primary",
-  system: "red",
-  billing: "green",
-  security: "red",
-};
 
 const ACTION_COLORS: Record<string, "primary" | "yellow" | "green" | "red" | "gray" | "blue"> = {
   "ticket-created": "green",
@@ -109,6 +86,8 @@ const ACTION_COLORS: Record<string, "primary" | "yellow" | "green" | "red" | "gr
   "email-sent": "green",
   "email-send-failed": "red",
   "email-sent-copy-failed": "yellow",
+  "matrix-notice-sent": "green",
+  "matrix-notice-not-sent": "yellow",
   "email-sender-configured": "green",
   "email-sender-deleted": "red",
   "mailbox-created": "green",
@@ -139,9 +118,13 @@ const ACTION_COLORS: Record<string, "primary" | "yellow" | "green" | "red" | "gr
   "payment-webhook-rejected": "red",
   "payment-unexpected-currency": "yellow",
   "payment-agents-below-checkout": "yellow",
+  "subscription-duplicate": "red",
+  "payment-other-subscription-event": "gray",
   "subscription-access-restricted": "red",
   "subscription-agents-charge-failed": "red",
   "subscription-agents-changed": "blue",
+  "workspace-level-changed": "blue",
+  "subscription-workspace-confirmed": "green",
   "subscription-checkout-started": "blue",
   "subscription-past-due": "yellow",
   "subscription-access-restored": "green",
@@ -193,7 +176,7 @@ export default function SystemLogsPage() {
 
   const filterSections: FilterSection[] = useMemo(() => [
     { key: "actions", label: t("auditLog.col.action"), type: "multi", options: actionOptions("system", t as (k: string) => string) },
-    { key: "categories", label: t("auditLog.col.category"), type: "multi", options: CATEGORIES.map(c => ({ value: c, label: c })) },
+    { key: "categories", label: t("auditLog.col.category"), type: "multi", options: auditCategoryOptions(t as (k: string) => string) },
     { key: "levels", label: t("auditLog.col.level"), type: "multi", options: LEVELS.map(l => ({ value: l, label: codeLabel("auditLog.level", l, t) })) },
     { key: "sources", label: t("auditLog.col.source"), type: "multi", options: SOURCES.map(s => ({ value: s, label: codeLabel("auditLog.source", s, t) })) },
   ], [t]);
@@ -352,8 +335,8 @@ export default function SystemLogsPage() {
                         )}
                         {col.key === "category" && (
                           <StatusBadge
-                            label={item.category}
-                            color={CATEGORY_COLORS[item.category] ?? "gray"}
+                            label={auditCategoryLabel(item.category, t as (k: string) => string)}
+                            color={auditCategoryColor(item.category)}
                             size="xs"
                           />
                         )}

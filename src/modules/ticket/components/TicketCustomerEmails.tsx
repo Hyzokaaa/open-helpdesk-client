@@ -1,6 +1,7 @@
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { CUSTOMER_NOTICE_KINDS, customerChoiceOf, customerNoticesOriginText, type CustomerNotices } from "@modules/shared/domain/customer-notices";
-import { CUSTOMER_NOTICE_WAYS } from "@modules/shared/domain/notice-choice";
+import { CUSTOMER_NOTICE_WAYS, keepingNoticeEvents, withoutNoticeEvents } from "@modules/shared/domain/notice-choice";
+import useHiddenNotices from "@modules/workspace/hooks/useHiddenNotices";
 import { setTicketCustomerNotices } from "../services/ticket.service";
 import TicketNoticesPopover from "./TicketNoticesPopover";
 
@@ -17,17 +18,21 @@ interface Props {
 /** The ticket's "Customer notices": what its customers are told of, and by which ways. */
 export default function TicketCustomerEmails({ workspaceSlug, ticketId, notices, canEdit, onChanged }: Props) {
   const { t } = useTranslation();
+  // No survey is sent without them: it is not offered, and what the ticket has about it is kept
+  const hidden = useHiddenNotices(workspaceSlug).customer;
+  const saved = customerChoiceOf(notices);
   return (
     <TicketNoticesPopover
       marker="customer-emails"
       name={t("ticketDetail.customerEmails.label")}
       title={t("ticketDetail.customerEmails.title")}
-      value={customerChoiceOf(notices)}
-      events={CUSTOMER_NOTICE_KINDS.map((key) => ({ key, label: t(`customerNotices.kind.${key}` as any) }))}
+      value={withoutNoticeEvents(saved, hidden, CUSTOMER_NOTICE_KINDS)}
+      events={CUSTOMER_NOTICE_KINDS.filter((key) => !hidden.includes(key)).map((key) => ({ key, label: t(`customerNotices.kind.${key}` as any) }))}
       ways={CUSTOMER_NOTICE_WAYS.map((key) => ({ key, label: t(`noticeChoice.way.${key}` as any), ...(key === "inApp" && { hint: t("noticeChoice.way.inApp.customerHint") }) }))}
       origin={customerNoticesOriginText(notices?.setBy, t)}
       canEdit={canEdit}
-      onSave={async (choice) => {
+      onSave={async (edited) => {
+        const choice = keepingNoticeEvents(saved, edited, hidden, CUSTOMER_NOTICE_KINDS);
         const result = await setTicketCustomerNotices(workspaceSlug, ticketId, choice.muted, choice.mutedChannels);
         onChanged(result && result.customerNotices ? result.customerNotices : { ...choice });
       }}

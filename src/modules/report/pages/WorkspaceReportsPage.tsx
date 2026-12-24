@@ -19,6 +19,9 @@ import CsatChart from "../components/CsatChart";
 import TicketsByOrganizationChart from "../components/TicketsByOrganizationChart";
 
 import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
+import { isPermissionDenied } from "@modules/app/modules/http/domain/permission-denied";
+import NoPermission from "@modules/app/modules/ui/components/NoPermission/NoPermission";
+
 const sum = <K extends string>(rows: Record<K, number>[], key: K) => rows.reduce((total, row) => total + row[key], 0);
 
 export default function WorkspaceReportsPage() {
@@ -45,8 +48,7 @@ export default function WorkspaceReportsPage() {
       // The figures of another period would be wrong under this one: none, and the error instead
       .catch((err) => {
         setData(null);
-        // A refusal with a code of its own (e.g. a suspended account) is not about this person's role
-        if (err?.status === 403 && !err?.errorCode) setDenied(true);
+        if (isPermissionDenied(err)) setDenied(true);
         else setLoadFailed(true);
       })
       .finally(() => setLoading(false));
@@ -67,7 +69,8 @@ export default function WorkspaceReportsPage() {
     <div className="w-full max-w-[80rem] mx-auto">
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-lg font-body-bold text-heading">{t("reports.title")}</h2>
-        <DateRangeSelector selected={preset} onChange={setPreset} />
+        {/* No period to pick from when the reports are not for this person */}
+        {!denied && <DateRangeSelector selected={preset} onChange={setPreset} />}
       </div>
 
       {loading && !data ? (
@@ -75,9 +78,7 @@ export default function WorkspaceReportsPage() {
           <Spinner width={24} />
         </div>
       ) : denied ? (
-        <div className="text-center py-12">
-          <p className="text-sm text-muted">{t("reports.noPermission")}</p>
-        </div>
+        <NoPermission message={t("reports.noPermission")} />
       ) : loadFailed ? (
         <LoadError message={t("reports.loadError")} onRetry={() => setAttempt((n) => n + 1)} />
       ) : !data ? (

@@ -9,14 +9,17 @@ import { listMailboxes, MailboxDto } from "../../services/mailbox.service";
 import { addressesWithOwnTexts, footerHoursMissing, mailboxesOf, templateStatus } from "../../domain/email-templates";
 import EmailFooterSheet from "./EmailFooterSheet";
 import { TemplateBadges } from "./TemplateBadges";
+import { UnavailableFeatureNotice } from "../UnavailableFeature";
 
 import { workspacePath } from "@modules/workspace/domain/workspace-path";
 interface Props {
   slug: string;
+  /** The workspace has no templates of its own now: those it wrote are kept, to be read. Its footer is edited as always. */
+  readOnly?: boolean;
 }
 
 /** Settings → Email templates: each customer email and whether the workspace wrote it, the footer and the addresses with their own texts. */
-export default function EmailTemplatesSettings({ slug }: Props) {
+export default function EmailTemplatesSettings({ slug, readOnly = false }: Props) {
   const { t } = useTranslation();
   const [overview, setOverview] = useState<EmailTemplatesOverview | null>(null);
   const [mailboxes, setMailboxes] = useState<MailboxDto[]>([]);
@@ -51,10 +54,34 @@ export default function EmailTemplatesSettings({ slug }: Props) {
   const firstHours = languages.map((l) => footer.hours[l]).find((h) => h && h.trim());
   const addresses = addressesWithOwnTexts(overview);
 
-  return (
-    <div className="space-y-5">
-      <p className="text-sm text-muted">{t("emailTemplates.intro")}</p>
+  const nothingWritten = addresses.length === 0
+    && overview.templates.every((item) => item.languages.length === 0 && item.mailboxes.length === 0);
+  const openLabel = t(readOnly ? "emailTemplates.view" : "emailTemplates.edit");
 
+  const footerSection = (
+    <section className="rounded-xl border border-border-card bg-surface" aria-labelledby="email-templates-footer" data-setting="email-footer">
+      <div className="px-4 pt-3.5 pb-2.5">
+        <h3 id="email-templates-footer" className="text-sm font-body-semibold text-heading">{t("emailTemplates.footer.title")}</h3>
+        <p className="text-xs text-muted mt-0.5">{t("emailTemplates.footer.hint")}</p>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-border-card">
+        <div className="min-w-0 flex-1 basis-60 text-sm">
+          {footerParts.length === 0 && !firstHours
+            ? <p className="text-muted text-xs">{t("emailTemplates.footer.empty")}</p>
+            : <p className="text-heading break-words">{[...footerParts, firstHours].filter(Boolean).join(" · ")}</p>}
+          {hoursMissing.length > 0 && (
+            <span className="inline-flex mt-1.5 text-[11px] font-body-semibold px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+              {t("emailTemplates.footer.hoursMissing").replace("{languages}", hoursMissing.map((l) => l.toUpperCase()).join(", "))}
+            </span>
+          )}
+        </div>
+        <Button size="xs" color="light" onClick={() => setEditingFooter(true)}>{t("emailTemplates.footer.edit")}</Button>
+      </div>
+    </section>
+  );
+
+  const templateSections = (
+    <>
       <section className="rounded-xl border border-border-card bg-surface" aria-labelledby="email-templates-customers" data-setting="email-template-list">
         <div className="px-4 pt-3.5 pb-2.5">
           <h3 id="email-templates-customers" className="text-sm font-body-semibold text-heading">{t("emailTemplates.customers.title")}</h3>
@@ -79,10 +106,10 @@ export default function EmailTemplatesSettings({ slug }: Props) {
                   <TemplateBadges status={status} />
                   <Link
                     to={editorPath(item.kind)}
-                    aria-label={`${t("emailTemplates.edit")}: ${kindName(item.kind)}`}
+                    aria-label={`${openLabel}: ${kindName(item.kind)}`}
                     className="text-xs font-body-semibold px-3 py-1.5 rounded-lg border-button bg-surface hover:bg-surface-hover text-heading"
                   >
-                    {t("emailTemplates.edit")}
+                    {openLabel}
                   </Link>
                 </div>
               </li>
@@ -91,25 +118,7 @@ export default function EmailTemplatesSettings({ slug }: Props) {
         </ul>
       </section>
 
-      <section className="rounded-xl border border-border-card bg-surface" aria-labelledby="email-templates-footer" data-setting="email-footer">
-        <div className="px-4 pt-3.5 pb-2.5">
-          <h3 id="email-templates-footer" className="text-sm font-body-semibold text-heading">{t("emailTemplates.footer.title")}</h3>
-          <p className="text-xs text-muted mt-0.5">{t("emailTemplates.footer.hint")}</p>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-border-card">
-          <div className="min-w-0 flex-1 basis-60 text-sm">
-            {footerParts.length === 0 && !firstHours
-              ? <p className="text-muted text-xs">{t("emailTemplates.footer.empty")}</p>
-              : <p className="text-heading break-words">{[...footerParts, firstHours].filter(Boolean).join(" · ")}</p>}
-            {hoursMissing.length > 0 && (
-              <span className="inline-flex mt-1.5 text-[11px] font-body-semibold px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
-                {t("emailTemplates.footer.hoursMissing").replace("{languages}", hoursMissing.map((l) => l.toUpperCase()).join(", "))}
-              </span>
-            )}
-          </div>
-          <Button size="xs" color="light" onClick={() => setEditingFooter(true)}>{t("emailTemplates.footer.edit")}</Button>
-        </div>
-      </section>
+      {!readOnly && footerSection}
 
       <section className="rounded-xl border border-border-card bg-surface" aria-labelledby="email-templates-addresses" data-setting="email-template-addresses">
         <div className="px-4 pt-3.5 pb-2.5">
@@ -141,6 +150,22 @@ export default function EmailTemplatesSettings({ slug }: Props) {
           </ul>
         )}
       </section>
+
+    </>
+  );
+
+  return (
+    <div className="space-y-5">
+      {readOnly ? (
+        <>
+          {/* Every workspace has its footer; only what comes after the notice is kept to be read */}
+          {footerSection}
+          <UnavailableFeatureNotice feature="email-templates" slug={slug} />
+          {!nothingWritten && <p className="text-xs text-muted">{t("feature.kept")} {t("emailTemplates.defaultsMeanwhile")}</p>}
+        </>
+      ) : <p className="text-sm text-muted">{t("emailTemplates.intro")}</p>}
+
+      {!(readOnly && nothingWritten) && templateSections}
 
       <p className="text-xs text-muted">
         {t("emailTemplates.auditNote")}{" "}

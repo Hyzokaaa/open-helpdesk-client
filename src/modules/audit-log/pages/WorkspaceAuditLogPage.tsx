@@ -26,9 +26,10 @@ import {
   lookupAuditActors,
 } from "../services/audit-log.service";
 import { formatDetailValue, formatInlineValue, isStructuredValue } from "../domain/audit-metadata";
-import { actionLabelKey, commentPreview, describeChanges, emailReasonText, emailSummary, emailTemplateSummary, ticketReferencesConvertedSummary, fieldLabel, formatChange, isCommentAction, isEmailAction, isEmailProblem, isSkippedEmailSend, isTechnicalField, metadataValueLabel, ticketStatusName, ticketStatusOrder, type ReferenceNames } from "../domain/audit-summary";
+import { actionLabelKey, commentPreview, describeChanges, emailReasonText, emailSummary, emailTemplateSummary, ticketReferencesConvertedSummary, fieldLabel, formatChange, isCommentAction, isEmailAction, isEmailProblem, isSkippedEmailSend, isTechnicalField, matrixNoticeSummary, metadataValueLabel, ticketStatusName, ticketStatusOrder, type ReferenceNames } from "../domain/audit-summary";
 import LogEntryPanel from "../components/LogEntryPanel";
 import { actionOptions, entityTypeLabel } from "../domain/audit-actions";
+import { auditCategoryOptions } from "../domain/audit-categories";
 import { listDepartments } from "@modules/department/services/department.service";
 import { listProjects, listCategories } from "@modules/project/services/project.service";
 import { listOrganizations } from "@modules/organization/services/organization.service";
@@ -40,6 +41,8 @@ import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayo
 import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
 import LayoutHeaderRow from "@modules/app/modules/table-layout/components/LayoutHeaderRow";
 import ColumnHeader from "@modules/app/modules/ui/components/ColumnHeader/ColumnHeader";
+import { isPermissionDenied } from "@modules/app/modules/http/domain/permission-denied";
+import NoPermission from "@modules/app/modules/ui/components/NoPermission/NoPermission";
 
 /** `stacked`: where the cell goes in the stacked row below 640px, whatever the person's column order. */
 const COLUMNS: (TableColumn & { stacked: string })[] = [
@@ -79,6 +82,7 @@ const ENTITY_TYPES = [
   "mailbox",
   "email",
   "email-sender",
+  "matrix-notice",
   "email-rule",
   "organization",
   "project",
@@ -102,13 +106,13 @@ function actionColor(action: string, metadata: Record<string, unknown> | null): 
   return isSkippedEmailSend(action, metadata) ? "gray" : ACTION_COLORS[action] ?? "gray";
 }
 
-const CATEGORIES = ["ticket", "workspace", "user", "security", "email", "config", "knowledge-base", "system", "billing"];
-
 const ACTION_COLORS: Record<string, "primary" | "yellow" | "green" | "red" | "gray" | "blue"> = {
   // Email: a failed send stands out from the sent ones
   "email-sent": "green",
   "email-send-failed": "red",
   "email-sent-copy-failed": "yellow",
+  "matrix-notice-sent": "green",
+  "matrix-notice-not-sent": "yellow",
   // Ticket
   "ticket-created": "green",
   "ticket-updated": "blue",
@@ -245,7 +249,7 @@ export default function WorkspaceAuditLogPage() {
   const filterSections: FilterSection[] = useMemo(() => [
     { key: "actions", label: t("auditLog.col.action"), type: "multi", options: actionOptions("workspace", t as (k: string) => string) },
     { key: "entityTypes", label: t("auditLog.col.entity"), type: "multi", options: ENTITY_TYPES.map(e => ({ value: e, label: entityTypeLabel(e, t as (k: string) => string) })) },
-    { key: "categories", label: t("auditLog.col.category"), type: "multi", options: CATEGORIES.map(c => ({ value: c, label: t(`auditLog.category.${c}` as any) || c })) },
+    { key: "categories", label: t("auditLog.col.category"), type: "multi", options: auditCategoryOptions(t as (k: string) => string) },
     {
       key: "userIds", label: t("auditLog.col.user"), type: "lookup", options: [],
       // Who acted here, also those who left, searched on the server
@@ -297,8 +301,7 @@ export default function WorkspaceAuditLogPage() {
         setLoadFailed(false);
       })
       .catch((err) => {
-        // A refusal with a code of its own (e.g. a suspended account) is not about this person's role
-        if (err?.status === 403 && !err?.errorCode) setDenied(true);
+        if (isPermissionDenied(err)) setDenied(true);
         else setLoadFailed(true);
       })
       .finally(() => setLoading(false));
@@ -327,9 +330,7 @@ export default function WorkspaceAuditLogPage() {
     return (
       <div className="w-full">
         <h2 className="text-lg font-body-bold text-heading mb-4">{t("auditLog.title")}</h2>
-        <div className="text-center py-12">
-          <p className="text-sm text-muted">{t("auditLog.noPermission")}</p>
-        </div>
+        <NoPermission message={t("auditLog.noPermission")} />
       </div>
     );
   }
@@ -521,8 +522,8 @@ export function MetadataSummary({ metadata, action, t, search, names = {} }: { m
     return <span className="text-xs text-muted">{search ? <HighlightText text={line} search={search} /> : line}</span>;
   }
 
-  // The customer email templates: which email, address and languages, not the stored texts
-  const templateLine = emailTemplateSummary(action, metadata, t) ?? ticketReferencesConvertedSummary(action, metadata, t);
+  // Matrix notices, like emails; the customer email templates: which email, address and languages, not the stored texts
+  const templateLine = matrixNoticeSummary(action, metadata, t) ?? emailTemplateSummary(action, metadata, t) ?? ticketReferencesConvertedSummary(action, metadata, t);
   if (templateLine) return <span className="text-xs text-muted">{search ? <HighlightText text={templateLine} search={search} /> : templateLine}</span>;
 
   const parts: string[] = [];

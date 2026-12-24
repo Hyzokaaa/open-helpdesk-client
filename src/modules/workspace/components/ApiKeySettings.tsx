@@ -8,6 +8,8 @@ import Select from "@modules/app/modules/ui/components/Select/Select";
 import Sheet from "@modules/app/modules/ui/components/Sheet/Sheet";
 import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/ConfirmModal";
 import useTranslation from "@modules/app/i18n/useTranslation";
+import useExtensions from "@modules/app/extensions/useExtensions";
+import type { TranslationKey } from "@modules/app/i18n/translations";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import {
   ApiKeyDto,
@@ -22,9 +24,11 @@ import Checkbox from "@modules/app/modules/ui/components/Checkbox/Checkbox";
 
 interface Props {
   slug: string;
+  /** The workspace does not have the API now: its keys are kept, and can only be revoked. */
+  readOnly?: boolean;
 }
 
-export default function ApiKeySettings({ slug }: Props) {
+export default function ApiKeySettings({ slug, readOnly = false }: Props) {
   const { t } = useTranslation();
   const formatDate = useFormatDate();
   const [keys, setKeys] = useState<ApiKeyDto[]>([]);
@@ -62,9 +66,12 @@ export default function ApiKeySettings({ slug }: Props) {
     setKeys(updated);
   };
 
+  if (readOnly && keys.length === 0) return null;
+
   return (
     <div>
-      <div data-setting="api-key-create" className="flex items-center justify-between gap-3 mb-3">
+      {readOnly && <p className="text-xs text-muted mb-3">{t("feature.keptToRemove")}</p>}
+      {!readOnly && <div data-setting="api-key-create" className="flex items-center justify-between gap-3 mb-3">
         <p className="text-xs text-muted">
           {t("apiKeys.docsIntro")}{" "}
           <Link to="/docs" className="text-primary hover:underline">
@@ -74,7 +81,7 @@ export default function ApiKeySettings({ slug }: Props) {
         <Button size="xs" color="light" onClick={() => setShowCreate(true)}>
           {t("apiKeys.create")}
         </Button>
-      </div>
+      </div>}
 
       {keys.length === 0 ? (
         <p className="text-xs text-muted">{t("apiKeys.empty")}</p>
@@ -155,6 +162,7 @@ interface ExpirationOption {
 }
 
 function CreateApiKeyForm({ slug, onCreated, onClose, onDirtyChange }: { slug: string; onCreated: () => void; onClose: () => void; onDirtyChange: (dirty: boolean) => void }) {
+  const { apiSignInScopeHint } = useExtensions();
   const { t } = useTranslation();
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<string[]>([...DEFAULT_API_KEY_SCOPES]);
@@ -307,7 +315,7 @@ function CreateApiKeyForm({ slug, onCreated, onClose, onDirtyChange }: { slug: s
                   checked={hasExchange}
                   onChange={() => toggleScope("auth:exchange")}
                   label={t("apiKeys.scopeAuthExchange")}
-                  hint={t("apiKeys.scopeAuthExchangeHint")}
+                  hint={[t("apiKeys.scopeAuthExchangeHint"), apiSignInScopeHint && t(apiSignInScopeHint as TranslationKey)].filter(Boolean).join(" ")}
                 />
                 <Checkbox
                   size="xs"

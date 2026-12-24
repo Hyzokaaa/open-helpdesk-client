@@ -128,6 +128,8 @@ const FIELD_KEYS: Record<string, string> = {
   phone: "auditLog.field.phone",
   website: "auditLog.field.website",
   hours: "auditLog.field.hours",
+  kind: "auditLog.field.kind",
+  bot: "auditLog.field.bot",
 };
 
 /**
@@ -314,7 +316,7 @@ export function actionLabelKey(action: string, metadata: Record<string, unknown>
   return `auditLog.action.${action}`;
 }
 
-/** Why an email was not sent, in the reader's language, naming the customer email turned off on the ticket */
+/** Why an email or a Matrix notice was not sent, in the reader's language, naming the customer email turned off on the ticket */
 export function emailReasonText(metadata: Record<string, unknown>, t: Translate): string | null {
   if (!metadata.reason) return null;
   const reasonKey = `auditLog.reason.${String(metadata.reason)}`;
@@ -355,6 +357,25 @@ export function emailSummary(metadata: Record<string, unknown>, failed: boolean,
   return parts.join(" · ");
 }
 
+const MATRIX_NOTICE_ACTIONS = new Set(["matrix-notice-sent", "matrix-notice-not-sent"]);
+
+/**
+ * One line for a personal Matrix notice: whom it was for, what it told, of which ticket and, when it
+ * did not go out, why. "To: a@x.com · New comment · TK-000003 Printer broken". Null for any other entry.
+ */
+export function matrixNoticeSummary(action: string, metadata: Record<string, unknown>, t: Translate): string | null {
+  if (!MATRIX_NOTICE_ACTIONS.has(action)) return null;
+  const to = emailList(metadata.to, t);
+  const ticket = [metadata.ticketReference, metadata.ticketName].filter((v) => typeof v === "string" && v).join(" ");
+  const why = [emailReasonText(metadata, t), typeof metadata.error === "string" ? metadata.error.slice(0, 80) : null].filter(Boolean).join(": ");
+  return [
+    to && `${t("auditLog.summary.to")}: ${to}`,
+    typeof metadata.kind === "string" && codeLabel("auditLog.matrixKind", metadata.kind, t),
+    ticket,
+    why,
+  ].filter(Boolean).join(" · ") || null;
+}
+
 /** A stored code (category, level, source, reason) in the reader's language, or as stored when untranslated */
 export function codeLabel(prefix: string, code: string | null | undefined, t: (key: any) => string): string {
   if (!code) return "—";
@@ -376,6 +397,7 @@ export function metadataValueLabel(key: string, value: unknown, t: (key: any) =>
   if (typeof value !== "string") return value;
   if (key === "notice") return codeLabel("customerNotices.kind", value, t);
   if (key === "type") return codeLabel("auditLog.emailType", value, t);
+  if (key === "kind") return codeLabel("auditLog.matrixKind", value, t);
   if (key === "via") return codeLabel("auditLog.emailVia", value, t);
   if (key === "server") return codeLabel("auditLog.testServer", value, t);
   if (key === "priority" || key === "status" || key === "role") return codeLabel(`enum.${key}`, value, t);

@@ -1,4 +1,4 @@
-import { Fragment, useId } from "react";
+import { Fragment, useId, type ReactNode } from "react";
 import { Link } from "react-router";
 import clsx from "clsx";
 import useTranslation from "@modules/app/i18n/useTranslation";
@@ -25,6 +25,8 @@ interface Props<Id extends string> {
   title: (id: Id) => string;
   /** Shown only in the phone list: beside the section its header already says it. */
   hint?: (id: Id) => SectionHint | null;
+  /** A small mark at the end of an entry, in both shapes. */
+  mark?: (id: Id) => ReactNode;
   /** The section's own URL; without it (inside a panel) the entries are buttons. */
   hrefFor?: (id: Id) => string;
   onSelect: (id: Id) => void;
@@ -35,7 +37,7 @@ interface Props<Id extends string> {
 const plainClick = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0);
 
 /** A settings menu: the sections grouped by what they are for. */
-export default function SettingsMenuNav<Id extends string>({ sections, groups, current, title, hint, hrefFor, onSelect, variant }: Props<Id>) {
+export default function SettingsMenuNav<Id extends string>({ sections, groups, current, title, hint, mark, hrefFor, onSelect, variant }: Props<Id>) {
   const { t } = useTranslation();
   const baseId = useId();
   const isIndex = variant === "index";
@@ -70,6 +72,7 @@ export default function SettingsMenuNav<Id extends string>({ sections, groups, c
       <>
         <span className="flex-1 min-w-0 truncate">{title(section.id)}</span>
         {state && isIndex && <span className="shrink-0 text-xs text-muted">{state.label}</span>}
+        {mark?.(section.id)}
         {isIndex && <span aria-hidden="true" className="text-subtle">›</span>}
       </>
     );

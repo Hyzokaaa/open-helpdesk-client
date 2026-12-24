@@ -4,6 +4,7 @@ import Button from "@modules/app/modules/ui/components/Button/Button";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useUnsavedChanges from "@modules/app/hooks/useUnsavedChanges";
 import LoadError from "@modules/app/modules/ui/components/LoadError/LoadError";
+import { KeptSettings } from "./UnavailableFeature";
 import { slaSettingsView } from "../domain/sla-settings-view";
 import {
   SlaPolicy,
@@ -14,6 +15,8 @@ import {
 
 interface Props {
   slug: string;
+  /** The workspace does not have the SLA now: only what it had set, to be read. */
+  readOnly?: boolean;
 }
 
 const PRIORITIES = ["critical", "high", "medium", "low"] as const;
@@ -32,7 +35,7 @@ function targetsEqual(a: SlaPriorityTargets, b: SlaPriorityTargets): boolean {
   return PRIORITIES.every((p) => a[p] === b[p]);
 }
 
-export default function SlaSettings({ slug }: Props) {
+export default function SlaSettings({ slug, readOnly = false }: Props) {
   const { t, tEnum } = useTranslation();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -157,12 +160,9 @@ export default function SlaSettings({ slug }: Props) {
   if (view === "loading") return null;
   if (view === "load-error") return <LoadError message={t("workspaceSettings.slaLoadError")} onRetry={load} />;
 
-  return (
-    <div>
-      <p className="text-xs text-muted mb-4">
-        {t("workspaceSettings.slaDescription")}
-      </p>
+  if (readOnly && !policy) return null;
 
+  const targets = (
       <div data-setting="sla-targets" className="mb-4 overflow-x-auto">
         <table className="w-full">
           <thead>
@@ -223,6 +223,16 @@ export default function SlaSettings({ slug }: Props) {
           </tbody>
         </table>
       </div>
+  );
+  if (readOnly) return <KeptSettings>{targets}</KeptSettings>;
+
+  return (
+    <div>
+      <p className="text-xs text-muted mb-4">
+        {t("workspaceSettings.slaDescription")}
+      </p>
+
+      {targets}
 
       <div data-setting="remove-sla" className="flex justify-end gap-2">
         {policy && (

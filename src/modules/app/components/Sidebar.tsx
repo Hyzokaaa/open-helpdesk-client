@@ -13,6 +13,8 @@ import { P } from "@modules/workspace/domain/permissions";
 import { canCreateWorkspace } from "@modules/workspace/domain/can-create-workspace";
 import Spinner from "@modules/app/modules/ui/components/Spinner/Spinner";
 import { useLeaveGuard } from "@modules/app/hooks/useUnsavedChanges";
+import { UnavailableFeatureMark } from "@modules/workspace/components/UnavailableFeature";
+import { hasFeature } from "@modules/workspace/domain/workspace-features";
 import NavIcon, { NavIconName } from "./nav-icons";
 import SidebarTooltip from "./SidebarTooltip";
 import SidebarFlyout from "./SidebarFlyout";
@@ -37,6 +39,8 @@ interface NavItem {
   icon?: NavIconName | ReactNode;
   /** Marked "New" until it is opened: the Updates page while there are unseen changelog versions */
   isNew?: boolean;
+  /** About something this workspace does not have: still reachable, with a small mark */
+  unavailable?: boolean;
 }
 
 type Flyout = "workspace" | "admin";
@@ -91,7 +95,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
   const activeWs = lockedWorkspace
     ? { id: "", name: lockedWorkspace.name, slug: lockedWorkspace.slug, description: "", role: "admin", palette: lockedWorkspace.palette }
     : workspaces.find((ws) => ws.slug === currentSlug) ?? (visitedWs?.slug === currentSlug ? visitedWs : undefined);
-  const { can } = usePermissions(currentSlug ?? undefined);
+  const { can, unavailableFeatures } = usePermissions(currentSlug ?? undefined);
   const isLocked = !!lockedWorkspace;
   const configReady = !configLoading;
   const domainSlugs = domainWorkspaces?.map((w) => w.slug) ?? null;
@@ -181,7 +185,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
         ...(can(P.PROJECT_VIEW) ? [{ label: t("sidebar.projects"), path: ws("projects"), icon: "projects" as const }] : []),
         ...(can(P.CANNED_RESPONSE_VIEW) ? [{ label: t("sidebar.cannedResponses"), path: ws("canned-responses"), icon: "cannedResponses" as const }] : []),
         ...(can(P.WORKSPACE_SETTINGS_MANAGE) ? [{ label: t("sidebar.emailRules"), path: ws("email-rules"), icon: "emailRules" as const }] : []),
-        ...(can(P.CUSTOM_FIELD_MANAGE) ? [{ label: t("sidebar.customFields"), path: ws("custom-fields"), icon: "customFields" as const }] : []),
+        ...(can(P.CUSTOM_FIELD_MANAGE) ? [{ label: t("sidebar.customFields"), path: ws("custom-fields"), icon: "customFields" as const, unavailable: !hasFeature(unavailableFeatures, "custom-fields") }] : []),
         ...(can(P.KB_ARTICLE_VIEW) ? [{ label: t("sidebar.knowledgeBase"), path: ws("knowledge-base"), icon: "knowledgeBase" as const }] : []),
         ...(can(P.WORKSPACE_SETTINGS_MANAGE) ? [{ label: t("sidebar.settings"), path: ws("settings"), icon: "settings" as const }] : []),
         ...(can(P.REPORT_VIEW) ? [{ label: t("sidebar.reports"), path: ws("reports"), icon: "reports" as const }] : []),
@@ -244,6 +248,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed = false, onTogg
         <span className={iconClass(active)}>{iconOf(item.icon)}</span>
         {label(item.label)}
         {item.isNew && !rail && newMark}
+        {item.unavailable && !rail && <UnavailableFeatureMark />}
       </Link>
     );
   };

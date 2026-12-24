@@ -45,6 +45,8 @@ import { RelatedLink } from "@modules/settings/components/SettingsMenuSearch";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import useMediaQuery from "@modules/app/hooks/useMediaQuery";
 import { useLeaveGuard } from "@modules/app/hooks/useUnsavedChanges";
+import { hasFeature, servedDomain } from "../domain/workspace-features";
+import { KeptSettings, UnavailableFeatureMark, UnavailableFeatureNotice } from "../components/UnavailableFeature";
 import { P } from "../domain/permissions";
 import { SETTINGS_SECTIONS, SettingsGroupId, SettingsSectionId, movedSettingsSection, visibleSettingsSections } from "../domain/settings-sections";
 
@@ -109,15 +111,17 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
   const sections = visibleSettingsSections(access);
   // Older servers do not send these: the portal and the knowledge base were always open then
   const portalAccess = { portalEnabled: workspace.portalEnabled ?? true, publicKbEnabled: workspace.publicKbEnabled ?? true };
-  const portalUrl = workspace.customDomain && workspace.customDomainVerified
-    ? `https://${workspace.customDomain}`
+  const ownDomain = servedDomain(workspace);
+  const portalUrl = ownDomain
+    ? `https://${ownDomain}`
     : `${appUrl ?? window.location.origin}/portal/${workspace.slug}`;
 
   const handlePaletteChange = async (palette: string) => {
     try {
       await updateWorkspacePalette(workspace.slug, palette === "green" ? null : palette);
       setPalette(palette);
-      setWorkspace({ ...workspace, palette: palette === "green" ? null : palette });
+      const saved = palette === "green" ? null : palette;
+      setWorkspace({ ...workspace, palette: saved, savedPalette: saved });
       toast.success(t("workspaceSettings.updated"));
     } catch (err: any) {
       if (!err?.handled) toast.error(t("workspaceSettings.updateError"));
@@ -179,13 +183,19 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
     } catch { /* the import succeeded; a reload shows the new settings */ }
   };
 
+  /** Whether a section is about something this workspace does not have. */
+  const missing = (id: SettingsSectionId) => {
+    const feature = SETTINGS_SECTIONS.find((s) => s.id === id)?.feature;
+    return feature && !hasFeature(workspace.unavailableFeatures, feature) ? feature : null;
+  };
+
   const hint = (id: SettingsSectionId): SectionHint | null => {
     if (id === "portal") {
       return portalAccess.portalEnabled
         ? { label: t("portalAccess.portalOpen"), tone: "on" }
         : { label: t("portalAccess.portalClosed"), tone: "off" };
     }
-    if (id === "custom-domain" && workspace.customDomain) {
+    if (id === "custom-domain" && workspace.customDomain && !missing(id)) {
       return workspace.customDomainVerified
         ? { label: t("settingsNav.domainVerified"), tone: "on" }
         : { label: t("settingsNav.domainPending"), tone: "pending" };
@@ -210,8 +220,9 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
     ...(can(P.WORKSPACE_MEMBERS_VIEW) ? [{ label: t("sidebar.members"), path: membersPath }] : []),
   ];
 
-  const renderSection = (id: SettingsSectionId): ReactNode => {
+  const sectionContent = (id: SettingsSectionId): ReactNode => {
     const slug = workspace.slug;
+    const readOnly = !!missing(id);
     switch (id) {
       case "general":
         return (
@@ -250,7 +261,7 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
           </div>
         );
       case "email-templates":
-        return <EmailTemplatesSettings slug={slug} />;
+        return <EmailTemplatesSettings slug={slug} readOnly={readOnly} />;
       case "ticket-view":
         return (
           <div data-setting="ticket-open-mode">
@@ -278,7 +289,7 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
           />
         );
       case "sla":
-        return <SlaSettings key={importRound} slug={slug} />;
+        return <SlaSettings key={importRound} slug={slug} readOnly={readOnly} />;
       case "portal":
         return (
           <PortalAccessSettings
@@ -293,7 +304,18 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
           <div className="space-y-6">
             <div data-setting="palette">
               <h3 className="text-sm font-body-semibold text-heading mb-2">{t("workspaceSettings.palette")}</h3>
-              <PalettePicker value={workspace.palette} onChange={handlePaletteChange} />
+              {hasFeature(workspace.unavailableFeatures, "brand-colors") ? (
+                <PalettePicker value={workspace.palette} onChange={handlePaletteChange} />
+              ) : (
+                <>
+                  <UnavailableFeatureNotice feature="brand-colors" slug={slug} />
+                  {workspace.savedPalette && (
+                    <div className="mt-5">
+                      <KeptSettings><PalettePicker value={workspace.savedPalette} onChange={() => {}} disabled /></KeptSettings>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
             <div data-setting="avatars" className="border-t border-border-card pt-5">
               <h3 className="text-sm font-body-semibold text-heading mb-1">{t("avatarStyle.title")}</h3>
@@ -323,6 +345,7 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
         return (
           <CustomDomainSettings
             slug={slug}
+            unavailable={readOnly ? { redirectsUntil: workspace.customDomainRedirectsUntil ?? null } : undefined}
             currentDomain={workspace.customDomain}
             verified={workspace.customDomainVerified}
             verificationToken={workspace.domainVerificationToken}
@@ -336,9 +359,9 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
           />
         );
       case "api-keys":
-        return <ApiKeySettings slug={slug} />;
+        return <ApiKeySettings slug={slug} readOnly={readOnly} />;
       case "webhooks":
-        return <WebhookSettings slug={slug} />;
+        return <WebhookSettings slug={slug} readOnly={readOnly} />;
       case "matrix":
         return <MatrixSettings slug={slug} workspaceName={workspace.name} />;
       case "analytics":
@@ -368,6 +391,14 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
     }
   };
 
+  // The page of something the workspace does not have says so first, then shows what is kept of it.
+  // The email templates say it themselves: the footer, on the same page, is there for every workspace
+  const renderSection = (id: SettingsSectionId): ReactNode => {
+    const feature = missing(id);
+    if (!feature || id === "email-templates") return sectionContent(id);
+    return <><UnavailableFeatureNotice feature={feature} slug={workspace.slug} /><div className="mt-5 empty:hidden">{sectionContent(id)}</div></>;
+  };
+
   const groups: MenuGroup[] = (["workspace", "channels", "tickets", "portal", "integrations", "data", "danger"] as SettingsGroupId[]).map((id) => ({
     id,
     // General stands on its own at the top: the app sidebar already says this is the workspace
@@ -391,6 +422,7 @@ export default function WorkspaceSettingsPage({ workspaceSlugProp, onClose }: Pr
         ? <PortalStateBadge on={portalAccess.portalEnabled} onLabel={t("portalAccess.portalOpen")} offLabel={t("portalAccess.portalClosed")} />
         : null}
       hint={hint}
+      mark={(id) => missing(id) && <UnavailableFeatureMark />}
       related={related}
       noAccess={<p className="text-sm text-muted text-center py-12">{t("workspaceSettings.noPermission")}</p>}
     />

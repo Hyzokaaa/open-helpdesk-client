@@ -94,8 +94,8 @@ export default function InvitationPage() {
     try {
       await acceptInvitation(token);
       setState("accepted");
-    } catch {
-      toast.error(t("invitations.acceptError"));
+    } catch (error) {
+      if (!(error as { handled?: boolean })?.handled) toast.error(t("invitations.acceptError"));
     } finally {
       setActing(false);
     }

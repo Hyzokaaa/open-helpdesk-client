@@ -66,10 +66,18 @@ export function isInstallationAddress(appUrl: string | null | undefined): boolea
   }
 }
 
-export async function resolveDomain(host: string): Promise<ResolvedWorkspace[] | null> {
+/** Where the workspace of a domain is now, when the domain only leads to it. */
+export interface MovedDomain {
+  origin: string;
+  slug: string;
+}
+
+/** What answers on this domain: its workspaces, or where theirs went. Null when it is nobody's. */
+export async function resolveDomain(host: string): Promise<{ workspaces: ResolvedWorkspace[] } | { movedTo: MovedDomain } | null> {
   try {
-    const res = await http.get<{ workspaces: ResolvedWorkspace[] }>(`/internal/resolve-domain?host=${encodeURIComponent(host)}`);
-    return res.data.workspaces.length > 0 ? res.data.workspaces : null;
+    const res = await http.get<{ workspaces: ResolvedWorkspace[]; movedTo?: MovedDomain }>(`/internal/resolve-domain?host=${encodeURIComponent(host)}`);
+    if (res.data.movedTo) return { movedTo: res.data.movedTo };
+    return res.data.workspaces.length > 0 ? { workspaces: res.data.workspaces } : null;
   } catch {
     return null;
   }

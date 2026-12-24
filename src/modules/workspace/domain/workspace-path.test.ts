@@ -4,6 +4,7 @@ import app from "../../../App.tsx?raw";
 import {
   WORKSPACE_PAGES, isShortWorkspacePath, portalPath, portalTicketPath, setDomainWorkspaceSlug, shortPathOnDomain,
   workspacePath, workspaceSlugOfPath,
+  addressOnInstallation,
 } from "./workspace-path";
 import { canonicalPath, resolveAnalyticsRoute } from "@modules/analytics/domain/route-catalogue";
 
@@ -74,6 +75,36 @@ describe("Workspace addresses on its own domain", () => {
     // The portal at the domain's root counts as the portal
     expect(canonicalPath("/")).toBe("/portal");
   });
+});
+
+describe("The same page on the installation's address", () => {
+  const on = (address: string) => {
+    const url = new URL(address, "https://help.acme.com");
+    return addressOnInstallation(url, "acme");
+  };
+
+  it.each([
+    // The team's pages, with what was asked of them
+    ["/tickets/123?tab=notes#comment-4", "/dashboard/workspaces/acme/tickets/123?tab=notes#comment-4"],
+    ["/settings/general", "/dashboard/workspaces/acme/settings/general"],
+    // The portal and its articles, by today's and older addresses
+    ["/", "/portal/acme"],
+    ["/?mode=widget", "/portal/acme?mode=widget"],
+    ["/kb/article/x", "/portal/acme/kb/article/x"],
+    ["/portal", "/portal/acme"],
+    ["/portal/kb/billing", "/portal/acme/kb/billing"],
+    ["/portal/acme/kb", "/portal/acme/kb"],
+    // What emails sent before carry: the same everywhere
+    ["/portal/tickets/tok", "/portal/tickets/tok"],
+    ["/invite/tok?x=1", "/invite/tok?x=1"],
+    ["/reset-password?token=t", "/reset-password?token=t"],
+    ["/dashboard/workspaces/acme/tickets/1", "/dashboard/workspaces/acme/tickets/1"],
+    ["/auth/callback?code=c", "/auth/callback?code=c"],
+    // Signing in still leads to the page that was asked for
+    ["/login?redirect=%2Ftickets%2F5%3Fa%3D1", "/login?redirect=%2Fdashboard%2Fworkspaces%2Facme%2Ftickets%2F5%3Fa%3D1"],
+    ["/login?redirect=https%3A%2F%2Fevil.example", "/login?redirect=https%3A%2F%2Fevil.example"],
+    ["/login?redirect=%2F%2Fevil.example", "/login?redirect=%2F%2Fevil.example"],
+  ])("%s is %s", (from, to) => expect(on(from)).toBe(to));
 });
 
 describe("The routes of the app", () => {

@@ -15,6 +15,7 @@ import {
   ticketStatusName,
   ticketStatusOrder,
   isTechnicalField,
+  matrixNoticeSummary,
   fieldLabel,
   formatChange,
   formatChangeValue,
@@ -377,5 +378,30 @@ describe("ticketReferencesConvertedSummary", () => {
   it("leaves other entries, or one without a count, to the general summary", () => {
     expect(ticketReferencesConvertedSummary("workspace-ticket-reference-updated", { converted: 3 }, en)).toBeNull();
     expect(ticketReferencesConvertedSummary("workspace-ticket-references-converted", {}, en)).toBeNull();
+  });
+});
+
+describe("matrixNoticeSummary", () => {
+  const metadata = { kind: "comment", to: ["ana@client.test"], bot: "@bot:acme.test", ticketId: "T1", ticketReference: "TK-000003", ticketName: "Printer broken" };
+
+  it("says whom a notice was for, what it told and of which ticket", () => {
+    expect(matrixNoticeSummary("matrix-notice-sent", metadata, en)).toBe("To: ana@client.test · New comment · TK-000003 Printer broken");
+    expect(matrixNoticeSummary("matrix-notice-sent", metadata, es)).toBe("Para: ana@client.test · Comentario nuevo · TK-000003 Printer broken");
+    expect(matrixNoticeSummary("email-sent", metadata, en)).toBeNull();
+  });
+
+  it("says why one did not go out, with the server's words when there are any", () => {
+    for (const reason of ["no-bot", "chat-paused", "rate-limited"]) {
+      const why = en(`auditLog.reason.${reason}`);
+      expect(why).toMatch(/^Not sent: /);
+      expect(matrixNoticeSummary("matrix-notice-not-sent", { ...metadata, reason }, en)).toContain(why);
+    }
+    expect(matrixNoticeSummary("matrix-notice-not-sent", { ...metadata, reason: "matrix-send-failed", error: "Bad gateway" }, en))
+      .toBe("To: ana@client.test · New comment · TK-000003 Printer broken · The Matrix server refused or failed the notice: Bad gateway");
+  });
+
+  it("reads an entry from before people were listed, and a kind it does not know", () => {
+    expect(matrixNoticeSummary("matrix-notice-not-sent", { reason: "no-bot", kind: "payment-failed", recipients: 2 }, en))
+      .toBe(`payment-failed · ${en("auditLog.reason.no-bot")}`);
   });
 });

@@ -19,9 +19,11 @@ import Checkbox from "@modules/app/modules/ui/components/Checkbox/Checkbox";
 
 interface Props {
   slug: string;
+  /** The workspace does not have webhooks now: those it has are kept, and can only be deleted. */
+  readOnly?: boolean;
 }
 
-export default function WebhookSettings({ slug }: Props) {
+export default function WebhookSettings({ slug, readOnly = false }: Props) {
   const { t } = useTranslation();
   const [webhooks, setWebhooks] = useState<WebhookDto[]>([]);
   const [showSheet, setShowSheet] = useState(false);
@@ -73,13 +75,17 @@ export default function WebhookSettings({ slug }: Props) {
     }
   };
 
+  if (readOnly && webhooks.length === 0) return null;
+
   return (
     <div>
-      <div data-setting="webhook-add" className="flex justify-end mb-3">
-        <Button size="xs" color="light" onClick={() => setShowSheet(true)}>
-          {t("webhooks.add")}
-        </Button>
-      </div>
+      {readOnly ? <p className="text-xs text-muted mb-3">{t("feature.keptToRemove")}</p> : (
+        <div data-setting="webhook-add" className="flex justify-end mb-3">
+          <Button size="xs" color="light" onClick={() => setShowSheet(true)}>
+            {t("webhooks.add")}
+          </Button>
+        </div>
+      )}
 
       {webhooks.length === 0 ? (
         <p className="text-xs text-muted">{t("webhooks.empty")}</p>
@@ -88,27 +94,28 @@ export default function WebhookSettings({ slug }: Props) {
           {webhooks.map((w) => (
             <div key={w.id} className="flex items-center justify-between px-3 py-2.5 rounded-lg border border-border-card bg-surface">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className={`w-2 h-2 rounded-full shrink-0 ${w.isActive ? "bg-green-500" : "bg-gray-400"}`} />
+                <span className={`w-2 h-2 rounded-full shrink-0 ${w.isActive && !readOnly ? "bg-green-500" : "bg-gray-400"}`} />
                 <div className="min-w-0">
                   <p className="text-xs font-body-medium text-body break-all">{w.url}</p>
                   <p className="text-exs text-muted">
                     {w.events.length} {w.events.length === 1 ? t("webhooks.event") : t("webhooks.events")}
-                    {" · "}
-                    {w.isActive ? t("webhooks.active") : t("webhooks.inactive")}
+                    {!readOnly && <>{" · "}{w.isActive ? t("webhooks.active") : t("webhooks.inactive")}</>}
                   </p>
                   {w.secretUnreadable && <p className="text-exs text-amber-700 dark:text-amber-300 mt-0.5">{t("webhooks.secretUnreadable")}</p>}
                 </div>
               </div>
               <ActionMenu label={t("common.moreActions")}
                 items={[
-                  {
-                    label: w.isActive ? t("webhooks.disable") : t("webhooks.enable"),
-                    onClick: () => handleToggle(w),
-                  },
-                  {
-                    label: t("common.edit"),
-                    onClick: () => { setEditWebhook(w); setShowSheet(true); },
-                  },
+                  ...(readOnly ? [] : [
+                    {
+                      label: w.isActive ? t("webhooks.disable") : t("webhooks.enable"),
+                      onClick: () => handleToggle(w),
+                    },
+                    {
+                      label: t("common.edit"),
+                      onClick: () => { setEditWebhook(w); setShowSheet(true); },
+                    },
+                  ]),
                   {
                     label: t("common.delete"),
                     onClick: () => setDeleteId(w.id),

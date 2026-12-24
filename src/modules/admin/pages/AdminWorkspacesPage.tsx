@@ -20,6 +20,7 @@ import Pagination from "@modules/app/modules/ui/components/Pagination/Pagination
 import SearchInput from "@modules/app/modules/ui/components/SearchInput/SearchInput";
 import useListQuery from "@modules/app/hooks/useListQuery";
 import WorkspaceSettingsPage from "@modules/workspace/pages/WorkspaceSettingsPage";
+import useWorkspaceOpening from "@modules/workspace/hooks/useWorkspaceOpening";
 import useUser from "@modules/user/hooks/useUser";
 import {
   Workspace,
@@ -84,6 +85,7 @@ export default function AdminWorkspacesPage() {
   const [showCreateWs, setShowCreateWs] = useState(false);
   const [wsName, setWsName] = useState("");
   const [wsDescription, setWsDescription] = useState("");
+  const opening = useWorkspaceOpening();
   const [creatingWs, setCreatingWs] = useState(false);
   const [confirmDeleteWs, setConfirmDeleteWs] = useState<Workspace | null>(null);
   const [deletingWs, setDeletingWs] = useState(false);
@@ -125,7 +127,9 @@ export default function AdminWorkspacesPage() {
     e.preventDefault();
     setCreatingWs(true);
     try {
-      await createWorkspace({ name: wsName, description: wsDescription });
+      const created = await opening.open({ kind: "create", name: wsName.trim() }, (confirmation) =>
+        createWorkspace({ name: wsName, description: wsDescription, confirmation }));
+      if (!created) return;
       setWsName(""); setWsDescription("");
       setShowCreateWs(false);
       fetchData();
@@ -226,6 +230,7 @@ export default function AdminWorkspacesPage() {
             </div>
             <Button type="submit" size="sm" loading={creatingWs} disabled={!wsName.trim()}>{t("workspaces.create")}</Button>
           </form>
+          {opening.dialog}
         </Sheet>
       )}
 

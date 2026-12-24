@@ -1,4 +1,5 @@
 /** The workspace settings menu: its sections, how they are grouped and who sees each one. */
+import type { WorkspaceFeature } from "./workspace-features";
 import type { TranslationKey } from "@modules/app/i18n/translations";
 import { MenuSection, MenuSearchResult, MenuView, SettingsField, resolveMenuView, searchMenu } from "@modules/settings/domain/settings-menu";
 
@@ -41,6 +42,8 @@ export interface SettingsSection {
   /** Words people may search for that neither the title nor the fields say, in any language. */
   keywords: string[];
   visible: (access: SettingsAccess) => boolean;
+  /** What the section is about, when a workspace may not have it: its entry is marked and its page says so. */
+  feature?: WorkspaceFeature;
   /** Holds tables or lists that use the page's whole width (see MenuSection.fullWidth). */
   fullWidth?: boolean;
 }
@@ -52,20 +55,20 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "general", group: "workspace", title: "workspaceSettings.general", keywords: ["name", "nombre", "description", "descripción", "slug", "members", "miembros", "language", "idioma", "translation", "traducción"], visible: (a) => a.isSystemAdmin || a.isOwner || a.canManageSettings || a.canManageAnalytics },
   // One entry for receiving and replying, under Channels: incoming mailboxes and the outgoing sender of tickets without one
   { id: "email", fullWidth: true, group: "channels", title: "emailAddresses.title", keywords: ["channels", "canales", "channel", "canal", "imap", "inbox", "entrada", "buzón", "buzones", "mailbox", "mailboxes", "smtp", "sender", "remitente", "salida", "outgoing", "address", "dirección", "email", "correo", "inbound", "outbound", "customer emails", "correos al cliente", "read from", "leer desde"], visible: settings },
-  { id: "email-templates", fullWidth: true, group: "channels", title: "emailTemplates.title", keywords: ["template", "templates", "plantilla", "plantillas", "wording", "texto", "textos", "subject", "asunto", "footer", "pie", "signature", "firma", "confirmation", "confirmación", "survey", "encuesta", "variables"], visible: settings },
+  { id: "email-templates", feature: "email-templates", fullWidth: true, group: "channels", title: "emailTemplates.title", keywords: ["template", "templates", "plantilla", "plantillas", "wording", "texto", "textos", "subject", "asunto", "footer", "pie", "signature", "firma", "confirmation", "confirmación", "survey", "encuesta", "variables"], visible: settings },
   { id: "ticket-view", group: "tickets", title: "ticketOpenMode.workspaceSection", keywords: ["ticket", "tickets", "open", "abrir", "panel", "popup", "modal", "ventana", "full page", "página completa", "pantalla completa", "maximize", "maximizar", "view", "vista"], visible: settings },
   { id: "ticket-references", group: "tickets", title: "ticketReference.title", keywords: ["reference", "referencia", "prefix", "prefijo", "number", "número"], visible: settings },
   { id: "ticket-statuses", fullWidth: true, group: "tickets", title: "ticketStatuses.title", keywords: ["status", "statuses", "estado", "estados", "workflow", "flujo", "default", "por defecto"], visible: settings },
   { id: "closed-tickets", group: "tickets", title: "ticketClosed.windowTitle", keywords: ["closed", "cerrado", "cerrados", "reopen", "reabrir", "resolved", "resuelto", "follow-up", "seguimiento", "days", "días"], visible: settings },
-  { id: "sla", group: "tickets", title: "workspaceSettings.sla", keywords: ["sla", "response", "respuesta", "resolution", "resolución"], visible: settings },
+  { id: "sla", feature: "sla", group: "tickets", title: "workspaceSettings.sla", keywords: ["sla", "response", "respuesta", "resolution", "resolución"], visible: settings },
   { id: "portal", group: "portal", title: "portalAccess.title", keywords: ["portal", "customers", "clientes", "knowledge base", "base de conocimiento", "kb", "widget"], visible: settings },
   { id: "branding", group: "portal", title: "settingsNav.branding", keywords: ["brand", "marca", "logo", "palette", "paleta", "color", "avatar", "avatars", "avatares", "initials", "iniciales", "blobs"], visible: settings },
-  { id: "custom-domain", group: "portal", title: "customDomain.title", keywords: ["domain", "dominio", "dns", "cname"], visible: settings },
-  { id: "api-keys", fullWidth: true, group: "integrations", title: "apiKeys.title", keywords: ["api", "key", "clave", "token"], visible: settings },
-  { id: "webhooks", fullWidth: true, group: "integrations", title: "webhooks.title", keywords: ["webhook", "events", "eventos"], visible: settings },
+  { id: "custom-domain", feature: "custom-domain", group: "portal", title: "customDomain.title", keywords: ["domain", "dominio", "dns", "cname"], visible: settings },
+  { id: "api-keys", feature: "api", fullWidth: true, group: "integrations", title: "apiKeys.title", keywords: ["api", "key", "clave", "token"], visible: settings },
+  { id: "webhooks", feature: "webhooks", fullWidth: true, group: "integrations", title: "webhooks.title", keywords: ["webhook", "events", "eventos"], visible: settings },
   { id: "matrix", fullWidth: true, group: "integrations", title: "matrix.title", keywords: ["matrix", "element", "chat", "bot", "room", "sala", "notices", "avisos", "notifications", "notificaciones"], visible: settings },
   { id: "analytics", group: "integrations", title: "workspaceAnalytics.title", keywords: ["matomo", "analytics", "analítica", "tracking"], visible: (a) => a.canManageAnalytics },
-  { id: "ai-usage", fullWidth: true, group: "data", title: "aiUsage.title", keywords: ["ai", "ia", "usage", "consumo", "tokens", "improve", "mejorar", "translate", "traducir"], visible: settings },
+  { id: "ai-usage", feature: "ai", fullWidth: true, group: "data", title: "aiUsage.title", keywords: ["ai", "ia", "usage", "consumo", "tokens", "improve", "mejorar", "translate", "traducir"], visible: settings },
   { id: "audit-retention", group: "data", title: "auditRetention.title", keywords: ["audit", "auditoría", "retention", "retención", "log", "registro"], visible: settings },
   { id: "data-migration", group: "data", title: "workspaceSettings.dataMigration", keywords: ["export", "exportar", "import", "importar", "migration", "migración", "backup"], visible: settings },
   { id: "delete", group: "danger", title: "settingsNav.delete", keywords: ["delete", "eliminar", "borrar", "danger", "peligro"], visible: (a) => a.isSystemAdmin || a.isOwner },

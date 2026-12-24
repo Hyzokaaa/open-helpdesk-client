@@ -259,6 +259,9 @@ export default function TicketTimeline({ workspaceSlug, ticket, comments, attach
                           .replace("{what}", noticeChoiceSummary(ruleEffects.teamSilenced, TEAM_NOTICE_EVENTS, TEAM_NOTICE_WAYS, (e) => t(`noticeChoice.teamEvent.${e}` as any), (w) => t(`noticeChoice.way.${w}` as any), t).toLowerCase())}
                       </p>
                     )}
+                    {ruleEffects.skippedActions.map((type) => (
+                      <p key={type}>{t("timeline.ruleSkipped").replace("{action}", t(actionLabelKey(type as RuleActionType)))}</p>
+                    ))}
                     {ruleEffects.unassignedStatus && (
                       <p className="text-amber-700 dark:text-amber-400">{t("timeline.ruleUnassigned").replace("{status}", ruleEffects.unassignedStatus)}</p>
                     )}

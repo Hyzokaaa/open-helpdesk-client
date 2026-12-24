@@ -55,8 +55,8 @@ interface Entry {
   metadata?: Record<string, unknown> | null;
 }
 
-/** Entries about something that belongs to a ticket (an email sent for it, a rating of it): they open the ticket. */
-const ABOUT_A_TICKET = new Set(["email", "csat"]);
+/** Entries about something that belongs to a ticket (an email or a Matrix notice sent for it, a rating of it): they open the ticket. */
+const ABOUT_A_TICKET = new Set(["email", "matrix-notice", "csat"]);
 /** Entries kept by the id of the person they are about. */
 const ABOUT_A_PERSON = new Set(["user", "notification-preferences"]);
 

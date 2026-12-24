@@ -40,6 +40,12 @@ export interface WorkspaceDetail {
   suspended?: boolean;
   suspendedReason?: string | null;
   palette: string | null;
+  /** The colours it has saved, also while it is shown in the default ones; missing on older servers */
+  savedPalette?: string | null;
+  /** What it does not have (WorkspaceFeature); missing on older servers (it has everything) */
+  unavailableFeatures?: string[];
+  /** Its domain only leads to the installation's address, until then (ISO) */
+  customDomainRedirectsUntil?: string | null;
   /** Language of emails to people without an account yet; null falls back to the inviter's */
   defaultLanguage?: string | null;
   /** Whether an admin picked defaultLanguage; missing on older servers (no) */
@@ -158,6 +164,8 @@ export async function createWorkspace(data: {
   description: string;
   /** Picked while creating it: leads its portal, sign-in page on its domain and new members */
   defaultLanguage?: string;
+  /** What the person agreed to beforehand, when an extension asks (useWorkspaceOpening) */
+  confirmation?: unknown;
 }): Promise<{ id: string; name: string; slug: string }> {
   const res = await http.post("/workspaces", data);
   trackEvent("workspace-created");
@@ -289,8 +297,9 @@ export async function listDeletedWorkspaces(scope?: "all"): Promise<DeletedWorks
   return res.data;
 }
 
-export async function restoreDeletedWorkspace(id: string): Promise<{ id: string; name: string; slug: string }> {
-  const res = await http.post(`/workspaces/deleted/${id}/restore`);
+/** `confirmation`: what the person agreed to beforehand, when an extension asks (useWorkspaceOpening). */
+export async function restoreDeletedWorkspace(id: string, confirmation?: unknown): Promise<{ id: string; name: string; slug: string }> {
+  const res = await http.post(`/workspaces/deleted/${id}/restore`, confirmation ? { confirmation } : undefined);
   return res.data;
 }
 

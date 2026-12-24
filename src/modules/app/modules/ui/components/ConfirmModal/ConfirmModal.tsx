@@ -86,7 +86,8 @@ export default function ConfirmModal({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={messageId}
-        className="bg-surface rounded-lg shadow-xl w-full max-w-sm mx-4 p-6"
+        // A long list of consequences scrolls inside it, with the buttons within reach on a small screen
+        className="bg-surface rounded-lg shadow-xl w-full max-w-sm mx-4 p-6 max-h-[calc(100dvh-2rem)] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <h3 id={titleId} className="text-base font-body-bold text-heading mb-1">

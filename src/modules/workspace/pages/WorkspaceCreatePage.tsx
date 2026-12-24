@@ -43,6 +43,8 @@ import useUser from "@modules/user/hooks/useUser";
 import { canCreateWorkspace } from "../domain/can-create-workspace";
 import { findInvalidEmails } from "@modules/shared/domain/is-valid-email";
 
+import WorkspaceOpeningGate from "../components/WorkspaceOpeningGate";
+import useWorkspaceOpening from "../hooks/useWorkspaceOpening";
 import { workspacePath } from "@modules/workspace/domain/workspace-path";
 type Step = "workspace" | "departments" | "email" | "invite" | "done";
 const STEPS: Step[] = ["workspace", "departments", "email", "invite", "done"];
@@ -55,6 +57,7 @@ export default function WorkspaceCreatePage() {
   const { user, loading: userLoading } = useUser();
 
   const [step, setStep] = useState<Step>("workspace");
+  const opening = useWorkspaceOpening();
   const [slug, setSlug] = useState("");
 
   // Step 1: Workspace
@@ -137,7 +140,9 @@ export default function WorkspaceCreatePage() {
     if (!name.trim()) return;
     setCreating(true);
     try {
-      const ws = await createWorkspace({ name: name.trim(), description: description.trim(), defaultLanguage: language });
+      const ws = await opening.open({ kind: "create", name: name.trim() }, (confirmation) =>
+        createWorkspace({ name: name.trim(), description: description.trim(), defaultLanguage: language, confirmation }));
+      if (!ws) return;
       setSlug(ws.slug);
       toast.success(t("workspaces.created"));
       setStep("departments");
@@ -246,6 +251,7 @@ export default function WorkspaceCreatePage() {
 
   return (
     <Sheet closeLabel={t("common.close")} onClose={step === "workspace" ? handleClose : goToWorkspace}>
+      <WorkspaceOpeningGate>
       <div className="w-full">
         <Stepper
           className="mb-5 pr-9"
@@ -540,6 +546,8 @@ export default function WorkspaceCreatePage() {
           </div>
         )}
       </div>
+      </WorkspaceOpeningGate>
+      {opening.dialog}
     </Sheet>
   );
 }

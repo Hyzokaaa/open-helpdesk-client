@@ -61,6 +61,32 @@ export function portalTicketPath(token: string): string {
   return `/portal/tickets/${token}`;
 }
 
+/**
+ * The same page on the installation's own address, for one on the workspace's custom domain (path,
+ * query and hash): the opposite of shortPathOnDomain, also where a page says where to go next.
+ */
+export function addressOnInstallation(page: { pathname: string; search: string; hash: string }, slug: string): string {
+  const params = new URLSearchParams(page.search);
+  const redirect = params.get("redirect");
+  let search = page.search;
+  if (redirect?.startsWith("/") && !redirect.startsWith("//")) {
+    const [, path, query, hash] = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(redirect)!;
+    params.set("redirect", pathOnInstallation(path, slug) + (query ?? "") + (hash ?? ""));
+    search = `?${params}`;
+  }
+  return pathOnInstallation(page.pathname, slug) + search + page.hash;
+}
+
+function pathOnInstallation(pathname: string, slug: string): string {
+  const [, first = "", ...rest] = pathname.split("/");
+  if ((WORKSPACE_PAGES as readonly string[]).includes(first)) return `${LONG_PREFIX}${slug}${pathname}`;
+  if (first === "") return `/portal/${slug}`;
+  if (first === "kb") return `/portal/${slug}${pathname}`;
+  // The portal's old addresses without the workspace; a customer's private link has none anywhere
+  if (first === "portal" && (!rest[0] || rest[0] === "kb")) return join(`/portal/${slug}`, rest.join("/"));
+  return pathname;
+}
+
 /** Whether this path is one of the team's pages at the root of the workspace's own domain. */
 export function isShortWorkspacePath(pathname: string): boolean {
   if (!domainSlug) return false;

@@ -25,6 +25,8 @@ import {
 import Checkbox from "@modules/app/modules/ui/components/Checkbox/Checkbox";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 
+import useWorkspaceFeatures from "@modules/workspace/hooks/useWorkspaceFeatures";
+import { UnavailableFeatureNotice } from "@modules/workspace/components/UnavailableFeature";
 import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
 import type { TableColumn } from "@modules/app/modules/table-layout/domain/table-layout";
@@ -61,6 +63,10 @@ const TYPE_COLORS: Record<string, "blue" | "green" | "yellow" | "red" | "gray" |
 export default function WorkspaceCustomFieldsPage() {
   const workspaceSlug = useWorkspaceSlug();
   const { can } = usePermissions(workspaceSlug);
+  const features = useWorkspaceFeatures(workspaceSlug);
+  const available = features.has("custom-fields");
+  // Without custom fields the ones it has are kept, to be read
+  const canManage = can(P.CUSTOM_FIELD_MANAGE) && available;
   const { t } = useTranslation();
   const table = useTableLayout("workspace.custom-fields", COLUMNS);
   const [fields, setFields] = useState<CustomFieldDefinition[]>([]);
@@ -170,18 +176,25 @@ export default function WorkspaceCustomFieldsPage() {
         <h2 className="text-lg font-body-bold text-heading">
           {t("customFields.title")}
         </h2>
-        {can(P.CUSTOM_FIELD_MANAGE) && (
+        {canManage && (
           <Button size="sm" onClick={openCreate}>
             {t("customFields.new")}
           </Button>
         )}
       </div>
 
-      {loading ? (
+      {!available && workspaceSlug && (
+        <div className="mb-4">
+          <UnavailableFeatureNotice feature="custom-fields" slug={workspaceSlug} />
+          {fields.length > 0 && <p className="text-xs text-muted mt-4">{t("feature.kept")}</p>}
+        </div>
+      )}
+
+      {loading || features.loading ? (
         <div className="flex justify-center py-12">
           <Spinner width={24} />
         </div>
-      ) : fields.length === 0 ? (
+      ) : fields.length === 0 ? available && (
         <EmptyState bordered icon="customFields" title={t("emptyState.customFields.title")} description={t("emptyState.customFields.description")} />
       ) : (
         <div className="bg-surface border border-border-card rounded-lg overflow-x-auto">
@@ -221,7 +234,7 @@ export default function WorkspaceCustomFieldsPage() {
                     </td>
                   ))}
                   <td className="px-2 py-3">
-                    {can(P.CUSTOM_FIELD_MANAGE) && (
+                    {canManage && (
                       <ActionMenu label={t("common.moreActions")}
                         items={[
                           { label: t("customFields.edit"), onClick: () => openEdit(f) },

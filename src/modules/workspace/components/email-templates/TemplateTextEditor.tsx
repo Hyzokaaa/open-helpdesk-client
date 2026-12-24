@@ -29,6 +29,8 @@ interface Props {
   invalid?: boolean;
   placeholder?: string;
   minHeight?: number;
+  /** Shows the text without letting it be changed. */
+  readOnly?: boolean;
 }
 
 const CHIP = "rounded-full px-1.5 py-px border font-body-semibold text-[0.92em] whitespace-nowrap";
@@ -93,7 +95,7 @@ function plainToHtml(text: string): string {
  * colour, size or markup from another program slips in; the server keeps the same few tags.
  */
 export default forwardRef<TemplateTextEditorRef, Props>(function TemplateTextEditor(
-  { mode, initialValue, onChange, stateOf, labelledBy, describedBy, invalid, placeholder = "", minHeight = 120 },
+  { mode, initialValue, onChange, stateOf, labelledBy, describedBy, invalid, placeholder = "", minHeight = 120, readOnly = false },
   ref,
 ) {
   const { t } = useTranslation();
@@ -126,6 +128,7 @@ export default forwardRef<TemplateTextEditorRef, Props>(function TemplateTextEdi
           variableChips(stateRef),
         ],
     immediatelyRender: false,
+    editable: !readOnly,
     content: line ? (initialValue ? `<p>${escapeHtml(initialValue)}</p>` : "") : initialValue || "",
     onUpdate: ({ editor: e }) => onChangeRef.current(line ? e.getText() : e.getHTML()),
     editorProps: {
@@ -138,6 +141,7 @@ export default forwardRef<TemplateTextEditorRef, Props>(function TemplateTextEdi
         role: "textbox",
         "aria-multiline": line ? "false" : "true",
         "aria-labelledby": labelledBy,
+        ...(readOnly ? { "aria-readonly": "true", tabindex: "0" } : {}),
         ...(describedBy ? { "aria-describedby": describedBy } : {}),
         ...(invalid ? { "aria-invalid": "true" } : {}),
       },
@@ -188,7 +192,7 @@ export default forwardRef<TemplateTextEditorRef, Props>(function TemplateTextEdi
 
   const frame = clsx("border rounded-lg bg-surface overflow-hidden focus-within:ring-2 focus-within:ring-primary", invalid ? "border-red-500" : "border-border-input");
 
-  if (line) return <div className={frame}><EditorContent editor={editor} /></div>;
+  if (line || readOnly) return <div className={frame}><EditorContent editor={editor} /></div>;
 
   const openLink = () => {
     setLinkUrl(editor.getAttributes("link").href ?? "https://");

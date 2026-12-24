@@ -31,9 +31,11 @@ interface Props {
   onUpdate: (domain: string | null, verified: boolean, token: string | null, cnameTarget?: string) => void;
   /** After Check now passes: the domain is no longer failing and receives sessions again. */
   onCheckPassed?: () => void;
+  /** The workspace has no custom domain now: the one it had, until when it leads to the installation, and removing it. */
+  unavailable?: { redirectsUntil: string | null };
 }
 
-export default function CustomDomainSettings({ slug, currentDomain, verified, verificationToken, failingSince, trusted = true, cnameTarget, canSkipVerification, portalAccess = { portalEnabled: true, publicKbEnabled: true }, onUpdate, onCheckPassed }: Props) {
+export default function CustomDomainSettings({ slug, currentDomain, verified, verificationToken, failingSince, trusted = true, cnameTarget, canSkipVerification, portalAccess = { portalEnabled: true, publicKbEnabled: true }, onUpdate, onCheckPassed, unavailable }: Props) {
   const { t, lang } = useTranslation();
   const [domain, setDomain] = useState(currentDomain ?? "");
   const [saving, setSaving] = useState(false);
@@ -109,6 +111,28 @@ export default function CustomDomainSettings({ slug, currentDomain, verified, ve
       setSaving(false);
     }
   };
+
+  if (unavailable) {
+    if (!currentDomain) return null;
+    return (
+      <div data-setting="custom-domain-address" className="space-y-3">
+        <p className="text-xs text-muted">{t("feature.keptToRemove")}</p>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-border-card bg-surface">
+          <div className="min-w-0">
+            <p className="text-sm font-body-medium text-heading break-all">{currentDomain}</p>
+            {verified && (
+              <p className="text-xs text-muted">
+                {unavailable.redirectsUntil
+                  ? t("customDomain.redirectsUntil").replace("{date}", new Date(unavailable.redirectsUntil).toLocaleDateString(uiLanguageOf(lang).locale, { year: "numeric", month: "long", day: "numeric" }))
+                  : t("customDomain.redirectsEnded")}
+              </p>
+            )}
+          </div>
+          <Button size="xs" color="danger" onClick={handleRemove} loading={saving}>{t("customDomain.remove")}</Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

@@ -26,6 +26,8 @@ interface Props<Id extends string> {
   /** Beside the section's title, such as whether the portal is open. */
   sectionBadge?: (id: Id) => ReactNode;
   hint?: (id: Id) => SectionHint | null;
+  /** At the end of a section's menu entry, such as that the workspace does not have it. */
+  mark?: (id: Id) => ReactNode;
   /** Pages of their own that people look for among the settings: found by the search. */
   related?: RelatedLink[];
   /** Shown when the person may see no section at all. */
@@ -38,7 +40,7 @@ interface Props<Id extends string> {
  * turns. Leaving a form with unsaved changes asks first.
  */
 export default function SettingsMenuLayout<Id extends string>(props: Props<Id>) {
-  const { title, subtitle, sections, groups, sectionTitle, requested, basePath, onChooseInPlace, wide, renderSection, sectionBadge, hint, related, noAccess } = props;
+  const { title, subtitle, sections, groups, sectionTitle, requested, basePath, onChooseInPlace, wide, renderSection, sectionBadge, hint, mark, related, noAccess } = props;
   const navigate = useNavigate();
   const { hash } = useLocation();
   const confirmLeave = useLeaveGuard();
@@ -126,6 +128,7 @@ export default function SettingsMenuLayout<Id extends string>(props: Props<Id>) 
       current={currentId}
       title={sectionTitle}
       hint={hint}
+      mark={mark}
       hrefFor={basePath ? (id) => `${basePath}/${id}` : undefined}
       onSelect={go}
       variant={variant}

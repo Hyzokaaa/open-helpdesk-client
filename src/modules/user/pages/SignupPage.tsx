@@ -70,8 +70,8 @@ export default function SignupPage() {
 
       navigate("/dashboard");
     } catch (err: unknown) {
-      const error = err as { message?: string };
-      toast.error(error.message || t("signup.failed"));
+      const error = err as { message?: string; handled?: boolean };
+      if (!error.handled) toast.error(error.message || t("signup.failed"));
     } finally {
       setLoading(false);
     }

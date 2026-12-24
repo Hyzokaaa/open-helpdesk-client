@@ -35,10 +35,10 @@ export default function NotificationsSection() {
 
   if (!prefs) return null;
 
-  // Matrix is offered when a bot can write for one of the user's workspaces, or an account is already connected
+  // Matrix is offered when a bot can write for a workspace the user is an agent of, or an account is already connected
   const showMatrix = !!matrix && (matrix.available || !!matrix.identity);
   const matrixVerified = matrix?.identity?.status === "verified";
-  // The team sees the channel even with no bot yet, locked, so they know it exists; customers never see it
+  // The team sees the channel even with no bot yet, locked, so they know it exists; people who are only customers never see it
   const showMatrixChannel = showMatrix || !!matrix?.setup;
   const matrixOn = showMatrix && matrixVerified && prefs.matrixEnabled;
   // The new-version notice is not offered while the installation has it off altogether

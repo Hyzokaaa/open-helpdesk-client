@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { addValues, cleanValueList, compactConditions, conditionsComplete, impossibleLines, mergeAlternatives, mergeImpossibleLines, mergeableAlternatives, newSet, repeatedValueIndexes, splitValues, type RuleCondition } from "./rule-conditions";
-import { actionComplete, keepsNewTicketFromTeam, leavesUnassigned, notificationSettingsOf, silencesTeam, startFields, stopsCustomerEmails, notifyTargets, overwriteWarnings, resolvesTicket, statusesForRules, withNotifications, type RuleWithActions } from "./rule-actions";
+import { actionComplete, keepsNewTicketFromTeam, leavesUnassigned, notificationSettingsOf, silencesTeam, startFields, stopsCustomerEmails, notifyTargets, overwriteWarnings, resolvesTicket, statusesForRules, withNotifications, type NotificationSettings, type RuleAction, type RuleWithActions } from "./rule-actions";
+import { CUSTOMER_NOTICE_KINDS } from "@modules/shared/domain/customer-notices";
+import { keepingNoticeEvents } from "@modules/shared/domain/notice-choice";
 import { AUTOMATED_SENDERS, automatedSendersRule, missingAutomatedSenders, withAutomatedSenders } from "./automated-senders";
 
 describe("rule condition values", () => {
@@ -114,6 +116,26 @@ describe("new actions", () => {
     // Every way off, or every event off, is nobody told
     expect(withNotifications(base, { customer: { muted: [], mutedChannels: ["email", "inApp"] }, team: { muted: [], mutedChannels: [] } }))
       .toMatchObject({ customerMuted: "all", customerChannels: [] });
+  });
+
+  it("keeps what a rule has about a notice that is not offered, whichever side is edited", () => {
+    const events = CUSTOMER_NOTICE_KINDS, hidden = ["satisfaction-survey" as const];
+    const edit = (action: RuleAction, next: NotificationSettings["customer"]) => {
+      const settings = notificationSettingsOf(action);
+      return withNotifications(action, { ...settings, customer: keepingNoticeEvents(settings.customer, next, hidden, events) });
+    };
+    const off: RuleAction = { type: "notifications", customerMuted: ["satisfaction-survey"], customerChannels: [], teamMuted: ["sla-breached"], teamChannels: [] };
+    expect(edit(off, { muted: ["reply"], mutedChannels: [] })).toEqual({ ...off, customerMuted: ["reply", "satisfaction-survey"] });
+    expect(edit(edit(off, { muted: "all", mutedChannels: [] }), { muted: [], mutedChannels: [] })).toEqual(off);
+    // On, it stays on with nobody told of the rest, and back
+    const on: RuleAction = { ...off, customerMuted: [] };
+    const silenced = edit(on, { muted: "all", mutedChannels: [] });
+    expect(silenced.customerMuted).not.toBe("all");
+    expect(silenced.customerMuted).not.toContain("satisfaction-survey");
+    expect(edit(silenced, { muted: [], mutedChannels: [] })).toEqual(on);
+    // Editing the agents alone
+    const { customer } = notificationSettingsOf(off);
+    expect(withNotifications(off, { customer, team: { muted: [], mutedChannels: [] } }).customerMuted).toEqual(["satisfaction-survey"]);
   });
 
   it("reads notify targets and leaves anything else aside", () => {

@@ -6,7 +6,14 @@ import type { TranslationKey } from "./translations";
  * spelling (organization, color, canceled, center, -ize…) needs its British form here too.
  */
 const enGb: Partial<Record<TranslationKey, string>> = {
-  "paymentSettings.priceChangeHint": "Running subscriptions are only recognised while their price is one of the two set here: keep the old price IDs until they have moved.",
+  "workspaceLevel.upgradeText": "It gets a custom domain, your own colours, email templates, SLA targets, surveys, custom fields, the API, webhooks and AI straight away.",
+  "workspaceLevel.loses.colors": "The app and the portal go back to the usual colours.",
+  "workspaceLevel.choose.text": "You pay for the agents of each workspace. Professional adds a custom domain, your own colours, email templates, SLA targets, surveys, custom fields, the API, webhooks and AI to the workspaces that need them. You can change it later.",
+  "paymentSettings.priceChangeHint": "Running subscriptions are only recognised while their prices are among those set here: keep the old price IDs until they have moved.",
+  "agentPlan.duplicate.cancelled": "On {date} we received a second payment for this account. The duplicate subscription is cancelled and {amount} will be refunded.",
+  "agentPlan.duplicate.cancelling": "On {date} we received a second payment for this account. We are cancelling the duplicate subscription and {amount} will be refunded.",
+  "billingAudit.duplicate.now": "Duplicate cancelled at {provider}",
+  "billingAudit.duplicate.before": "Another payment of a duplicate cancelled at {provider}",
   "agentPlan.cancel.error": "The subscription could not be cancelled. Please try again.",
   "agentPlan.cancel.doneNow": "Your subscription has been cancelled.",
   "agentPlan.help.ending": "You have cancelled the subscription. Everything keeps working until {date}; after that the account becomes read-only. Until then you can have as many agents as you have paid for; keep the subscription to add more.",
@@ -16,6 +23,7 @@ const enGb: Partial<Record<TranslationKey, string>> = {
   "settingsNav.branding": "Brand and colours",
   "emailTemplates.badge.customized": "Customised",
   "workspaceSettings.palette": "Colour Palette",
+  "feature.about.brand-colors": "The app and the portal in the colours of your brand.",
   "settingsSearch.statusColor": "Status colour",
   "memberEdit.organization": "Organisation",
   "contacts.organizationFilter": "Organisation",

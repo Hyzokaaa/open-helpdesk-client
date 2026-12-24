@@ -41,6 +41,8 @@ export interface RuleEffects {
   notified: number;
   /** The rule that stopped the emails to the sender, if one did. */
   emailsStoppedBy: string | null;
+  /** Actions left undone because the workspace does not have what they set (rule action types). */
+  skippedActions: string[];
   /** The rule whose notifications kept the team from being told of the new ticket, if one did. */
   teamSilencedBy: string | null;
   /** What that rule turned off for the team: events and ways. One saved before it said so kept only the "new ticket" notice from it. */
@@ -76,6 +78,7 @@ export function ruleEffectsOf(metadata: unknown): RuleEffects {
     participants: count(raw.participants),
     notified: count(raw.notified),
     emailsStoppedBy: name(raw.emailsStopped, "name"),
+    skippedActions: Array.isArray(raw.skippedActions) ? raw.skippedActions.filter((a): a is string => typeof a === "string") : [],
     teamSilencedBy: name(raw.teamSilenced, "name"),
     teamSilenced: name(raw.teamSilenced, "name") ? teamSilencedOf(raw.teamSilenced) : null,
     confirmationStoppedBy: name(raw.customerMuted, "name"),

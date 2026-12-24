@@ -18,6 +18,7 @@ describe("notification display", () => {
     expect(notificationLabel({ type: "invitation-expired" }, "en", t)).toBe("t:notifications.invitationExpired");
     expect(notificationLabel({ type: "upgrade-available" }, "en", t)).toBe("t:notifications.upgradeAvailable");
     expect(notificationLabel({ type: "unattended-reply" }, "en", t)).toBe("t:notifications.unattendedReply");
+    expect(notificationLabel({ type: "ticket-moved-to-department" }, "en", t)).toBe("t:notifications.ticketMovedToDepartment");
   });
 
   it("names a notice as the server does, and never calls a kind it does not know a new ticket", () => {

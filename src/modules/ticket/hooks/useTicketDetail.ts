@@ -32,6 +32,7 @@ import { listCustomFields } from "@modules/custom-field/services/custom-field.se
 import { listCategories, listProjects, type TicketCategoryDto, type Project } from "@modules/project/services/project.service";
 import useWebSocket from "@modules/shared/hooks/useWebSocket";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
+import { hasFeature } from "@modules/workspace/domain/workspace-features";
 import { useMembershipChanged } from "@modules/workspace/domain/membership-events";
 import type { PersonCard } from "@modules/shared/domain/person-summary";
 import type { CardMember } from "../components/MemberLink";
@@ -66,7 +67,7 @@ export default function useTicketDetail({ workspaceSlug, ticketId, t }: UseTicke
   const [loadError, setLoadError] = useState<"not-found" | "failed" | null>(null);
   const [activityKey, setActivityKey] = useState(0);
 
-  const { can, role, loading: permLoading } = usePermissions(workspaceSlug);
+  const { can, role, unavailableFeatures, loading: permLoading } = usePermissions(workspaceSlug);
 
   const fetchTicket = (refreshActivity = false) => {
     if (!workspaceSlug || !ticketId) return;
@@ -127,7 +128,8 @@ export default function useTicketDetail({ workspaceSlug, ticketId, t }: UseTicke
     listCustomFields(workspaceSlug).then(setCustomFieldDefs).catch(() => {});
     listCategories(workspaceSlug, undefined, { lang }).then(setWsCategories).catch(() => {});
     if (can(P.PROJECT_VIEW)) listProjects(workspaceSlug).then(setWsProjects).catch(() => {});
-    if (can(P.SLA_VIEW)) {
+    // Not measured in a workspace without the SLA: its times show no targets
+    if (can(P.SLA_VIEW) && hasFeature(unavailableFeatures, "sla")) {
       // Like the lists above: without it the times show no targets, the ticket itself is unaffected
       getSlaPolicy(workspaceSlug, { silent: true }).then((r) => setSlaPolicy(r.slaPolicy)).catch(() => {});
     }

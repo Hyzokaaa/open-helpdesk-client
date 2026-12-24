@@ -11,7 +11,7 @@ import { measureIcon, showWebManifest } from "../utils/web-manifest";
 import { brandIconUrl, brandWebManifest, iconTypeOf, type BrandIcon } from "../domain/web-manifest";
 import { effectiveAvatarStyle, type AvatarStyle } from "@modules/user/domain/avatar-style";
 import { effectiveTicketOpenMode, type TicketOpenMode } from "@modules/ticket/domain/ticket-open-mode";
-import { onlyWorkspaceOf, setDomainWorkspaceSlug } from "@modules/workspace/domain/workspace-path";
+import { addressOnInstallation, onlyWorkspaceOf, setDomainWorkspaceSlug } from "@modules/workspace/domain/workspace-path";
 
 function applyNameSplit(fullName: string): { name: string; subtitle: string } {
   const endsWithHelpdesk = fullName.toLowerCase().endsWith("helpdesk");
@@ -69,7 +69,18 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
       // Only another address can be a workspace's custom domain: on the installation's own one
       // (FRONTEND_URL) the answer is always "none", so it is not asked
       if (!isInstallationAddress(config.appUrl)) {
-        const resolved = await resolveDomain(window.location.hostname);
+        const answer = await resolveDomain(window.location.hostname);
+        if (answer && "movedTo" in answer) {
+          const { origin, slug } = answer.movedTo;
+          if (origin !== window.location.origin) {
+            // Its workspace is served on the installation's address now: to the same page there.
+            // Replaced, never remembered by the browser: the domain may serve it again. The page
+            // stays loading until it leaves
+            window.location.replace(origin + addressOnInstallation(window.location, slug));
+            await new Promise(() => {});
+          }
+        }
+        const resolved = answer && "workspaces" in answer ? answer.workspaces : null;
         if (resolved) {
           // The domain's sign-in page and portal speak the language its workspace picked
           setSiteLanguage(resolved.find((ws) => ws.defaultLanguage)?.defaultLanguage);

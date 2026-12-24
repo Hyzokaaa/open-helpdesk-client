@@ -20,6 +20,8 @@ export interface HttpResponseError {
   code?: string;
   /** The reason a guard gives for a refusal (e.g. an extension's access rules), when there is one. */
   errorCode?: string;
+  /** What comes with that reason, such as what has to be agreed to before trying again. */
+  details?: unknown;
   handled?: boolean;
 }
 
@@ -197,6 +199,7 @@ http.interceptors.response.use(
         status: error.response.status,
         ...(typeof error.response.data?.code === "string" ? { code: error.response.data.code } : {}),
         ...(typeof error.response.data?.errorCode === "string" ? { errorCode: error.response.data.errorCode } : {}),
+        ...(error.response.data?.details !== undefined ? { details: error.response.data.details } : {}),
         handled,
       };
       return Promise.reject(e);

@@ -20,6 +20,9 @@ import useTranslation from "@modules/app/i18n/useTranslation";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import useConfig from "@modules/app/hooks/useConfig";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
+import LoadError from "@modules/app/modules/ui/components/LoadError/LoadError";
+import NoPermission from "@modules/app/modules/ui/components/NoPermission/NoPermission";
+import { isPermissionDenied } from "@modules/app/modules/http/domain/permission-denied";
 
 import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 import useTableLayout from "@modules/app/modules/table-layout/hooks/useTableLayout";
@@ -43,6 +46,9 @@ export default function WorkspaceInvitationsPage() {
   const { emailConfigured } = useConfig();
   const [invitations, setInvitations] = useState<InvitationItem[]>([]);
   const [loading, setLoading] = useState(true);
+  // The server refused the invitations to this person (403): no use trying again
+  const [denied, setDenied] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [hasWorkspaceSender, setHasWorkspaceSender] = useState(false);
@@ -60,7 +66,12 @@ export default function WorkspaceInvitationsPage() {
     if (!workspaceSlug) return;
     setLoading(true);
     listInvitations(workspaceSlug)
-      .then(setInvitations)
+      .then((list) => { setInvitations(list); setDenied(false); setLoadFailed(false); })
+      // Not an empty list: the page says why it has none
+      .catch((err) => {
+        if (isPermissionDenied(err)) setDenied(true);
+        else setLoadFailed(true);
+      })
       .finally(() => setLoading(false));
   };
 
@@ -90,13 +101,19 @@ export default function WorkspaceInvitationsPage() {
     <div className="w-full">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-body-bold text-heading">{t("invitations.pageTitle")}</h2>
-        <Button size="sm" onClick={() => setShowInvite(true)}>
-          {t("invitations.invite")}
-        </Button>
+        {!denied && !loadFailed && (
+          <Button size="sm" onClick={() => setShowInvite(true)}>
+            {t("invitations.invite")}
+          </Button>
+        )}
       </div>
 
       {loading ? (
         <div className="flex justify-center py-12"><Spinner width={24} /></div>
+      ) : denied ? (
+        <NoPermission message={t("invitations.noPermission")} />
+      ) : loadFailed ? (
+        <LoadError message={t("invitations.loadError")} onRetry={fetchInvitations} />
       ) : invitations.length === 0 ? (
         <EmptyState bordered icon="invitations" title={t("emptyState.invitations.title")} description={t("emptyState.invitations.description")} />
       ) : (

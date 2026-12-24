@@ -14,6 +14,8 @@ import usePermissions from "@modules/workspace/hooks/usePermissions";
 import { P } from "@modules/workspace/domain/permissions";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import LoadError from "@modules/app/modules/ui/components/LoadError/LoadError";
+import NoPermission from "@modules/app/modules/ui/components/NoPermission/NoPermission";
+import { isPermissionDenied } from "@modules/app/modules/http/domain/permission-denied";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 import {
   CannedResponse,
@@ -72,8 +74,7 @@ export default function WorkspaceCannedResponsesPage() {
       .then((res) => { setResponses(res); setDenied(false); setLoadFailed(false); })
       // Not an empty list: the page says it could not load them and offers to try again
       .catch((err) => {
-        // A refusal with a code of its own (e.g. a suspended account) is not about this person's role
-        if (err?.status === 403 && !err?.errorCode) setDenied(true);
+        if (isPermissionDenied(err)) setDenied(true);
         else setLoadFailed(true);
       })
       .finally(() => setLoading(false));
@@ -152,9 +153,7 @@ export default function WorkspaceCannedResponsesPage() {
           <Spinner width={24} />
         </div>
       ) : denied ? (
-        <div className="text-center py-12">
-          <p className="text-sm text-muted">{t("cannedResponses.noPermission")}</p>
-        </div>
+        <NoPermission message={t("cannedResponses.noPermission")} />
       ) : loadFailed ? (
         <LoadError message={t("cannedResponses.loadError")} onRetry={fetchResponses} />
       ) : responses.length === 0 ? (

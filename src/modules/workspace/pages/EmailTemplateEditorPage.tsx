@@ -31,6 +31,8 @@ import VariableMenu from "../components/email-templates/VariableMenu";
 import TemplatePreview from "../components/email-templates/TemplatePreview";
 import { TemplateBadges } from "../components/email-templates/TemplateBadges";
 
+import { hasFeature } from "../domain/workspace-features";
+import { UnavailableFeatureNotice } from "../components/UnavailableFeature";
 import { workspacePath } from "@modules/workspace/domain/workspace-path";
 import useWorkspaceSlug from "@modules/workspace/hooks/useWorkspaceSlug";
 interface Loaded {
@@ -162,6 +164,8 @@ export default function EmailTemplateEditorPage() {
   const anyProblem = problems.length > 0;
   const status = templateStatus(languages, savedLanguages);
   if (!effect) return null;
+  // The workspace has no templates of its own now: what it wrote is only read, and its emails are the app's
+  const readOnly = !hasFeature(workspace.unavailableFeatures, "email-templates");
 
   const setField = (field: EmailTemplateField, value: string) => setDrafts((d) => ({ ...d, [lang]: { ...d[lang], [field]: value } }));
   const startFrom = (texts: EmailTemplateTexts | null | undefined) => {
@@ -243,6 +247,13 @@ export default function EmailTemplateEditorPage() {
         <div className="flex flex-wrap gap-2"><TemplateBadges status={status} /></div>
       </div>
 
+      {readOnly && (
+        <div className="mb-4">
+          <UnavailableFeatureNotice feature="email-templates" slug={slug} />
+          <p className="text-xs text-muted mt-4">{t("feature.kept")} {t("emailTemplates.defaultsMeanwhile")}</p>
+        </div>
+      )}
+
       {/* Whose text and which language */}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-border-card bg-surface px-3 py-2.5 mb-3">
         {scopes.length > 0 && (
@@ -287,7 +298,7 @@ export default function EmailTemplateEditorPage() {
       </div>
 
       {/* What a customer gets today, from what is saved */}
-      <section aria-labelledby="template-effect-title" className="rounded-xl border border-border-card bg-surface px-3 py-2.5 mb-4 text-xs">
+      {!readOnly && <section aria-labelledby="template-effect-title" className="rounded-xl border border-border-card bg-surface px-3 py-2.5 mb-4 text-xs">
         <h2 id="template-effect-title" className="text-xs font-body-semibold text-heading mb-1.5">
           {t("emailTemplates.effect.title").replace("{language}", languageLabel(lang))}
         </h2>
@@ -308,7 +319,7 @@ export default function EmailTemplateEditorPage() {
           })}
         </ol>
         {mailboxId && !mailboxEnabled && <p className="mt-1.5 text-amber-800 dark:text-amber-300">{t("emailTemplates.effect.mailboxOff")}</p>}
-      </section>
+      </section>}
 
       <div className="grid gap-4 lg:grid-cols-2 items-start">
         <section aria-labelledby="template-fields-title" className="rounded-xl border border-border-card bg-surface p-4 min-w-0">
@@ -322,7 +333,7 @@ export default function EmailTemplateEditorPage() {
                   .replace("{source}", sourceName(effect.source))
                   .replace("{sourceLanguage}", effect.lang.toUpperCase())}
               </p>
-              <div className="flex flex-wrap gap-2 mt-2">
+              {!readOnly && <div className="flex flex-wrap gap-2 mt-2">
                 {todayTexts && !isEmptyTexts(fields, todayTexts) && (
                   <Button size="xs" color="light" onClick={() => startFrom(todayTexts)}>{t("emailTemplates.startFromToday")}</Button>
                 )}
@@ -331,7 +342,7 @@ export default function EmailTemplateEditorPage() {
                     {t("emailTemplates.startFromBuiltin").replace("{language}", lang.toUpperCase())}
                   </Button>
                 )}
-              </div>
+              </div>}
             </div>
           )}
 
@@ -347,17 +358,18 @@ export default function EmailTemplateEditorPage() {
                   <span id={labelId} className="text-xs font-body-semibold text-heading">
                     {label}{field !== "subject" && field !== "body" && <span className="font-normal text-muted"> {t("emailTemplates.optional")}</span>}
                   </span>
-                  <VariableMenu
+                  {!readOnly && <VariableMenu
                     fieldLabel={label}
                     variables={overview.variables.map((v) => ({ name: v.name, state: variableStateOf(v.name) }))}
                     onPick={(name) => editors.current[field]?.insertVariable(name)}
-                  />
+                  />}
                 </div>
                 <div className={clsx(field === "subject" && "flex items-stretch gap-0")}>
                   <div className="flex-1 min-w-0">
                     <TemplateTextEditor
                       key={`${lang}-${field}-${round}`}
                       ref={(r) => { editors.current[field] = r; }}
+                      readOnly={readOnly}
                       mode={line ? "line" : "rich"}
                       initialValue={draft[field] ?? ""}
                       onChange={(v) => setField(field, v)}
@@ -399,14 +411,14 @@ export default function EmailTemplateEditorPage() {
         />
       </div>
 
-      <div className="lg:sticky bottom-0 mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-border-card bg-surface px-3 py-2.5 shadow-sm">
+      {!readOnly && <div className="lg:sticky bottom-0 mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-border-card bg-surface px-3 py-2.5 shadow-sm">
         <Button size="sm" color="danger-light" disabled={savedLanguages.length === 0} onClick={() => setAskReset(true)}>{t("emailTemplates.reset")}</Button>
         <Button size="sm" color="light" loading={testing} disabled={anyProblem} onClick={sendTest}>{t("emailTemplates.sendTest")}</Button>
         <span className="flex-1" />
         {anyProblem && <span className="text-xs text-red-600 dark:text-red-400">{t("emailTemplates.fixFirst")}</span>}
         <Button size="sm" color="light" onClick={() => goTo(listPath)}>{t("common.cancel")}</Button>
         <Button size="sm" loading={saving} disabled={!dirty || anyProblem} onClick={save}>{t("settings.save")}</Button>
-      </div>
+      </div>}
       <p className="text-xs text-muted mt-3">
         {t("emailTemplates.auditNote")}{" "}
         <Link to={workspacePath(slug, `audit-log`)} onClick={(e) => followLink(e, workspacePath(slug, `audit-log`))} className="text-primary hover:underline">{t("emailTemplates.auditLink")} →</Link>

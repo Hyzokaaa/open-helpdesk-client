@@ -9,6 +9,7 @@ import useTranslation from "@modules/app/i18n/useTranslation";
 import useUnsavedChanges from "@modules/app/hooks/useUnsavedChanges";
 import useConfig from "@modules/app/hooks/useConfig";
 import useUser from "@modules/user/hooks/useUser";
+import { hasFeature, servedDomain } from "../domain/workspace-features";
 import { WorkspaceDetail, getWorkspace, updateWorkspace } from "../services/workspace.service";
 import { slugProblem, slugSaveErrorKey } from "../domain/workspace-slug";
 import { rememberWorkspaceSlug } from "../domain/workspace-slug-cache";
@@ -178,13 +179,13 @@ export default function WorkspaceGeneralSettings({ workspace, canEdit, onUpdated
           {/* What it is for, and that a verified domain of its own hides it: it cannot be removed, only changed */}
           <p className="text-exs text-muted mt-2">
             {t("workspaceSettings.slugPurpose")}
-            {workspace.customDomain && workspace.customDomainVerified && ` ${t("workspaceSettings.slugOnDomain").replace("{domain}", workspace.customDomain)}`}
+            {servedDomain(workspace) && ` ${t("workspaceSettings.slugOnDomain").replace("{domain}", servedDomain(workspace)!)}`}
           </p>
           {/* Where its links lead, as typed: the installation's address carries the slug, its own domain does not */}
           <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-exs">
             <dt className="text-muted">{t("workspaceSettings.slugExampleApp")}</dt>
             <dd className="font-mono text-body break-all">{(appUrl ?? window.location.origin).replace(/\/$/, "")}/dashboard/workspaces/<strong>{(editingSlug ? typedSlug : workspace.slug) || "…"}</strong>/tickets</dd>
-            {workspace.customDomain && (
+            {workspace.customDomain && hasFeature(workspace.unavailableFeatures, "custom-domain") && (
               <>
                 <dt className="text-muted">{t("workspaceSettings.slugExampleDomain")}</dt>
                 <dd className="font-mono text-body break-all">https://{workspace.customDomain}/tickets</dd>

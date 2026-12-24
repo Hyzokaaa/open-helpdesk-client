@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  TEAM_NOTICE_EVENTS as EVENTS, TEAM_NOTICE_WAYS as WAYS, cleanNoticeChoice, eventsTold, noticeChoiceSummary, noticeModeOf, sameNoticeChoice, tellsEverything,
-  tellsNothing, waysTold, withNoticeEvent, withNoticeMode, withNoticeWay, type NoticeChoice, type TeamNoticeEvent, type TeamNoticeWay,
+  TEAM_NOTICE_EVENTS as EVENTS, TEAM_NOTICE_WAYS as WAYS, cleanNoticeChoice, eventsTold, keepingNoticeEvents, noticeChoiceSummary, noticeModeOf, sameNoticeChoice, tellsEverything,
+  tellsNothing, waysTold, withNoticeEvent, withNoticeMode, withNoticeWay, withoutNoticeEvents, type NoticeChoice, type TeamNoticeEvent, type TeamNoticeWay,
 } from "./notice-choice";
-import { customerChoiceOf } from "./customer-notices";
+import { CUSTOMER_NOTICE_KINDS, customerChoiceOf, type CustomerNoticeKind } from "./customer-notices";
 import { teamChoiceOf } from "./team-notices";
 
 type Choice = NoticeChoice<TeamNoticeEvent, TeamNoticeWay>;
@@ -72,5 +72,45 @@ describe("a ticket's notices as the editor takes them", () => {
   it("takes the agents' notices as sent, everything on when the server says nothing", () => {
     expect(teamChoiceOf({ muted: ["mention"], mutedChannels: ["rooms"], setBy: { by: "rule", at: "" } })).toEqual({ muted: ["mention"], mutedChannels: ["rooms"] });
     expect(teamChoiceOf(null)).toEqual({ muted: [], mutedChannels: [] });
+  });
+});
+
+describe("a choice with an event that is not offered (surveys, where the workspace has none)", () => {
+  type Saved = NoticeChoice<CustomerNoticeKind, "inApp" | "email">;
+  const HIDDEN: CustomerNoticeKind[] = ["satisfaction-survey"];
+  const others = CUSTOMER_NOTICE_KINDS.filter((k) => k !== "satisfaction-survey");
+  const keep = (saved: Saved, next: Saved, hidden = HIDDEN) => keepingNoticeEvents(saved, next, hidden, CUSTOMER_NOTICE_KINDS);
+  const none: Saved = { muted: "all", mutedChannels: [] };
+  const all: Saved = { muted: [], mutedChannels: [] };
+
+  it("is shown without it", () => {
+    expect(withoutNoticeEvents<CustomerNoticeKind, "email">({ muted: ["reply", "satisfaction-survey"], mutedChannels: ["email"] }, HIDDEN, CUSTOMER_NOTICE_KINDS)).toEqual({ muted: ["reply"], mutedChannels: ["email"] });
+    expect(withoutNoticeEvents(none, HIDDEN, CUSTOMER_NOTICE_KINDS)).toEqual(none);
+    // Only the hidden one is told: for whoever edits it, nobody is
+    expect(withoutNoticeEvents({ muted: others, mutedChannels: ["email"] }, HIDDEN, CUSTOMER_NOTICE_KINDS)).toEqual(none);
+    // Offered, it is only one more
+    expect(withoutNoticeEvents({ muted: others, mutedChannels: [] }, [], CUSTOMER_NOTICE_KINDS)).toEqual({ muted: others, mutedChannels: [] });
+  });
+
+  it("keeps it off when it was, whatever is chosen for the others", () => {
+    const off: Saved = { muted: ["satisfaction-survey"], mutedChannels: [] };
+    expect(keep(off, { muted: ["reply"], mutedChannels: ["email"] })).toEqual({ muted: ["reply", "satisfaction-survey"], mutedChannels: ["email"] });
+    expect(keep(off, all)).toEqual(off);
+    expect(keep(none, all)).toEqual(off);
+    expect(keep(off, none)).toEqual(none);
+  });
+
+  it("keeps it on when it was, also when nobody is told of the others", () => {
+    expect(keep(all, { muted: ["reply"], mutedChannels: [] })).toEqual({ muted: ["reply"], mutedChannels: [] });
+    expect(keep(all, none)).toEqual({ muted: others, mutedChannels: [] });
+    // With its ways, which are not shown then
+    expect(keep({ muted: [], mutedChannels: ["email"] }, none)).toEqual({ muted: others, mutedChannels: ["email"] });
+    // And from there the others can be told again
+    const shown = withoutNoticeEvents<CustomerNoticeKind, "email" | "inApp">({ muted: others, mutedChannels: [] }, HIDDEN, CUSTOMER_NOTICE_KINDS);
+    expect(keep({ muted: others, mutedChannels: [] }, withNoticeMode(shown, "select", ["inApp", "email"]))).toEqual(all);
+  });
+
+  it("changes nothing when every event is offered", () => {
+    for (const next of [none, all, { muted: ["reply"], mutedChannels: ["email"] } as Saved]) expect(keep(all, next, [])).toEqual(next);
   });
 });

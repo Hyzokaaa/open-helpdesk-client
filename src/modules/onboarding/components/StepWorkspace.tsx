@@ -5,6 +5,7 @@ import Input from "@modules/app/modules/ui/components/Input/Input";
 import FormInput from "@modules/app/modules/ui/components/FormInput/FormInput";
 import Select from "@modules/app/modules/ui/components/Select/Select";
 import useTranslation from "@modules/app/i18n/useTranslation";
+import useWorkspaceOpening from "@modules/workspace/hooks/useWorkspaceOpening";
 import { createWorkspace } from "@modules/workspace/services/workspace.service";
 import WorkspaceLanguageField, { initialWorkspaceLanguage } from "@modules/workspace/components/WorkspaceLanguageField";
 import { createInvitationBatch } from "@modules/workspace/services/invitation.service";
@@ -27,6 +28,7 @@ export default function StepWorkspace({ onDone, onSkip }: Props) {
   const [language, setLanguage] = useState(() => initialWorkspaceLanguage(lang));
   const [invites, setInvites] = useState<Invite[]>([{ email: "", role: "agent" }]);
   const [loading, setLoading] = useState(false);
+  const opening = useWorkspaceOpening();
 
   const updateInvite = (index: number, field: keyof Invite, value: string) => {
     setInvites((prev) => prev.map((inv, i) => (i === index ? { ...inv, [field]: value } : inv)));
@@ -53,13 +55,18 @@ export default function StepWorkspace({ onDone, onSkip }: Props) {
     }
 
     setLoading(true);
-    let ws: { slug: string };
+    let ws: { slug: string } | null;
     try {
-      ws = await createWorkspace({ name: workspaceName.trim(), description: "", defaultLanguage: language });
+      ws = await opening.open({ kind: "create", name: workspaceName.trim() }, (confirmation) =>
+        createWorkspace({ name: workspaceName.trim(), description: "", defaultLanguage: language, confirmation }));
     } catch (err: unknown) {
       // Nothing was created: the form stays as it is, to try again
       const error = err as { message?: string; handled?: boolean };
       if (!error?.handled) toast.error(error?.message || t("onboarding.workspaceError"));
+      setLoading(false);
+      return;
+    }
+    if (!ws) {
       setLoading(false);
       return;
     }
@@ -88,6 +95,7 @@ export default function StepWorkspace({ onDone, onSkip }: Props) {
 
   return (
     <div className="bg-surface rounded-card border-card p-8">
+      {opening.dialog}
       <h2 className="text-lg font-body-bold text-heading mb-1">{t("onboarding.setupWorkspace")}</h2>
       <p className="text-sm text-muted mb-6">{t("onboarding.setupWorkspaceDesc")}</p>
 

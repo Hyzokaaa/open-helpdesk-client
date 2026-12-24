@@ -35,6 +35,7 @@ import NotifyLookupField from "./NotifyLookupField";
 import { actionLabelKey } from "./rule-labels";
 import NotificationsActionField from "./NotificationsActionField";
 
+import useWorkspaceFeatures from "@modules/workspace/hooks/useWorkspaceFeatures";
 import Textarea from "@modules/app/modules/ui/components/Textarea/Textarea";
 export interface RuleOption {
   id: string;
@@ -104,6 +105,7 @@ const NATIVE_INPUT = "w-full bg-surface rounded-input border-input transition-al
 export default function RuleActionsEditor({ actions, onChange, options, workspaceSlug, people, onPersonPicked, rulesAbove, markIncomplete = false, markEmpty = false }: Props) {
   const { t } = useTranslation();
   const warnings = overwriteWarnings(actions, rulesAbove);
+  const customFieldsAvailable = useWorkspaceFeatures(workspaceSlug).has("custom-fields");
   const errorId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -160,7 +162,8 @@ export default function RuleActionsEditor({ actions, onChange, options, workspac
 
   /** The action types this row can take: lists, reject, notifications and do-not-email only once per rule. */
   const typesFor = (index: number) => ACTION_TYPES.filter((type) =>
-    !ONCE_PER_RULE.includes(type) || !actions.some((a, i) => i !== index && a.type === type));
+    // Not offered without custom fields; a rule that has one already keeps it
+    (type !== "set-custom-field" || customFieldsAvailable || actions[index].type === type) && (!ONCE_PER_RULE.includes(type) || !actions.some((a, i) => i !== index && a.type === type)));
 
   const typeLabel = (type: RuleActionType, index: number) => {
     const label = t(actionLabelKey(type));
@@ -279,6 +282,7 @@ export default function RuleActionsEditor({ actions, onChange, options, workspac
       case "notifications":
         return (
           <NotificationsActionField
+            workspaceSlug={workspaceSlug}
             action={action}
             onChange={(settings) => update(index, { ...withNotifications(action, settings), value: undefined })}
             ariaLabel={valueName(index)}
@@ -368,6 +372,7 @@ export default function RuleActionsEditor({ actions, onChange, options, workspac
   /** What the action does that is worth saying under it, beyond its name. */
   const hint = (action: RuleAction) => {
     const type = action.type;
+    if (type === "set-custom-field" && !customFieldsAvailable) return t("emailRules.customFieldSkipped");
     if (type === "notify") return t("emailRules.notifyHint");
     if (type === "add-comment") return t("emailRules.commentHint");
     if (type === "do-not-email") return t("emailRules.doNotEmailHint");

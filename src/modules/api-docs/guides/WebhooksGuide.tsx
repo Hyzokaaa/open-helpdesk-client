@@ -30,7 +30,7 @@ const HEADER_DESCRIPTIONS_ES: Record<string, string> = {
 
 const TEXT: Record<DocsLang, Record<string, string>> = {
   en: {
-    lead: "Members who manage the workspace settings configure webhooks in **Settings → Webhooks** with a URL, the events to receive and a secret. For each event the server sends a request with a JSON body `{ event, data, timestamp }`.",
+    lead: "Members who manage the workspace settings configure webhooks in **Settings → Webhooks** with a URL, the events to receive and a secret. For each event the server sends a request with a JSON body `{ event, data, timestamp }`. An event is sent once, when it happens: nothing is kept to be sent later, also not what happens while the workspace does not include webhooks.",
     loading: "The events and delivery details appear once the API document has loaded.",
     unavailable:
       "The events, their payloads and the delivery details come from the API document, which could not be loaded. Reload the page to see them.",
@@ -47,9 +47,10 @@ const TEXT: Record<DocsLang, Record<string, string>> = {
     verify: "Verifying the signature",
     verifyIntro: "Verify the signature against the raw body, before parsing it, with a constant-time comparison. Node.js with Express:",
     replay: "The signature does not cover a timestamp header; check `timestamp` in the body to reject old replays.",
+    unavailableFeature: "An installation can leave webhooks out of a workspace. While it does, no event is sent from that workspace and the webhook settings answer `403` with `errorCode` (see Errors). Nothing is deleted: the webhooks work again as they were when the workspace has them back.",
   },
   es: {
-    lead: "Los miembros que gestionan los ajustes del espacio configuran webhooks en **Ajustes → Webhooks** con una URL, los eventos que quieren recibir y un secreto. Por cada evento, el servidor envía una petición con un cuerpo JSON `{ event, data, timestamp }`.",
+    lead: "Los miembros que gestionan los ajustes del espacio configuran webhooks en **Ajustes → Webhooks** con una URL, los eventos que quieren recibir y un secreto. Por cada evento, el servidor envía una petición con un cuerpo JSON `{ event, data, timestamp }`. Cada evento se envía una vez, cuando ocurre: no se guarda nada para enviarlo después, tampoco lo que ocurra mientras el espacio no incluya los webhooks.",
     loading: "Los eventos y los detalles de entrega aparecen cuando se carga el documento de la API.",
     unavailable:
       "Los eventos, sus contenidos y los detalles de entrega vienen del documento de la API, que no se pudo cargar. Recarga la página para verlos.",
@@ -66,6 +67,7 @@ const TEXT: Record<DocsLang, Record<string, string>> = {
     verify: "Verificar la firma",
     verifyIntro: "Verifica la firma sobre el cuerpo sin procesar, antes de interpretarlo, con una comparación de tiempo constante. Ejemplo en Node.js con Express:",
     replay: "La firma no cubre ninguna cabecera de fecha; comprueba `timestamp` en el cuerpo para rechazar repeticiones antiguas.",
+    unavailableFeature: "Una instalación puede dejar los webhooks fuera de un espacio. Mientras tanto, ese espacio no envía ningún evento y los ajustes de webhooks responden `403` con `errorCode` (ver Errores). No se borra nada: los webhooks vuelven a funcionar como estaban cuando el espacio los recupera.",
   },
 };
 
@@ -109,6 +111,7 @@ export default function WebhooksGuide({ lang, document, documentStatus }: GuideP
       <UL>
         {deliveryFacts(delivery, lang).map((fact) => <li key={fact}>{renderInline(fact)}</li>)}
       </UL>
+      <Note>{renderInline(text.unavailableFeature)}</Note>
 
       {delivery.headers && delivery.headers.length > 0 && (
         <>

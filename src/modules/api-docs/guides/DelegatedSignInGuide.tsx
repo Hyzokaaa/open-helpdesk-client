@@ -1,3 +1,4 @@
+import useExtensions from "@modules/app/extensions/useExtensions";
 import CodeBlock from "../components/CodeBlock";
 import { C, H1, H2, Lead, Note, OL, P, UL } from "../components/prose";
 import { DOCS_ROUTES } from "../domain/docs-routes";
@@ -11,12 +12,20 @@ function exchangeRequest(baseUrl: string): string {
   -d '{ "email": "jane@example.com", "firstName": "Jane", "lastName": "Doe", "role": "agent" }'`;
 }
 
+function customerRequest(baseUrl: string): string {
+  return `curl -X POST '${baseUrl}/api/v1/auth/exchange' \\
+  -H 'Authorization: Bearer ohd_your_key' \\
+  -H 'Content-Type: application/json' \\
+  -d '{ "email": "john@example.com", "firstName": "John", "lastName": "Doe", "role": "user" }'`;
+}
+
 const EXCHANGE_RESPONSE = `{
   "accessToken": "eyJhbGciOi...",
   "user": { "id": "01JABCDEF0123456789ABCDEFG", "email": "jane@example.com" }
 }`;
 
 export default function DelegatedSignInGuide({ lang, baseUrl }: GuideProps) {
+  const { ApiSignInNote } = useExtensions();
   const operationLink = DOCS_ROUTES.operation("exchange-token");
 
   if (lang === "es") {
@@ -53,6 +62,19 @@ export default function DelegatedSignInGuide({ lang, baseUrl }: GuideProps) {
         </OL>
         <CodeBlock code={exchangeRequest(baseUrl)} label="cURL" className="mb-4" />
         <CodeBlock code={EXCHANGE_RESPONSE} label="JSON" className="mb-4" />
+
+        <H2>Clientes y agentes</H2>
+        <Note tone="warning">
+          Sin <C>role</C>, la persona se crea como <strong>agente</strong>, no como cliente. Si quien entra es un cliente,
+          envía siempre <C>"role": "user"</C>.
+        </Note>
+        {ApiSignInNote && <ApiSignInNote lang="es" />}
+        <CodeBlock code={customerRequest(baseUrl)} label="cURL (cliente)" className="mb-4" />
+        <P>
+          Un miembro que ya existe conserva su rol: <C>role</C> solo se usa cuando el intercambio crea a la persona. Si crearla
+          como agente no está permitido, la petición se rechaza con <C>403</C> y un <C>errorCode</C> (mira{" "}
+          <DocLink to={DOCS_ROUTES.guide("errors")}>Errores</DocLink>).
+        </P>
 
         <H2>Abrir la aplicación web con la sesión iniciada</H2>
         <P>
@@ -110,6 +132,19 @@ export default function DelegatedSignInGuide({ lang, baseUrl }: GuideProps) {
       </OL>
       <CodeBlock code={exchangeRequest(baseUrl)} label="cURL" className="mb-4" />
       <CodeBlock code={EXCHANGE_RESPONSE} label="JSON" className="mb-4" />
+
+      <H2>Customers and agents</H2>
+      <Note tone="warning">
+        Without <C>role</C>, the person is created as an <strong>agent</strong>, not as a customer. If the person signing in is a
+        customer, always send <C>"role": "user"</C>.
+      </Note>
+      {ApiSignInNote && <ApiSignInNote lang="en" />}
+      <CodeBlock code={customerRequest(baseUrl)} label="cURL (customer)" className="mb-4" />
+      <P>
+        An existing member keeps their role: <C>role</C> is only used when the exchange creates the person. If creating them as
+        an agent is not allowed, the request is refused with <C>403</C> and an <C>errorCode</C> (see{" "}
+        <DocLink to={DOCS_ROUTES.guide("errors")}>Errors</DocLink>).
+      </P>
 
       <H2>Opening the web app signed in</H2>
       <P>

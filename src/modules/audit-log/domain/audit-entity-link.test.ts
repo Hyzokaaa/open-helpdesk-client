@@ -41,6 +41,7 @@ describe("auditEntityLink", () => {
   it("opens the ticket of an email or a rating, and the person of their notification preferences", () => {
     const ctx = { scope: "workspace" as const, workspaceSlug: "acme", can: all };
     expect(auditEntityLink({ ...entry("email", "E1"), metadata: { ticketId: "T1" } }, ctx)).toBe("/dashboard/workspaces/acme/tickets/T1");
+    expect(auditEntityLink({ ...entry("matrix-notice", "T1"), metadata: { ticketId: "T1" } }, ctx)).toBe("/dashboard/workspaces/acme/tickets/T1");
     expect(auditEntityLink({ ...entry("csat", "C1"), metadata: { ticketId: "T1" } }, ctx)).toBe("/dashboard/workspaces/acme/tickets/T1");
     expect(auditEntityLink(entry("email", "E1"), ctx)).toBeNull();
     expect(auditEntityLink(entry("notification-preferences", "U1", null), { ...ctx, scope: "system" })).toBe("/dashboard/admin/users/U1");

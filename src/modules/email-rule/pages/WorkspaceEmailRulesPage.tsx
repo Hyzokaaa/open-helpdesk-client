@@ -1,6 +1,6 @@
 import { listTeams } from "@modules/team/services/team.service";
 import { CUSTOMER_NOTICE_KINDS } from "@modules/shared/domain/customer-notices";
-import { CUSTOMER_NOTICE_WAYS, TEAM_NOTICE_EVENTS, TEAM_NOTICE_WAYS, noticeChoiceSummary } from "@modules/shared/domain/notice-choice";
+import { CUSTOMER_NOTICE_WAYS, TEAM_NOTICE_EVENTS, TEAM_NOTICE_WAYS, noticeChoiceSummary, withoutNoticeEvents } from "@modules/shared/domain/notice-choice";
 import clsx from "clsx";
 import { useEffect, useMemo, useState } from "react";
 
@@ -18,9 +18,13 @@ import ConfirmModal from "@modules/app/modules/ui/components/ConfirmModal/Confir
 import StatusBadge from "@modules/app/modules/ui/components/StatusBadge/StatusBadge";
 import ActionMenu from "@modules/app/modules/ui/components/ActionMenu/ActionMenu";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
+import LoadError from "@modules/app/modules/ui/components/LoadError/LoadError";
+import NoPermission from "@modules/app/modules/ui/components/NoPermission/NoPermission";
+import { isPermissionDenied } from "@modules/app/modules/http/domain/permission-denied";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import type { HttpResponseError } from "@modules/app/modules/http/domain/http";
 import { nameIn } from "@modules/app/i18n/localized-name";
+import useHiddenNotices from "@modules/workspace/hooks/useHiddenNotices";
 import usePermissions from "@modules/workspace/hooks/usePermissions";
 import { P } from "@modules/workspace/domain/permissions";
 import {
@@ -155,6 +159,7 @@ export default function WorkspaceEmailRulesPage() {
   const workspaceSlug = useWorkspaceSlug();
   const { t, tEnum, lang } = useTranslation();
   const { can } = usePermissions(workspaceSlug);
+  const hidden = useHiddenNotices(workspaceSlug);
   const canManage = can(P.WORKSPACE_SETTINGS_MANAGE);
   const [rules, setRules] = useState<EmailRule[]>([]);
   const [mailboxes, setMailboxes] = useState<MailboxDto[]>([]);
@@ -163,6 +168,9 @@ export default function WorkspaceEmailRulesPage() {
   const [people, setPeople] = useState<Record<string, StaffLookupItem>>({});
   const personPicked = (p: StaffLookupItem) => setPeople((known) => ({ ...known, [p.userId]: p }));
   const [loading, setLoading] = useState(true);
+  // The server refused the rules to this person (403): no use trying again
+  const [denied, setDenied] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingRule, setEditingRule] = useState<EmailRule | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -182,7 +190,12 @@ export default function WorkspaceEmailRulesPage() {
     if (!workspaceSlug) return;
     setLoading(true);
     listEmailRules(workspaceSlug)
-      .then((list) => { setRules(list.rules); setPeople((known) => ({ ...known, ...list.people })); })
+      .then((list) => { setRules(list.rules); setPeople((known) => ({ ...known, ...list.people })); setDenied(false); setLoadFailed(false); })
+      // Not an empty list: the page says why it has none
+      .catch((err) => {
+        if (isPermissionDenied(err)) setDenied(true);
+        else setLoadFailed(true);
+      })
       .finally(() => setLoading(false));
   };
 
@@ -227,8 +240,8 @@ export default function WorkspaceEmailRulesPage() {
     if (a.type === "do-not-email") return label;
     if (a.type === "notifications") {
       const settings = notificationSettingsOf(a);
-      const customers = noticeChoiceSummary(settings.customer, CUSTOMER_NOTICE_KINDS, CUSTOMER_NOTICE_WAYS, (k) => t(`customerNotices.kind.${k}` as any), (w) => t(`noticeChoice.way.${w}` as any), t);
-      const agents = noticeChoiceSummary(settings.team, TEAM_NOTICE_EVENTS, TEAM_NOTICE_WAYS, (e) => t(`noticeChoice.teamEvent.${e}` as any), (w) => t(`noticeChoice.way.${w}` as any), t);
+      const customers = noticeChoiceSummary(withoutNoticeEvents(settings.customer, hidden.customer, CUSTOMER_NOTICE_KINDS), CUSTOMER_NOTICE_KINDS.filter((k) => !hidden.customer.includes(k)), CUSTOMER_NOTICE_WAYS, (k) => t(`customerNotices.kind.${k}` as any), (w) => t(`noticeChoice.way.${w}` as any), t);
+      const agents = noticeChoiceSummary(withoutNoticeEvents(settings.team, hidden.team, TEAM_NOTICE_EVENTS), TEAM_NOTICE_EVENTS.filter((e) => !hidden.team.includes(e)), TEAM_NOTICE_WAYS, (e) => t(`noticeChoice.teamEvent.${e}` as any), (w) => t(`noticeChoice.way.${w}` as any), t);
       return `${label}: ${t("emailRules.notificationsCustomers")} · ${customers}; ${t("emailRules.notificationsAgents")} · ${agents}`;
     }
     if (!a.value) return label;
@@ -394,7 +407,7 @@ export default function WorkspaceEmailRulesPage() {
     <div className="w-full">
       <div className="flex items-center justify-between mb-2">
         <h2 className="text-lg font-body-bold text-heading">{t("emailRules.title")}</h2>
-        {canManage && (
+        {canManage && !denied && !loadFailed && (
           <div className="flex items-center gap-2">
             {missingSenders.length > 0 && (
               <Button size="sm" color="light" onClick={handleAddSuggested}>{t("emailRules.addSuggested")}</Button>
@@ -403,10 +416,14 @@ export default function WorkspaceEmailRulesPage() {
           </div>
         )}
       </div>
-      <p className="text-sm text-muted mb-4 max-w-3xl">{t("emailRules.runOrder")}</p>
+      {!denied && <p className="text-sm text-muted mb-4 max-w-3xl">{t("emailRules.runOrder")}</p>}
 
       {loading ? (
         <div className="flex justify-center py-12"><Spinner width={24} /></div>
+      ) : denied ? (
+        <NoPermission message={t("emailRules.noPermission")} />
+      ) : loadFailed ? (
+        <LoadError message={t("emailRules.loadError")} onRetry={fetchRules} />
       ) : rules.length === 0 ? (
         <EmptyState bordered icon="emailRules" title={t("emptyState.emailRules.title")} description={t("emptyState.emailRules.description")} />
       ) : (

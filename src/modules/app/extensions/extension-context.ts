@@ -1,4 +1,5 @@
 import { createContext, type ComponentType, type ReactNode } from "react";
+import type { WorkspaceFeature } from "@modules/workspace/domain/workspace-features";
 
 /** A sidebar link added by an extension. */
 export interface ExtensionNavItem {
@@ -21,6 +22,27 @@ export interface ExtensionNavItem {
    * extraSettingsNav items.
    */
   fullWidth?: boolean;
+}
+
+/** A workspace someone is about to create, or to restore after it was deleted. */
+export interface WorkspaceOpening {
+  kind: "create" | "restore";
+  /** The deleted one; not there when creating. */
+  workspaceId?: string;
+  name: string;
+  /** From the administration pages, where the workspace may be somebody else's. */
+  asAdministrator?: boolean;
+}
+
+export interface WorkspaceOpeningDialogProps {
+  opening: WorkspaceOpening;
+  /** What the server asked to be agreed to, when it refused the last attempt for lack of it. */
+  asked: unknown;
+  /** It is being created or restored: confirming again does nothing. */
+  busy: boolean;
+  /** Goes on, with what the person agreed to (sent to the server as it is) or nothing. */
+  onConfirm: (confirmation?: unknown) => void;
+  onCancel: () => void;
 }
 
 export interface Extensions {
@@ -66,6 +88,36 @@ export interface Extensions {
 
   /** Shown at the end of Preferences (e.g. the cloud's announcements switch). */
   PreferencesExtra?: ComponentType;
+
+  /**
+   * Stands between "create" or "restore" and doing it (e.g. the cloud asks to agree to what it costs).
+   * It decides whether there is something to ask: with nothing, it confirms without showing itself.
+   */
+  WorkspaceOpeningDialog?: ComponentType<WorkspaceOpeningDialogProps>;
+
+  /**
+   * Around the form that creates a workspace: shows it, or why this person cannot create one now.
+   * Without children, only the reason, if there is one.
+   */
+  WorkspaceOpeningGate?: ComponentType<{ children?: ReactNode }>;
+
+  /**
+   * Inside the notice of a feature the workspace does not have (the server says which): why, and how to
+   * get it. Without it the notice only says that it is not available.
+   */
+  UnavailableFeatureDetails?: ComponentType<{ feature: WorkspaceFeature; workspaceSlug: string }>;
+
+  /** Translation key of the same in a few words, for the mark on menu entries. */
+  unavailableFeatureLabel?: string;
+
+  /** Under "Refusals with errorCode" in the API documentation: the codes the extension answers with. */
+  ApiErrorCodes?: ComponentType<{ lang: "en" | "es" }>;
+
+  /** In the API documentation of delegated sign-in, after how agents and customers are created. */
+  ApiSignInNote?: ComponentType<{ lang: "en" | "es" }>;
+
+  /** Translation key of a sentence added to the hint of the delegated sign-in permission of an API key. */
+  apiSignInScopeHint?: string;
 }
 
 export const defaultExtensions: Extensions = {

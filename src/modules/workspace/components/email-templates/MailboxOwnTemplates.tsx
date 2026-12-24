@@ -6,6 +6,8 @@ import Checkbox from "@modules/app/modules/ui/components/Checkbox/Checkbox";
 import useTranslation from "@modules/app/i18n/useTranslation";
 import { EmailTemplatesOverview, listEmailTemplates, setMailboxOwnTemplates } from "../../services/email-template.service";
 
+import useWorkspaceFeatures from "../../hooks/useWorkspaceFeatures";
+import { UnavailableFeatureNotice } from "../UnavailableFeature";
 import { workspacePath } from "@modules/workspace/domain/workspace-path";
 interface Props {
   slug: string;
@@ -20,6 +22,7 @@ interface Props {
  * Turning it off keeps what was written, unused. Saved at once, apart from the mailbox form.
  */
 export default function MailboxOwnTemplates({ slug, mailboxId, confirmLeave }: Props) {
+  const available = useWorkspaceFeatures(slug).has("email-templates");
   const { t } = useTranslation();
   const navigate = useNavigate();
   const titleId = useId();
@@ -59,9 +62,10 @@ export default function MailboxOwnTemplates({ slug, mailboxId, confirmLeave }: P
   return (
     <section aria-labelledby={titleId} className="mb-4 rounded-lg border border-border-card px-3 py-3">
       <h3 id={titleId} className="text-xs font-body-semibold text-heading mb-2">{t("emailTemplates.mailbox.title")}</h3>
+      {!available && <UnavailableFeatureNotice feature="email-templates" slug={slug} className="mb-3" />}
       <Checkbox
         checked={enabled}
-        disabled={saving}
+        disabled={saving || !available}
         onChange={(on) => (on ? set(true) : written.length > 0 ? setAskOff(true) : set(false))}
         label={t("emailTemplates.mailbox.checkbox")}
         hint={t("emailTemplates.mailbox.hint")}
@@ -75,7 +79,7 @@ export default function MailboxOwnTemplates({ slug, mailboxId, confirmLeave }: P
           </div>
         </div>
       )}
-      {enabled && (
+      {enabled && available && (
         <ul className="mt-3 divide-y divide-border-card border-t border-border-card">
           {overview.templates.map((item) => {
             const own = item.mailboxes.find((m) => m.mailboxId === mailboxId);

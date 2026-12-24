@@ -57,7 +57,8 @@ type FocusTarget = "title" | "id" | "code" | "confirm" | "disconnect";
 
 /**
  * The user's own Matrix account: they type their ID, the bot invites them to a private chat with a
- * code, and they type it here. Then it lists the bots that may write to them, one chat each, and a
+ * code, and they type it here. Then it lists the bots that may write to them, one chat each, also
+ * those of the workspaces where they are a customer, and a
  * chat the user left can be reconnected. Changing a verified ID keeps the notices on it until the
  * new one's code is typed, and can be given up. What happens is said once, visibly and to screen readers
  * (role=status); errors are tied to their field; the focus follows each change.
@@ -355,7 +356,8 @@ export default function MatrixAccountCard({ matrix, onChange, onChatsChange, onV
             ) : (
               <div className="flex flex-wrap gap-2">
                 <span data-focus="disconnect"><Button color="light" onClick={() => { setConfirming(true); setFocus("confirm"); }}>{t("matrixAccount.disconnect")}</Button></span>
-                <Button color="light" onClick={editId}>{t("matrixAccount.changeId")}</Button>
+                {/* Someone who is a customer everywhere now keeps their account, but cannot connect another */}
+                {matrix.available && <Button color="light" onClick={editId}>{t("matrixAccount.changeId")}</Button>}
               </div>
             )}
           </div>

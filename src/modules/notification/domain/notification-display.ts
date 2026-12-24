@@ -3,6 +3,7 @@ import { workspacePath } from "@modules/workspace/domain/workspace-path";
 /** What each notification type is called in the bell, as a translation key */
 const LABEL_KEYS: Record<string, string> = {
   "ticket-created": "notifications.ticketCreated",
+  "ticket-moved-to-department": "notifications.ticketMovedToDepartment",
   "ticket-assigned": "notifications.ticketAssigned",
   "status-changed": "notifications.statusChanged",
   "ticket-unassigned": "notifications.ticketUnassigned",

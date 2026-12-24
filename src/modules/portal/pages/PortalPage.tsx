@@ -28,6 +28,7 @@ import { portalTicketPath } from "@modules/workspace/domain/workspace-path";
 import PoweredBy from "../components/PoweredBy";
 import PortalBrandImage from "../components/PortalBrandImage";
 import usePortalFavicon from "../hooks/usePortalFavicon";
+import { portalPageView } from "../domain/portal-page-view";
 const t = portalText;
 
 function applyPortalPalette(def: PaletteDefinition) {
@@ -226,7 +227,9 @@ export default function PortalPage() {
     window.parent.postMessage("ohd:close", "*");
   };
 
-  if (loading) {
+  const view = portalPageView({ slug: workspaceSlug, loading, unavailable, notFound, hasInfo: info !== null });
+
+  if (view === "loading") {
     return (
       <div className={`${isWidget ? "h-full" : "min-h-screen"} flex items-center justify-center ${isWidget ? "bg-white" : "bg-gray-50 dark:bg-gray-950"}`}>
         <div className="w-6 h-6 border-2 border-primary-600 border-t-transparent rounded-full animate-spin" />
@@ -234,9 +237,9 @@ export default function PortalPage() {
     );
   }
 
-  if (unavailable && !isWidget) return <PortalUnavailable />;
+  if (view === "unavailable" && !isWidget) return <PortalUnavailable />;
 
-  if (unavailable || notFound || !info) {
+  if (view !== "ready" || !info) {
     if (isWidget) {
       return (
         <div className="h-full flex flex-col items-center justify-center bg-white px-6 py-8 text-center">

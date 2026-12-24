@@ -7,6 +7,7 @@ import useExtensions from "@modules/app/extensions/useExtensions";
 import { APP_FULL_NAME } from "@modules/app/domain/constants/env";
 import StepAccount from "../components/StepAccount";
 import StepVerifyEmail from "../components/StepVerifyEmail";
+import WorkspaceOpeningGate from "@modules/workspace/components/WorkspaceOpeningGate";
 import StepWorkspace from "../components/StepWorkspace";
 import CookiePreferencesLink from "@modules/analytics/components/CookiePreferencesLink";
 import { getOnboarding, skipOnboardingStep, type OnboardingState } from "../services/onboarding.service";
@@ -61,7 +62,7 @@ export default function OnboardingPage() {
   const renderStep = () => {
     if (step === ACCOUNT) return <StepAccount onDone={refresh} />;
     if (step === "verify") return <StepVerifyEmail onDone={refresh} />;
-    if (step === "workspace") return <StepWorkspace onDone={refresh} onSkip={() => skip("workspace")} />;
+    if (step === "workspace") return <WorkspaceOpeningGate><StepWorkspace onDone={refresh} onSkip={() => skip("workspace")} /></WorkspaceOpeningGate>;
     return renderOnboardingStep?.(step, { onDone: refresh, onSkip: () => skip(step) }) ?? null;
   };
 

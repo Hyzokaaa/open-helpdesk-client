@@ -7,6 +7,8 @@ import useTranslation from "@modules/app/i18n/useTranslation";
 import useFormatDate from "@modules/app/hooks/useFormatDate";
 import { HttpResponseError } from "@modules/app/modules/http/domain/http";
 import { DeletedWorkspace, listDeletedWorkspaces, restoreDeletedWorkspace } from "../services/workspace.service";
+import WorkspaceOpeningGate from "../components/WorkspaceOpeningGate";
+import useWorkspaceOpening from "../hooks/useWorkspaceOpening";
 import EmptyState from "@modules/app/modules/ui/components/EmptyState/EmptyState";
 
 import { workspacePath } from "@modules/workspace/domain/workspace-path";
@@ -34,6 +36,7 @@ export default function DeletedWorkspacesPage({ scope, embedded = false }: { sco
   const table = useTableLayout("workspace.deleted-workspaces", COLUMNS);
   const [items, setItems] = useState<DeletedWorkspace[] | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
+  const opening = useWorkspaceOpening();
 
   const load = () => {
     listDeletedWorkspaces(scope).then(setItems).catch(() => setItems([]));
@@ -43,7 +46,12 @@ export default function DeletedWorkspacesPage({ scope, embedded = false }: { sco
   const restore = async (ws: DeletedWorkspace) => {
     setRestoring(ws.id);
     try {
-      const restored = await restoreDeletedWorkspace(ws.id);
+      const restored = await opening.open({ kind: "restore", workspaceId: ws.id, name: ws.name, asAdministrator: scope === "all" }, (confirmation) =>
+        restoreDeletedWorkspace(ws.id, confirmation));
+      if (!restored) {
+        setRestoring(null);
+        return;
+      }
       toast.success(t("workspaceDelete.restored"));
       // A full load, so the workspace is back in every list of the app
       window.location.assign(workspacePath(restored.slug));
@@ -57,12 +65,15 @@ export default function DeletedWorkspacesPage({ scope, embedded = false }: { sco
   // The same shape as the other lists (canned responses, organisations…): a heading with the count and a full-width table
   return (
     <div className="w-full">
+      {opening.dialog}
       <div className={embedded ? "sr-only" : "mb-4"}>
         <h2 className="text-lg font-body-bold text-heading">
           {t("workspaceDelete.listTitle")}{items && items.length > 0 ? ` (${items.length})` : ""}
         </h2>
         <p className="text-sm text-muted mt-1">{t("workspaceDelete.listIntro")}</p>
       </div>
+      {/* Why none can be restored for now, said before trying */}
+      {scope !== "all" && !!items?.length && <WorkspaceOpeningGate />}
       {items === null ? (
         <div className="flex justify-center py-12"><Spinner width={24} /></div>
       ) : items.length === 0 ? (

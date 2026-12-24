@@ -47,6 +47,7 @@ import CollapsibleSection from "@modules/app/modules/ui/components/CollapsibleSe
 import AttachmentList, { isImage, isVideo } from "@modules/attachment/components/AttachmentList";
 import { groupAttachments, isAddedLater } from "@modules/attachment/domain/group-attachments";
 import useTranslation from "@modules/app/i18n/useTranslation";
+import useWorkspaceFeatures from "@modules/workspace/hooks/useWorkspaceFeatures";
 import useConfig from "@modules/app/hooks/useConfig";
 import TicketAiResults from "../components/TicketAiResults";
 import TicketTimeline from "../components/TicketTimeline";
@@ -97,6 +98,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
   const startMode: "view" | "edit" = !ticketIdProp && (location.state as { ticketMode?: string } | null)?.ticketMode === "edit" ? "edit" : initialMode;
   const { t, tEnum, lang } = useTranslation();
   const { aiEnabled } = useConfig();
+  const features = useWorkspaceFeatures(workspaceSlug);
   const formatDate = useFormatDate();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const descriptionEditorRef = useRef<MiniEditorRef>(null);
@@ -238,7 +240,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
   // Collaborators read the internal notes: chosen by admins, supervisors and whoever has the ticket
   const canManageCollaborators = !isReadonly && !!ticket && (can(P.TICKET_ASSIGN) || canMoveTicketStatus(ticket, user?.id, () => false, myTeamIds));
   const canEditTags = isEditing && !isReadonly && (isTerminal ? can(P.TICKET_EDIT_DISCARDED) : can(P.TICKET_EDIT_TAGS));
-  const canEditCustomFields = isEditing && !isReadonly && can(P.TICKET_EDIT_DESCRIPTION);
+  const canEditCustomFields = isEditing && !isReadonly && can(P.TICKET_EDIT_DESCRIPTION) && features.has("custom-fields");
 
   // Menu actions take effect immediately, so they must not depend on being in edit mode.
   const canTransfer = !isReadonly && can(P.TICKET_TRANSFER) && !can(P.TICKET_ASSIGN) && ticket && (isDirectAssignee(ticket, user?.id) || ticket.reporterId === user?.id);
@@ -822,7 +824,7 @@ export default function TicketDetailPage({ workspaceSlugProp, ticketIdProp, onCl
                     ticketId={ticketId}
                     description={ticket.description}
                     language={user?.language || "en"}
-                    canAsk={!isReadonly}
+                    canAsk={!isReadonly && features.has("ai")}
                     canEditDescription={!isReadonly && (isTerminal ? can(P.TICKET_EDIT_DISCARDED) : can(P.TICKET_EDIT_DESCRIPTION))}
                     nameOf={getMemberName}
                     onDescriptionChanged={fetchTicket}
